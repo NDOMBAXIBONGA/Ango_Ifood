@@ -80,11 +80,11 @@
 
         document.getElementById('onb-nome-loja').value = sf.value.nome_loja || '';
         document.getElementById('onb-slogan').value = home.slogan || '';
-        document.getElementById('onb-telemovel').value = loc.telemovel || loc.contacto || '';
+        document.getElementById('onb-telemovel').value = loc.telefone_principal || loc.telemovel || loc.contacto || '';
         document.getElementById('onb-whatsapp').value = loc.whatsapp || '';
-        document.getElementById('onb-morada').value = loc.morada || '';
+        document.getElementById('onb-morada').value = loc.morada_completa || loc.morada || '';
         uploadedDocs.logo = home.logo_url || '';
-        uploadedDocs.banner = home.banner_url || '';
+        uploadedDocs.banner = home.hero_imagem_url || home.banner_url || '';
         if (loc.latitude && loc.longitude) {
           coords = { lat: Number(loc.latitude), lng: Number(loc.longitude) };
           updateCoordsDisplay();
@@ -116,16 +116,22 @@
 
   async function saveStorefrontStep() {
     const vitrine = { ...(currentStorefront?.vitrine || {}) };
+    const bannerFinal = uploadedDocs.banner || vitrine.identidade_home?.hero_imagem_url || vitrine.identidade_home?.banner_url || '';
+    const moradaTxt = document.getElementById('onb-morada').value.trim();
+    const telTxt = document.getElementById('onb-telemovel').value.trim();
     vitrine.identidade_home = {
       ...(vitrine.identidade_home || {}),
       slogan: document.getElementById('onb-slogan').value.trim(),
       logo_url: uploadedDocs.logo || vitrine.identidade_home?.logo_url || '',
-      banner_url: uploadedDocs.banner || vitrine.identidade_home?.banner_url || '',
+      hero_imagem_url: bannerFinal,
+      banner_url: bannerFinal,
     };
     vitrine.localizacao_contacto = {
       ...(vitrine.localizacao_contacto || {}),
-      morada: document.getElementById('onb-morada').value.trim(),
-      telemovel: document.getElementById('onb-telemovel').value.trim(),
+      morada_completa: moradaTxt,
+      morada: moradaTxt,
+      telefone_principal: telTxt,
+      telemovel: telTxt,
       whatsapp: document.getElementById('onb-whatsapp').value.trim(),
       latitude: coords.lat,
       longitude: coords.lng,

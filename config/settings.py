@@ -215,23 +215,30 @@ import socket
 raw_db_url = env("DATABASE_URL", default="postgis://postgres:postgres@127.0.0.1:5432/delivery_db")
 
 
-def _check_local_db_reachable(db_url: str) -> bool:
-    """Verifica se o servidor local de base de dados está em execução via TCP/IP."""
+def _check_db_reachable(db_url: str, check_remote: bool = False) -> bool:
+    """Verifica se o servidor de base de dados está acessível via DNS/TCP."""
     from urllib.parse import urlparse
     try:
         parsed = urlparse(db_url)
         host = parsed.hostname or "127.0.0.1"
         port = parsed.port or 5432
-        if host in ("127.0.0.1", "localhost", "0.0.0.0"):
-            with socket.create_connection((host, port), timeout=0.2):
+        is_local = host in ("127.0.0.1", "localhost", "0.0.0.0")
+        if is_local or check_remote:
+            with socket.create_connection((host, port), timeout=1.0 if check_remote else 0.2):
                 return True
+            return False
     except Exception:
         return False
     return True
 
 
+allow_emergency_sqlite = env.bool("ALLOW_SQLITE_EMERGENCY_FALLBACK", default=False)
 use_sqlite_fallback = False
-if ("127.0.0.1" in raw_db_url or "localhost" in raw_db_url) and not _check_local_db_reachable(raw_db_url):
+if raw_db_url.startswith("sqlite"):
+    use_sqlite_fallback = True
+elif ("127.0.0.1" in raw_db_url or "localhost" in raw_db_url) and not _check_db_reachable(raw_db_url):
+    use_sqlite_fallback = True
+elif allow_emergency_sqlite and not _check_db_reachable(raw_db_url, check_remote=True):
     use_sqlite_fallback = True
 
 if use_sqlite_fallback or raw_db_url.startswith("sqlite"):
@@ -407,6 +414,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
     ),
+    "EXCEPTION_HANDLER": "core.exception_handler.custom_exception_handler",
     "DEFAULT_RENDERER_CLASSES": (
         ["rest_framework.renderers.JSONRenderer"]
         if not DEBUG

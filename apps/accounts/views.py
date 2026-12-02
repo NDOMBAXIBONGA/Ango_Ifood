@@ -16,7 +16,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.db import models, transaction
+from django.db import DatabaseError, InterfaceError, OperationalError, models, transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -224,7 +224,6 @@ class RequestOTPView(APIView):
     authentication_classes = []
     throttle_classes = []
 
-    @transaction.atomic
     def post(self, request: Request) -> Response:
         # Delegação transparente para EmailRequestOTPView caso o payload contenha e-mail
         email_param = request.data.get("email") or request.data.get("telemovel")
@@ -234,6 +233,21 @@ class RequestOTPView(APIView):
         serializer = RequestOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         telemovel: str = serializer.validated_data["telemovel"]
+
+        try:
+            with transaction.atomic():
+                return self._process_phone_otp(serializer, telemovel)
+        except (DatabaseError, OperationalError, InterfaceError) as db_err:
+            logger.error("Erro de base de dados no RequestOTPView: %s", db_err)
+            return Response(
+                {
+                    "erro": "base_dados_indisponivel",
+                    "detalhe": _("Serviço de base de dados temporariamente indisponível. Tente novamente em instantes."),
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+    def _process_phone_otp(self, serializer: RequestOTPSerializer, telemovel: str) -> Response:
 
         agora = timezone.now()
 
@@ -551,7 +565,6 @@ class CompleteRegistrationView(APIView):
     authentication_classes = []
     throttle_classes = []
 
-    @transaction.atomic
     def post(self, request: Request) -> Response:
         try:
             serializer = CompleteRegistrationSerializer(
@@ -574,131 +587,153 @@ class CompleteRegistrationView(APIView):
                 else:
                     telemovel = telemovel_str
 
-            # Procura se já existe um utilizador por telemóvel (se fornecido) ou por e-mail
-            utilizador_existente = None
-            if telemovel:
-                utilizador_existente = CustomUser.objects.filter(telemovel=telemovel).first()
-            if utilizador_existente is None:
-                utilizador_existente = CustomUser.objects.filter(email__iexact=email).first()
+            with transaction.atomic():
+                # Procura se já existe um utilizador por telemóvel (se fornecido) ou por e-mail
+                utilizador_existente = None
+                if telemovel:
+                    utilizador_existente = CustomUser.objects.filter(telemovel=telemovel).first()
+                if utilizador_existente is None:
+                    utilizador_existente = CustomUser.objects.filter(email__iexact=email).first()
 
-            if utilizador_existente is not None:
-                if utilizador_existente.estado == CustomUser.EstadoConta.SUSPENSO:
-                    return Response(
-                        {
-                            "erro": "conta_suspensa",
-                            "detalhe": _("RN-008: Conta associada suspensa por motivos de segurança."),
-                        },
-                        status=status.HTTP_403_FORBIDDEN,
-                    )
-
-                tipo_solicitado = serializer.validated_data.get(
-                    "tipo_utilizador", CustomUser.TipoUtilizador.CLIENTE
-                )
-
-                # Se for um utilizador pendente, atualiza o registo existente
-                if utilizador_existente.estado == CustomUser.EstadoConta.PENDENTE:
-                    utilizador_existente.nome = nome
-                    utilizador_existente.email = email
-                    if telemovel:
-                        utilizador_existente.telemovel = telemovel
-                    utilizador_existente.data_nascimento = data_nascimento
-                    utilizador_existente.estado = CustomUser.EstadoConta.ATIVO
-                    utilizador_existente.tipo_utilizador = tipo_solicitado
-                    utilizador_existente.is_active = True
-                    campos_update = ["nome", "email", "data_nascimento", "estado", "tipo_utilizador", "is_active"]
-                    if telemovel:
-                        campos_update.append("telemovel")
-                    if password:
-                        utilizador_existente.set_password(password)
-                        campos_update.append("password")
-                    utilizador_existente.save(update_fields=campos_update)
-                    user = utilizador_existente
-                else:
-                    return Response(
-                        {
-                            "erro": "conta_ja_registada",
-                            "detalhe": _("RN-001 / RN-003: Já existe uma conta ativa para estes dados. Efetue o login com a sua palavra-passe ou código OTP."),
-                        },
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-            else:
-                tipo_solicitado = serializer.validated_data.get(
-                    "tipo_utilizador", CustomUser.TipoUtilizador.CLIENTE
-                )
-                # Cria o utilizador na tabela CustomUser com estado ATIVO
-                user = CustomUser.objects.create_user(
-                    telemovel=telemovel,
-                    nome=nome,
-                    email=email,
-                    password=password,
-                    data_nascimento=data_nascimento,
-                    tipo_utilizador=tipo_solicitado,
-                    estado=CustomUser.EstadoConta.ATIVO,
-                    is_active=True,
-                )
-
-            # Auto-provisionamento de Loja ou Perfil Logístico conforme o papel funcional
-            if tipo_solicitado == CustomUser.TipoUtilizador.PARCEIRO:
-                garantir_loja_parceiro_ativa(user)
-
-            if tipo_solicitado == CustomUser.TipoUtilizador.ESTAFETA:
-                try:
-                    from apps.logistics.models import Estafeta
-                    if not hasattr(user, "perfil_estafeta"):
-                        Estafeta.objects.create(
-                            utilizador=user,
-                            tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
-                            status_onboarding=Estafeta.StatusOnboarding.APROVADO,
+                if utilizador_existente is not None:
+                    if utilizador_existente.estado == CustomUser.EstadoConta.SUSPENSO:
+                        return Response(
+                            {
+                                "erro": "conta_suspensa",
+                                "detalhe": _("RN-008: Conta associada suspensa por motivos de segurança."),
+                            },
+                            status=status.HTTP_403_FORBIDDEN,
                         )
-                except Exception as estafeta_err:
-                    logger.warning("Aviso ao auto-provisionar perfil de estafeta: %s", estafeta_err)
 
-            # Ativa os perfis de consentimento padrão (RN-004)
-            termos_utilizacao = serializer.validated_data.get("termos_utilizacao", True)
-            politica_privacidade = serializer.validated_data.get("politica_privacidade", True)
-            marketing = serializer.validated_data.get("marketing", False)
-            localizacao_segundo_plano = serializer.validated_data.get("localizacao_segundo_plano", False)
+                    tipo_solicitado = serializer.validated_data.get(
+                        "tipo_utilizador", CustomUser.TipoUtilizador.CLIENTE
+                    )
 
-            PerfilConsentimento.objects.update_or_create(
-                utilizador=user,
-                defaults={
-                    "termos_utilizacao": termos_utilizacao,
-                    "politica_privacidade": politica_privacidade,
-                    "marketing": marketing,
-                    "localizacao_segundo_plano": localizacao_segundo_plano,
-                },
-            )
+                    # Se for um utilizador pendente, atualiza o registo existente
+                    if utilizador_existente.estado == CustomUser.EstadoConta.PENDENTE:
+                        utilizador_existente.nome = nome
+                        utilizador_existente.email = email
+                        if telemovel:
+                            utilizador_existente.telemovel = telemovel
+                        utilizador_existente.data_nascimento = data_nascimento
+                        utilizador_existente.estado = CustomUser.EstadoConta.ATIVO
+                        utilizador_existente.tipo_utilizador = tipo_solicitado
+                        utilizador_existente.is_active = True
+                        campos_update = ["nome", "email", "data_nascimento", "estado", "tipo_utilizador", "is_active"]
+                        if telemovel:
+                            campos_update.append("telemovel")
+                        if password:
+                            utilizador_existente.set_password(password)
+                            campos_update.append("password")
+                        utilizador_existente.save(update_fields=campos_update)
+                        user = utilizador_existente
+                    else:
+                        return Response(
+                            {
+                                "erro": "conta_ja_registada",
+                                "detalhe": _("RN-001 / RN-003: Já existe uma conta ativa para estes dados. Efetue o login com a sua palavra-passe ou código OTP."),
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                else:
+                    tipo_solicitado = serializer.validated_data.get(
+                        "tipo_utilizador", CustomUser.TipoUtilizador.CLIENTE
+                    )
+                    # Cria o utilizador na tabela CustomUser com estado ATIVO
+                    user = CustomUser.objects.create_user(
+                        telemovel=telemovel,
+                        nome=nome,
+                        email=email,
+                        password=password,
+                        data_nascimento=data_nascimento,
+                        tipo_utilizador=tipo_solicitado,
+                        estado=CustomUser.EstadoConta.ATIVO,
+                        is_active=True,
+                    )
 
-            # Invalida os registos OTP para este e-mail após a criação bem-sucedida
-            RegistoOTPEmail.objects.filter(email__iexact=email).delete()
+                # Auto-provisionamento em savepoints isolados para nunca corromper a transação principal
+                if tipo_solicitado == CustomUser.TipoUtilizador.PARCEIRO:
+                    try:
+                        with transaction.atomic():
+                            garantir_loja_parceiro_ativa(user)
+                    except Exception as loja_sp_err:
+                        logger.warning("Aviso savepoint loja parceira: %s", loja_sp_err)
 
-            logger.info(
-                "RN-003 / RN-004: Utilizador criado e ativado com sucesso: %s (id=%s, idade=%d anos).",
-                user.email or user.telemovel,
-                user.id,
-                user.data_nascimento and (timezone.localdate().year - user.data_nascimento.year) or 0,
-            )
+                if tipo_solicitado == CustomUser.TipoUtilizador.ESTAFETA:
+                    try:
+                        with transaction.atomic():
+                            from apps.logistics.models import Estafeta
+                            if not hasattr(user, "perfil_estafeta"):
+                                Estafeta.objects.create(
+                                    utilizador=user,
+                                    tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
+                                    status_onboarding=Estafeta.StatusOnboarding.APROVADO,
+                                )
+                    except Exception as estafeta_err:
+                        logger.warning("Aviso ao auto-provisionar perfil de estafeta: %s", estafeta_err)
 
-            # Emite os tokens JWT finais (RN-006)
-            tokens = gerar_tokens_jwt_para_utilizador(user)
+                if tipo_solicitado == CustomUser.TipoUtilizador.CLIENTE:
+                    try:
+                        with transaction.atomic():
+                            garantir_morada_cliente_padrao(user)
+                    except Exception as morada_err:
+                        logger.warning("Aviso ao criar morada inicial de cliente: %s", morada_err)
 
-            return Response(
-                {
-                    "mensagem": _("RN-003 / RN-004: Registo concluído com sucesso e conta ativada."),
-                    "registo_pendente": False,
-                    "tokens": tokens,
-                    "perfil": UtilizadorResumoSerializer(user).data,
-                },
-                status=status.HTTP_201_CREATED,
-            )
+                # Ativa os perfis de consentimento padrão (RN-004)
+                termos_utilizacao = serializer.validated_data.get("termos_utilizacao", True)
+                politica_privacidade = serializer.validated_data.get("politica_privacidade", True)
+                marketing = serializer.validated_data.get("marketing", False)
+                localizacao_segundo_plano = serializer.validated_data.get("localizacao_segundo_plano", False)
+
+                PerfilConsentimento.objects.update_or_create(
+                    utilizador=user,
+                    defaults={
+                        "termos_utilizacao": termos_utilizacao,
+                        "politica_privacidade": politica_privacidade,
+                        "marketing": marketing,
+                        "localizacao_segundo_plano": localizacao_segundo_plano,
+                    },
+                )
+
+                # Invalida os registos OTP para este e-mail após a criação bem-sucedida
+                RegistoOTPEmail.objects.filter(email__iexact=email).delete()
+
+                logger.info(
+                    "RN-003 / RN-004: Utilizador criado e ativado com sucesso: %s (id=%s, idade=%d anos).",
+                    user.email or user.telemovel,
+                    user.id,
+                    user.data_nascimento and (timezone.localdate().year - user.data_nascimento.year) or 0,
+                )
+
+                # Emite os tokens JWT finais (RN-006)
+                tokens = gerar_tokens_jwt_para_utilizador(user)
+
+                return Response(
+                    {
+                        "mensagem": _("RN-003 / RN-004: Registo concluído com sucesso e conta ativada."),
+                        "registo_pendente": False,
+                        "tokens": tokens,
+                        "perfil": UtilizadorResumoSerializer(user).data,
+                    },
+                    status=status.HTTP_201_CREATED,
+                )
         except serializers.ValidationError:
             raise
+        except (DatabaseError, OperationalError, InterfaceError) as db_err:
+            logger.error("Falha de base de dados ao completar registo: %s", db_err)
+            return Response(
+                {
+                    "erro": "base_dados_indisponivel",
+                    "detalhe": _("Serviço de base de dados temporariamente indisponível. Tente novamente em instantes."),
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         except Exception as e:
             logger.error("Erro ao completar registo: %s", e, exc_info=True)
             return Response(
                 {
                     "erro": "erro_interno",
-                    "detalhe": f"Falha ao completar registo: {str(e)}",
+                    "detalhe": _("Falha ao completar o registo neste momento. Tente novamente."),
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
@@ -845,6 +880,15 @@ class EmailRequestOTPView(APIView):
                 resp_data["otp_hint"] = codigo_seguro
 
             return Response(resp_data, status=status.HTTP_200_OK)
+        except (DatabaseError, OperationalError, InterfaceError) as db_err:
+            logger.error("Falha de base de dados no envio de OTP por e-mail: %s", db_err)
+            return Response(
+                {
+                    "erro": "base_dados_indisponivel",
+                    "detalhe": _("Serviço de base de dados temporariamente indisponível. Tente novamente em instantes."),
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         except Exception as e:
             logger.error("Erro interno no processamento de pedido de OTP por e-mail: %s", e, exc_info=True)
             return Response(

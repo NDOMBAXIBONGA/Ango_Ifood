@@ -577,17 +577,28 @@ class FraudRiskAssessmentEngine:
 
         ponto_cliente = morada_cliente.geolocalizacao
 
-        # Query Espacial PostGIS: Localiza outras moradas num raio de 30 metros
-        moradas_vizinhas = (
-            Morada.objects.filter(
-                geolocalizacao__distance_lte=(ponto_cliente, D(m=cls.RAIO_MORADA_METROS))
+        from django.db import connection
+        if connection.vendor == "postgresql":
+            # Query Espacial PostGIS: Localiza outras moradas num raio de 30 metros
+            moradas_vizinhas = (
+                Morada.objects.filter(
+                    geolocalizacao__distance_lte=(ponto_cliente, D(m=cls.RAIO_MORADA_METROS))
+                )
+                .exclude(utilizador=cliente)
+                .values_list("utilizador_id", flat=True)
+                .distinct()
             )
-            .exclude(utilizador=cliente)
-            .values_list("utilizador_id", flat=True)
-            .distinct()
-        )
-
-        outros_utilizadores_ids = list(moradas_vizinhas)
+            outros_utilizadores_ids = list(moradas_vizinhas)
+        else:
+            from apps.catalog.geo_views import calcular_distancia_haversine
+            outros_utilizadores_ids = []
+            for m in Morada.objects.exclude(utilizador=cliente).exclude(geolocalizacao__isnull=True):
+                dist_m = calcular_distancia_haversine(
+                    float(ponto_cliente.y), float(ponto_cliente.x),
+                    float(m.geolocalizacao.y), float(m.geolocalizacao.x),
+                ) * 1000.0
+                if dist_m <= cls.RAIO_MORADA_METROS and m.utilizador_id not in outros_utilizadores_ids:
+                    outros_utilizadores_ids.append(m.utilizador_id)
         if not outros_utilizadores_ids:
             return False, {"moradas_vizinhas_detectadas": 0}
 

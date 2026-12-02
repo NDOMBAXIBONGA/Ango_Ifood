@@ -83,21 +83,27 @@ class DispatchOptimizationEngine:
             Entrega.EstadoEntrega.EM_TRANSITO,
         ]
 
+        from django.db import connection
+        is_postgis = connection.vendor == "postgresql"
+
         for raio in degraus_raio:
             raio_utilizado = raio
             logger.info("[RN-086] A pesquisar estafetas no raio de %s km a partir da loja...", raio)
 
             # Query geoespacial PostGIS (SRID 4326) com filtro de capacidade (RN-084)
+            qs = Estafeta.objects.filter(
+                status_onboarding=Estafeta.StatusOnboarding.APROVADO,
+                is_online=True,
+                ultima_geolocalizacao__isnull=False,
+            ).exclude(id__in=estafetas_excluidos)
+
+            if is_postgis:
+                qs = qs.filter(
+                    ultima_geolocalizacao__distance_lte=(ponto_loja, D(km=float(raio)))
+                ).annotate(distancia_loja=Distance("ultima_geolocalizacao", ponto_loja))
+
             qs = (
-                Estafeta.objects.filter(
-                    status_onboarding=Estafeta.StatusOnboarding.APROVADO,
-                    is_online=True,
-                    ultima_geolocalizacao__isnull=False,
-                    ultima_geolocalizacao__distance_lte=(ponto_loja, D(km=float(raio))),
-                )
-                .exclude(id__in=estafetas_excluidos)
-                .annotate(
-                    distancia_loja=Distance("ultima_geolocalizacao", ponto_loja),
+                qs.annotate(
                     corridas_ativas_count=Count(
                         "entregas",
                         filter=Q(entregas__estado_entrega__in=estados_ativos_corrida),
@@ -107,7 +113,20 @@ class DispatchOptimizationEngine:
                 .select_related("utilizador")
             )
 
-            estafetas_no_raio = list(qs)
+            if is_postgis:
+                estafetas_no_raio = list(qs)
+            else:
+                from apps.catalog.geo_views import calcular_distancia_haversine
+                estafetas_no_raio = []
+                for est_cand in qs:
+                    km_est = calcular_distancia_haversine(
+                        float(ponto_loja.y), float(ponto_loja.x),
+                        float(est_cand.ultima_geolocalizacao.y), float(est_cand.ultima_geolocalizacao.x),
+                    )
+                    if km_est <= float(raio):
+                        est_cand._distancia_m_fallback = km_est * 1000.0
+                        estafetas_no_raio.append(est_cand)
+
             if not estafetas_no_raio:
                 continue
 
@@ -118,7 +137,7 @@ class DispatchOptimizationEngine:
                 distancia_metros = (
                     float(distancia_obj.m)
                     if distancia_obj and hasattr(distancia_obj, "m")
-                    else float(raio_metros)
+                    else float(getattr(estafeta, "_distancia_m_fallback", raio_metros))
                 )
 
                 score_info = cls.calcular_score_despacho(

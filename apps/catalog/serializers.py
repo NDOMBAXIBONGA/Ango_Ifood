@@ -398,6 +398,7 @@ class PartnerCategoriaItemSerializer(serializers.ModelSerializer):
             "total_itens",
         )
         read_only_fields = ("id", "total_itens")
+        validators = []
         extra_kwargs = {
             "loja": {"required": False},
         }
@@ -524,7 +525,7 @@ class PartnerItemMenuSerializer(serializers.ModelSerializer):
         if categoria and loja_contexto and categoria.loja_id != loja_contexto.id:
             # Se a categoria enviada pertencer a outra instância de loja do mesmo parceiro,
             # sincroniza ou cria uma categoria equivalente na loja ativa atual
-            cat_equivalente, _ = CategoriaItem.objects.get_or_create(
+            cat_equivalente, _cat_created = CategoriaItem.objects.get_or_create(
                 loja=loja_contexto,
                 nome=categoria.nome,
                 defaults={"ordem_exibicao": categoria.ordem_exibicao},

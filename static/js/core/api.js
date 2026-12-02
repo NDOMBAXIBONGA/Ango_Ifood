@@ -44,19 +44,44 @@ window.API = (() => {
     return refreshPromise;
   }
 
-  function extractErrorMessage(data, statusCode) {
-    if (!data) return `Erro HTTP ${statusCode}`;
-    if (typeof data === 'string') return data;
-    if (data.detalhe) return data.detalhe;
-    if (data.detail) return data.detail;
-    if (data.erro && typeof data.erro === 'string') return data.erro;
-    if (data.mensagem) return data.mensagem;
-    // Primeira mensagem de erro de validação DRF
-    for (const key of Object.keys(data)) {
-      const val = data[key];
-      if (Array.isArray(val) && val.length > 0) return `${key}: ${val[0]}`;
-      if (typeof val === 'string') return val;
+  function getCsrfToken() {
+    try {
+      const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+      return m ? decodeURIComponent(m[1]) : '';
+    } catch {
+      return '';
     }
+  }
+
+  function extractErrorMessage(data, statusCode) {
+    if (typeof data === 'string') {
+      const lower = data.toLowerCase();
+      if (lower.includes('<!doctype') || lower.includes('<html') || lower.includes('<body') || lower.includes('server error')) {
+        if (statusCode === 503) return 'Serviço temporariamente indisponível. Tente novamente em instantes.';
+        if (statusCode === 502 || statusCode === 504) return 'O servidor demorou a responder. Tente novamente em segundos.';
+        if (statusCode === 404) return 'Recurso não encontrado no servidor.';
+        return 'Ocorreu uma falha temporária no servidor. Tente novamente em instantes.';
+      }
+      if (data.trim()) return data.trim();
+    }
+    if (data && typeof data === 'object') {
+      if (data.detalhe) return data.detalhe;
+      if (data.detail) return data.detail;
+      if (data.erro && typeof data.erro === 'string' && !/^[a-z0-9_]+$/i.test(data.erro)) return data.erro;
+      if (data.mensagem) return data.mensagem;
+      for (const key of Object.keys(data)) {
+        if (key === 'erro' || key === 'debug_erro') continue;
+        const val = data[key];
+        if (Array.isArray(val) && val.length > 0) return `${key}: ${val[0]}`;
+        if (typeof val === 'string') return val;
+      }
+    }
+    if (statusCode === 503) return 'Serviço temporariamente indisponível. Tente novamente em instantes.';
+    if (statusCode === 502 || statusCode === 504) return 'Ligação ao servidor instável. Tente novamente.';
+    if (statusCode === 500) return 'Erro interno temporário do servidor. Tente novamente em instantes.';
+    if (statusCode === 429) return 'Muitas tentativas seguidas. Aguarde alguns instantes.';
+    if (statusCode === 401) return 'Sessão expirada ou não autenticada.';
+    if (statusCode === 403) return 'Sem permissão para executar esta operação.';
     return `Erro HTTP ${statusCode}`;
   }
 
@@ -68,6 +93,8 @@ window.API = (() => {
       isMultipart = false,
       skipAuth = false,
       _retried = false,
+      _transientRetried = false,
+      timeoutMs = 25000,
     } = options;
 
     const finalHeaders = { ...headers };
@@ -78,17 +105,40 @@ window.API = (() => {
       const token = getAccessToken();
       if (token) finalHeaders['Authorization'] = `Bearer ${token}`;
     }
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) && !finalHeaders['X-CSRFToken']) {
+      const csrf = getCsrfToken();
+      if (csrf) finalHeaders['X-CSRFToken'] = csrf;
+    }
     const storeId = localStorage.getItem('ango_partner_store_id');
     if (storeId && url.includes('/api/v1/partner/') && !finalHeaders['X-Store-ID']) {
       finalHeaders['X-Store-ID'] = storeId;
     }
 
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     const fetchOpts = { method, headers: finalHeaders };
+    if (controller) fetchOpts.signal = controller.signal;
     if (body !== null && method !== 'GET' && method !== 'HEAD') {
       fetchOpts.body = isMultipart ? body : (typeof body === 'string' ? body : JSON.stringify(body));
     }
 
-    const res = await fetch(url, fetchOpts);
+    let res;
+    try {
+      res = await fetch(url, fetchOpts);
+    } catch (netErr) {
+      clearTimeout(timer);
+      if (netErr && netErr.name === 'AbortError') {
+        throw new Error('O pedido demorou demasiado tempo a responder. Verifique a ligação e tente novamente.');
+      }
+      throw new Error('Não foi possível ligar ao servidor. Verifique a sua ligação à Internet e tente novamente.');
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (method.toUpperCase() === 'GET' && [502, 503, 504].includes(res.status) && !_transientRetried) {
+      await new Promise((r) => setTimeout(r, 1200));
+      return request(url, { ...options, _transientRetried: true });
+    }
 
     if (res.status === 401 && !skipAuth && !_retried && getRefreshToken()) {
       const newToken = await refreshAccessToken();

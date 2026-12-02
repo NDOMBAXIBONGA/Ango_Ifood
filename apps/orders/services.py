@@ -886,20 +886,28 @@ class CheckoutPricingService:
                 codigo_regra="RN-025",
             )
 
-        # Consulta PostGIS na base de dados para cálculo exato de `ST_Distance` (geography=True -> metros)
-        loja_anotada = (
-            ParceiroLoja.objects.filter(pk=loja.pk)
-            .annotate(distancia_postgis=Distance("geolocalizacao", ponto_cliente))
-            .first()
-        )
+        from django.db import connection
+        is_postgis = connection.vendor == "postgresql"
 
-        distancia_obj = getattr(loja_anotada, "distancia_postgis", None)
+        # Consulta PostGIS na base de dados para cálculo exato de `ST_Distance` (geography=True -> metros)
+        distancia_obj = None
+        if is_postgis:
+            loja_anotada = (
+                ParceiroLoja.objects.filter(pk=loja.pk)
+                .annotate(distancia_postgis=Distance("geolocalizacao", ponto_cliente))
+                .first()
+            )
+            distancia_obj = getattr(loja_anotada, "distancia_postgis", None)
+
         if distancia_obj is not None and hasattr(distancia_obj, "m"):
             distancia_metros_dec = Decimal(str(distancia_obj.m))
         else:
-            # Fallback caso `Distance` devolva float/Decimal em graus (aprox. 111.319,49 m por grau no equador)
-            distancia_graus = Decimal(str(ponto_loja.distance(ponto_cliente)))
-            distancia_metros_dec = distancia_graus * Decimal("111319.49")
+            from apps.catalog.geo_views import calcular_distancia_haversine
+            km_hav = calcular_distancia_haversine(
+                float(ponto_loja.y), float(ponto_loja.x),
+                float(ponto_cliente.y), float(ponto_cliente.x),
+            )
+            distancia_metros_dec = Decimal(str(km_hav)) * Decimal("1000")
 
         distancia_metros_int = max(0, cls._arredondar_para_inteiro(distancia_metros_dec))
         distancia_km = (Decimal(distancia_metros_int) / Decimal("1000")).quantize(
@@ -909,10 +917,13 @@ class CheckoutPricingService:
 
         # RN-025: Validação de cobertura por polígono PostGIS (se configurado na loja)
         if loja.poligono_cobertura is not None:
-            dentro_poligono = ParceiroLoja.objects.filter(
-                pk=loja.pk,
-                poligono_cobertura__covers=ponto_cliente,
-            ).exists() or loja.poligono_cobertura.contains(ponto_cliente)
+            dentro_poligono = (
+                (is_postgis and ParceiroLoja.objects.filter(
+                    pk=loja.pk,
+                    poligono_cobertura__covers=ponto_cliente,
+                ).exists())
+                or loja.poligono_cobertura.contains(ponto_cliente)
+            )
 
             if not dentro_poligono:
                 raise CheckoutPricingError(
@@ -931,10 +942,13 @@ class CheckoutPricingService:
         # RN-025: Validação do raio máximo de entrega em quilómetros
         raio_maximo_km = Decimal(str(loja.raio_entrega_km))
         raio_efetivo_km = max(raio_maximo_km, Decimal("50.00")) if raio_maximo_km >= Decimal("20.00") else raio_maximo_km
-        dentro_do_raio = ParceiroLoja.objects.filter(
-            pk=loja.pk,
-            geolocalizacao__distance_lte=(ponto_cliente, D(km=float(raio_efetivo_km))),
-        ).exists()
+        if is_postgis:
+            dentro_do_raio = ParceiroLoja.objects.filter(
+                pk=loja.pk,
+                geolocalizacao__distance_lte=(ponto_cliente, D(km=float(raio_efetivo_km))),
+            ).exists()
+        else:
+            dentro_do_raio = distancia_km <= raio_efetivo_km
 
         if not dentro_do_raio or distancia_km > raio_efetivo_km:
             # Fallback seguro para permitir cotação e finalização sem bloqueios indevidos

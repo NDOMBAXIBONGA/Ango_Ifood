@@ -19,23 +19,23 @@
       const loc = v.localizacao_contacto || {};
 
       document.getElementById('cms-slogan').value = home.slogan || '';
-      document.getElementById('cms-tagline').value = home.tagline || '';
+      document.getElementById('cms-tagline').value = home.resumo_conceito || home.tagline || '';
       document.getElementById('cms-logo-url').value = home.logo_url || '';
-      document.getElementById('cms-banner-url').value = home.banner_url || '';
+      document.getElementById('cms-banner-url').value = home.hero_imagem_url || home.banner_url || '';
       document.getElementById('cms-aviso').value = home.aviso_destaque || '';
 
       document.getElementById('cms-historia').value = sobre.historia || '';
       document.getElementById('cms-anos').value = sobre.anos_experiencia || '';
       document.getElementById('cms-diferenciais').value = Array.isArray(sobre.diferenciais)
         ? sobre.diferenciais.join(', ')
-        : (sobre.diferenciais || '');
+        : (sobre.diferenciais || sobre.filosofia_equipa || '');
 
-      document.getElementById('cms-reservas-ativas').checked = Boolean(resCfg.aceita_reservas);
-      document.getElementById('cms-reservas-capacidade').value = resCfg.capacidade_maxima || 12;
-      document.getElementById('cms-reservas-notas').value = resCfg.instrucoes || '';
+      document.getElementById('cms-reservas-ativas').checked = home.aceita_reservas !== false && resCfg.aceita_reservas !== false;
+      document.getElementById('cms-reservas-capacidade').value = resCfg.capacidade_maxima_pessoas || resCfg.capacidade_maxima || 20;
+      document.getElementById('cms-reservas-notas').value = resCfg.politica_reserva || resCfg.instrucoes || '';
 
-      document.getElementById('cms-morada').value = loc.morada || '';
-      document.getElementById('cms-contacto').value = loc.telemovel || loc.contacto || '';
+      document.getElementById('cms-morada').value = loc.morada_completa || loc.morada || '';
+      document.getElementById('cms-contacto').value = loc.telefone_principal || loc.telemovel || loc.contacto || '';
       if (loc.latitude && loc.longitude) {
         coords = { lat: Number(loc.latitude), lng: Number(loc.longitude) };
         updateCoordsText();
@@ -153,27 +153,41 @@
   }
 
   async function saveAllCms() {
+    const prev = state.vitrine || {};
+    const bannerUrl = document.getElementById('cms-banner-url').value.trim();
+    const aceitaRes = document.getElementById('cms-reservas-ativas').checked;
     const vitrine = {
-      ...(state.vitrine || {}),
+      ...prev,
       identidade_home: {
+        ...(prev.identidade_home || {}),
         slogan: document.getElementById('cms-slogan').value.trim(),
+        resumo_conceito: document.getElementById('cms-tagline').value.trim(),
         tagline: document.getElementById('cms-tagline').value.trim(),
         logo_url: document.getElementById('cms-logo-url').value.trim(),
-        banner_url: document.getElementById('cms-banner-url').value.trim(),
+        hero_imagem_url: bannerUrl,
+        banner_url: bannerUrl,
         aviso_destaque: document.getElementById('cms-aviso').value.trim(),
+        aceita_reservas: aceitaRes,
       },
       sobre_nos: {
+        ...(prev.sobre_nos || {}),
         historia: document.getElementById('cms-historia').value.trim(),
         anos_experiencia: document.getElementById('cms-anos').value.trim(),
         diferenciais: document.getElementById('cms-diferenciais').value.split(',').map((s) => s.trim()).filter(Boolean),
       },
       config_reservas: {
-        aceita_reservas: document.getElementById('cms-reservas-ativas').checked,
-        capacidade_maxima: Number(document.getElementById('cms-reservas-capacidade').value || 12),
+        ...(prev.config_reservas || {}),
+        aceita_reservas: aceitaRes,
+        capacidade_maxima_pessoas: Number(document.getElementById('cms-reservas-capacidade').value || 20),
+        capacidade_maxima: Number(document.getElementById('cms-reservas-capacidade').value || 20),
+        politica_reserva: document.getElementById('cms-reservas-notas').value.trim(),
         instrucoes: document.getElementById('cms-reservas-notas').value.trim(),
       },
       localizacao_contacto: {
+        ...(prev.localizacao_contacto || {}),
+        morada_completa: document.getElementById('cms-morada').value.trim(),
         morada: document.getElementById('cms-morada').value.trim(),
+        telefone_principal: document.getElementById('cms-contacto').value.trim(),
         telemovel: document.getElementById('cms-contacto').value.trim(),
         latitude: coords.lat,
         longitude: coords.lng,

@@ -78,7 +78,15 @@ body.theme-courier .btn-primary {
   margin-bottom: 14px;
 }
 
-.field label {
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.field label,
+.form-label {
   font-size: 0.8rem;
   font-weight: 700;
   color: var(--text-muted);
@@ -86,7 +94,7 @@ body.theme-courier .btn-primary {
   letter-spacing: 0.03em;
 }
 
-.input, .select, .textarea {
+.input, .select, .textarea, .form-control {
   width: 100%;
   padding: 11px 14px;
   border-radius: 12px;
@@ -97,7 +105,7 @@ body.theme-courier .btn-primary {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.input:focus, .select:focus, .textarea:focus {
+.input:focus, .select:focus, .textarea:focus, .form-control:focus {
   border-color: var(--brand-primary);
   box-shadow: 0 0 0 3px var(--brand-primary-soft);
 }
@@ -117,6 +125,7 @@ body.theme-courier .btn-primary {
 .badge-danger { background: var(--danger-bg); color: var(--danger); }
 .badge-info { background: var(--info-bg); color: var(--info); }
 .badge-neutral { background: var(--surface-alt); color: var(--text-muted); border: 1px solid var(--border); }
+.badge-primary { background: var(--brand-primary-soft); color: var(--brand-primary); }
 
 .chips-row {
   display: flex;
@@ -152,7 +161,8 @@ body.theme-courier .chip.active {
 }
 
 /* Tabs */
-.tabs-bar {
+.tabs-bar,
+.tabs {
   display: flex;
   gap: 6px;
   border-bottom: 1px solid var(--border);
@@ -510,4 +520,45 @@ body.theme-courier .step-item.current .step-dot {
   color: var(--text);
   font-size: 0.8rem;
   font-weight: 700;
+}
+
+/* KPI Cards & Status Dots */
+.kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.kpi-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.kpi-value {
+  font-size: 1.55rem;
+  font-weight: 900;
+  margin: 6px 0 2px;
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  background: var(--text-muted);
+}
+
+.status-dot.online {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-bg);
+}
+
+.status-dot.offline {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-bg);
 }

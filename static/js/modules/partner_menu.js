@@ -88,7 +88,7 @@
     }
 
     grid.innerHTML = filtered.map((it) => {
-      const precoKz = Math.round(Number(it.preco || 0) * 100);
+      const precoCentimos = Number(it.preco || 0);
       const allergens = Array.isArray(it.alergenos) ? it.alergenos : [];
       return `
         <article class="card flex-col justify-between">
@@ -101,7 +101,7 @@
             <div class="text-xs text-muted mt-1">${window.UI.escapeHtml(it.categoria_nome || '')}</div>
             <p class="text-xs text-muted mt-2" style="margin-bottom:8px;">${window.UI.escapeHtml(it.descricao || '')}</p>
             ${allergens.length ? `<div class="chips-row mb-2">${allergens.map((a) => `<span class="badge badge-warning">${window.UI.escapeHtml(a)}</span>`).join('')}</div>` : ''}
-            <div class="font-extrabold text-primary mb-3">${window.UI.formatKwanza(precoKz)}</div>
+            <div class="font-extrabold text-primary mb-3">${window.UI.formatKwanza(precoCentimos)}</div>
           </div>
 
           <div class="flex gap-1" style="flex-wrap:wrap;">
@@ -223,7 +223,7 @@
           <div class="grid-2">
             <div class="form-group">
               <label class="form-label">Preço (Kz) *</label>
-              <input id="item-preco" type="number" min="1" step="0.01" class="form-control" value="${existing ? Number(existing.preco || 0) : ''}" required />
+              <input id="item-preco" type="number" min="1" step="0.01" class="form-control" value="${existing ? (Number(existing.preco || 0) / 100).toFixed(2) : ''}" required />
             </div>
             <div class="form-group">
               <label class="form-label">Foto do Prato (Upload)</label>
@@ -275,7 +275,7 @@
             categoria: document.getElementById('item-cat').value,
             nome: document.getElementById('item-nome').value.trim(),
             descricao: document.getElementById('item-desc').value.trim(),
-            preco: Number(document.getElementById('item-preco').value || 0),
+            preco: Math.round(Number(document.getElementById('item-preco').value || 0) * 100),
             imagem_url: document.getElementById('item-img-url').value.trim(),
             alergenos: Array.from(selAllergens),
             is_disponivel: existing ? existing.is_disponivel : true,

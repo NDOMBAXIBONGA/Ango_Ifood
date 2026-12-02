@@ -180,3 +180,251 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         data = resp.json()
         self.assertIn("database", data)
         self.assertIn("engine", data["database"])
+
+    def test_drf_database_error_returns_clean_json_503(self) -> None:
+        from unittest.mock import patch
+        from django.db import OperationalError
+
+        with patch("apps.catalog.models.ParceiroLoja.objects.filter", side_effect=OperationalError("DB down")):
+            resp = self.client.get("/api/v1/catalog/stores/?lat=-8.8368&lng=13.2343&show_closed=true")
+            self.assertEqual(resp.status_code, 503)
+            self.assertEqual(resp.json()["erro"], "base_dados_indisponivel")
+
+    def test_full_e2e_marketplace_lifecycle(self) -> None:
+        import json
+        from datetime import date
+
+        # 1. Registo Parceiro, Cliente e Estafeta
+        r_partner = self.client.post(
+            "/api/v1/auth/complete-registration/",
+            data=json.dumps({
+                "nome": "Chef Sabores Luanda",
+                "email": "e2e.partner@angoifood.ao",
+                "telemovel": "+244923400001",
+                "data_nascimento": "1989-04-12",
+                "password": "Password123!",
+                "tipo_utilizador": "PARCEIRO",
+                "termos_utilizacao": True,
+                "politica_privacidade": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r_partner.status_code, 201, msg=r_partner.content.decode())
+        tok_p = r_partner.json()["tokens"]["access"]
+
+        r_cust = self.client.post(
+            "/api/v1/auth/complete-registration/",
+            data=json.dumps({
+                "nome": "Cliente E2E",
+                "email": "e2e.cliente@angoifood.ao",
+                "telemovel": "+244923400002",
+                "data_nascimento": "1994-06-20",
+                "password": "Password123!",
+                "tipo_utilizador": "CLIENTE",
+                "termos_utilizacao": True,
+                "politica_privacidade": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r_cust.status_code, 201, msg=r_cust.content.decode())
+        tok_c = r_cust.json()["tokens"]["access"]
+
+        r_cour = self.client.post(
+            "/api/v1/auth/complete-registration/",
+            data=json.dumps({
+                "nome": "Estafeta E2E",
+                "email": "e2e.estafeta@angoifood.ao",
+                "telemovel": "+244923400003",
+                "data_nascimento": "1992-08-15",
+                "password": "Password123!",
+                "tipo_utilizador": "ESTAFETA",
+                "termos_utilizacao": True,
+                "politica_privacidade": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r_cour.status_code, 201, msg=r_cour.content.decode())
+        tok_e = r_cour.json()["tokens"]["access"]
+
+        # 2. Parceiro configura categoria, prato (preco em centimos), vitrine CMS e horarios
+        r_st = self.client.get("/api/v1/partner/store/status/", HTTP_AUTHORIZATION=f"Bearer {tok_p}")
+        self.assertEqual(r_st.status_code, 200)
+        store_id = r_st.json()["id"]
+
+        r_cat = self.client.post(
+            "/api/v1/partner/catalog/categories/",
+            data=json.dumps({"nome": "Grelhados E2E", "ordem_exibicao": 1}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_p}",
+        )
+        self.assertEqual(r_cat.status_code, 201, msg=r_cat.content.decode())
+        cat_id = r_cat.json()["id"]
+
+        r_item = self.client.post(
+            "/api/v1/partner/catalog/items/",
+            data=json.dumps({
+                "categoria": cat_id,
+                "nome": "Mufete Real E2E",
+                "descricao": "Peixe grelhado fresco",
+                "preco": 450000,
+                "alergenos": ["Peixe"],
+                "is_disponivel": True,
+            }),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_p}",
+        )
+        self.assertEqual(r_item.status_code, 201, msg=r_item.content.decode())
+        self.assertEqual(r_item.json()["preco"], 450000)
+        item_id = r_item.json()["id"]
+
+        r_hours = self.client.put(
+            "/api/v1/partner/store/hours/",
+            data=json.dumps({
+                "horarios": [{"dia_semana": i, "hora_abertura": "00:00", "hora_fecho": "23:59"} for i in range(7)]
+            }),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_p}",
+        )
+        self.assertEqual(r_hours.status_code, 200)
+
+        # 3. Cliente descobre loja, abre menu, adiciona ao carrinho e faz checkout
+        r_disc = self.client.get("/api/v1/catalog/stores/?lat=-8.8368&lng=13.2343&show_closed=true")
+        self.assertEqual(r_disc.status_code, 200)
+
+        r_menu = self.client.get(f"/api/v1/catalog/stores/{store_id}/menu/")
+        self.assertEqual(r_menu.status_code, 200)
+
+        r_moradas = self.client.get("/api/v1/auth/moradas/", HTTP_AUTHORIZATION=f"Bearer {tok_c}")
+        self.assertEqual(r_moradas.status_code, 200)
+        morada_list = r_moradas.json() if isinstance(r_moradas.json(), list) else r_moradas.json().get("results", [])
+        self.assertTrue(len(morada_list) >= 1)
+        morada_id = morada_list[0]["id"]
+
+        r_add = self.client.post(
+            "/api/v1/cart/items/",
+            data=json.dumps({"item_id": item_id, "quantidade": 2}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_c}",
+        )
+        self.assertIn(r_add.status_code, (200, 201), msg=r_add.content.decode())
+
+        r_prev = self.client.post(
+            "/api/v1/orders/checkout/preview/",
+            data=json.dumps({
+                "loja_id": store_id,
+                "itens": [{"item_id": item_id, "quantidade": 2, "opcoes": []}],
+                "morada_id": morada_id,
+                "gorjeta_estafeta": 0,
+            }),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_c}",
+        )
+        self.assertEqual(r_prev.status_code, 200, msg=r_prev.content.decode())
+        cotacao_id = r_prev.json()["id_cotacao"]
+
+        r_conf = self.client.post(
+            "/api/v1/orders/checkout/confirm/",
+            data=json.dumps({"id_cotacao": cotacao_id, "metodo_pagamento_id": "CARTEIRA_DIGITAL"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_c}",
+        )
+        self.assertIn(r_conf.status_code, (200, 201), msg=r_conf.content.decode())
+        order_id = r_conf.json()["pedido"]["id"]
+
+        # 4. Parceiro KDS aceita e marca como pronto
+        r_p_ord = self.client.get("/api/v1/partner/store/orders/", HTTP_AUTHORIZATION=f"Bearer {tok_p}")
+        self.assertEqual(r_p_ord.status_code, 200)
+        r_acc = self.client.post(
+            f"/api/v1/partner/store/orders/{order_id}/accept/",
+            data=json.dumps({"tempo_preparacao_minutos": 20}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_p}",
+        )
+        self.assertEqual(r_acc.status_code, 200, msg=r_acc.content.decode())
+        r_rdy = self.client.post(
+            f"/api/v1/partner/store/orders/{order_id}/ready/",
+            data=json.dumps({}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_p}",
+        )
+        self.assertEqual(r_rdy.status_code, 200, msg=r_rdy.content.decode())
+
+        # 5. Estafeta fica online, aceita corrida, executa etapas e valida PIN real RN-095
+        r_onl = self.client.post(
+            "/api/v1/logistics/couriers/availability/",
+            data=json.dumps({"is_online": True, "latitude": -8.8368, "longitude": 13.2343}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_e}",
+        )
+        self.assertEqual(r_onl.status_code, 200)
+
+        r_avail = self.client.get("/api/v1/logistics/trips/available/", HTTP_AUTHORIZATION=f"Bearer {tok_e}")
+        self.assertEqual(r_avail.status_code, 200)
+        avail_list = r_avail.json() if isinstance(r_avail.json(), list) else r_avail.json().get("results", [])
+        self.assertTrue(len(avail_list) >= 1)
+        entrega_id = avail_list[0]["entrega_id"]
+
+        r_c_acc = self.client.post(
+            f"/api/v1/logistics/trips/{entrega_id}/accept/",
+            data=json.dumps({}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_e}",
+        )
+        self.assertEqual(r_c_acc.status_code, 200, msg=r_c_acc.content.decode())
+
+        r_act = self.client.get("/api/v1/logistics/trips/active/", HTTP_AUTHORIZATION=f"Bearer {tok_e}")
+        self.assertEqual(r_act.status_code, 200)
+        pin_real = str(r_act.json()["pin_entrega"])
+        self.assertEqual(len(pin_real), 4)
+
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/logistics/trips/{entrega_id}/arrive-store/",
+                data=json.dumps({}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {tok_e}",
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/logistics/trips/{entrega_id}/pickup/",
+                data=json.dumps({}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {tok_e}",
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/logistics/delivery/arrive/",
+                data=json.dumps({"pedido_id": order_id, "latitude": -8.8147, "longitude": 13.2343}),
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {tok_e}",
+            ).status_code,
+            200,
+        )
+        r_pin = self.client.post(
+            "/api/v1/logistics/delivery/verify-pin/",
+            data=json.dumps({
+                "pedido_id": order_id,
+                "pin_introduzido": pin_real,
+                "latitude": -8.8147,
+                "longitude": 13.2343,
+            }),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_e}",
+        )
+        self.assertEqual(r_pin.status_code, 200, msg=r_pin.content.decode())
+
+        r_wal = self.client.get("/api/v1/logistics/couriers/wallet/", HTTP_AUTHORIZATION=f"Bearer {tok_e}")
+        self.assertEqual(r_wal.status_code, 200)
+
+        # 6. Operacoes KPIs
+        ops_tok = str(RefreshToken.for_user(self.ops_admin).access_token)
+        hoje = date.today().isoformat()
+        r_kpi = self.client.get(
+            f"/api/v1/admin/dashboard/kpis/?data_inicio={hoje}&data_fim={hoje}",
+            HTTP_AUTHORIZATION=f"Bearer {ops_tok}",
+        )
+        self.assertEqual(r_kpi.status_code, 200, msg=r_kpi.content.decode())

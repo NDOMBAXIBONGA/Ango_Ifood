@@ -89,19 +89,36 @@ document.addEventListener('DOMContentLoaded', () => {
     startResendCountdown();
   }
 
+  async function withButtonLock(btn, busyLabel, fn) {
+    if (!btn) return fn();
+    if (btn.disabled) return;
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = busyLabel;
+    try {
+      return await fn();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
   // 1. Solicitar E-mail OTP
   const emailOtpForm = document.getElementById('email-otp-request-form');
   if (emailOtpForm) {
     emailOtpForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = document.getElementById('login-email-otp').value.trim().toLowerCase();
-      try {
-        const res = await window.API.post('/api/v1/auth/email/request/', { email }, { skipAuth: true });
-        window.UI.toast(res.mensagem || 'Código OTP enviado para o seu e-mail!', 'success');
-        showOtpStep('email', email, res.otp_hint || '');
-      } catch (err) {
-        window.UI.toast(err.message, 'error');
-      }
+      const btn = emailOtpForm.querySelector('button[type="submit"]');
+      await withButtonLock(btn, 'A enviar código...', async () => {
+        try {
+          const res = await window.API.post('/api/v1/auth/email/request/', { email }, { skipAuth: true });
+          window.UI.toast(res.mensagem || 'Código OTP enviado para o seu e-mail!', 'success');
+          showOtpStep('email', email, res.otp_hint || '');
+        } catch (err) {
+          window.UI.toast(err.message, 'error');
+        }
+      });
     });
   }
 
@@ -111,13 +128,16 @@ document.addEventListener('DOMContentLoaded', () => {
     phoneOtpForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const telemovel = document.getElementById('login-phone-otp').value.trim().replace(/\s+/g, '');
-      try {
-        const res = await window.API.post('/api/v1/auth/request-otp/', { telemovel }, { skipAuth: true });
-        window.UI.toast(res.mensagem || 'Código OTP gerado!', 'success');
-        showOtpStep('phone', telemovel, res.otp_hint || '');
-      } catch (err) {
-        window.UI.toast(err.message, 'error');
-      }
+      const btn = phoneOtpForm.querySelector('button[type="submit"]');
+      await withButtonLock(btn, 'A enviar código...', async () => {
+        try {
+          const res = await window.API.post('/api/v1/auth/request-otp/', { telemovel }, { skipAuth: true });
+          window.UI.toast(res.mensagem || 'Código OTP gerado!', 'success');
+          showOtpStep('phone', telemovel, res.otp_hint || '');
+        } catch (err) {
+          window.UI.toast(err.message, 'error');
+        }
+      });
     });
   }
 
@@ -143,7 +163,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Verificar OTP
-  document.getElementById('verify-otp-btn')?.addEventListener('click', async () => {
+  const verifyOtpBtn = document.getElementById('verify-otp-btn');
+  verifyOtpBtn?.addEventListener('click', async () => {
     const code = boxes.map((b) => b.value.trim()).join('');
     if (!/^\d{6}$/.test(code)) {
       document.getElementById('otp-boxes').classList.add('shake');
@@ -152,31 +173,33 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    try {
-      const endpoint = otpMode === 'email' ? '/api/v1/auth/email/verify/' : '/api/v1/auth/verify-otp/';
-      const payload = otpMode === 'email'
-        ? { email: otpTarget, codigo_otp: code }
-        : { telemovel: otpTarget, codigo_otp: code };
+    await withButtonLock(verifyOtpBtn, 'A verificar...', async () => {
+      try {
+        const endpoint = otpMode === 'email' ? '/api/v1/auth/email/verify/' : '/api/v1/auth/verify-otp/';
+        const payload = otpMode === 'email'
+          ? { email: otpTarget, codigo_otp: code }
+          : { telemovel: otpTarget, codigo_otp: code };
 
-      const res = await window.API.post(endpoint, payload, { skipAuth: true });
-      if (res.registo_pendente) {
-        const qParam = otpMode === 'email'
-          ? `email=${encodeURIComponent(otpTarget)}`
-          : `telemovel=${encodeURIComponent(otpTarget)}`;
-        window.UI.toast('Código verificado! Complete o seu registo.', 'success');
-        window.location.href = `/registar/?${qParam}`;
-        return;
+        const res = await window.API.post(endpoint, payload, { skipAuth: true });
+        if (res.registo_pendente) {
+          const qParam = otpMode === 'email'
+            ? `email=${encodeURIComponent(otpTarget)}`
+            : `telemovel=${encodeURIComponent(otpTarget)}`;
+          window.UI.toast('Código verificado! Complete o seu registo.', 'success');
+          window.location.href = `/registar/?${qParam}`;
+          return;
+        }
+
+        window.Auth.saveSession(res.tokens, res.perfil);
+        await window.Auth.syncDjangoSession();
+        window.UI.toast('Autenticação realizada com sucesso!', 'success');
+        window.Auth.redirectAfterLogin(res.perfil);
+      } catch (err) {
+        document.getElementById('otp-boxes').classList.add('shake');
+        setTimeout(() => document.getElementById('otp-boxes').classList.remove('shake'), 450);
+        window.UI.toast(err.message, 'error');
       }
-
-      window.Auth.saveSession(res.tokens, res.perfil);
-      await window.Auth.syncDjangoSession();
-      window.UI.toast('Autenticação realizada com sucesso!', 'success');
-      window.Auth.redirectAfterLogin(res.perfil);
-    } catch (err) {
-      document.getElementById('otp-boxes').classList.add('shake');
-      setTimeout(() => document.getElementById('otp-boxes').classList.remove('shake'), 450);
-      window.UI.toast(err.message, 'error');
-    }
+    });
   });
 
   // 3. Login com Senha
@@ -186,15 +209,18 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const email = document.getElementById('login-identifier').value.trim();
       const password = document.getElementById('login-password').value;
-      try {
-        const res = await window.API.post('/api/v1/auth/login/', { email, password }, { skipAuth: true });
-        window.Auth.saveSession(res.tokens, res.perfil);
-        await window.Auth.syncDjangoSession();
-        window.UI.toast('Sessão iniciada com sucesso!', 'success');
-        window.Auth.redirectAfterLogin(res.perfil);
-      } catch (err) {
-        window.UI.toast(err.message, 'error');
-      }
+      const btn = pwForm.querySelector('button[type="submit"]');
+      await withButtonLock(btn, 'A entrar...', async () => {
+        try {
+          const res = await window.API.post('/api/v1/auth/login/', { email, password }, { skipAuth: true });
+          window.Auth.saveSession(res.tokens, res.perfil);
+          await window.Auth.syncDjangoSession();
+          window.UI.toast('Sessão iniciada com sucesso!', 'success');
+          window.Auth.redirectAfterLogin(res.perfil);
+        } catch (err) {
+          window.UI.toast(err.message, 'error');
+        }
+      });
     });
   }
 
@@ -262,15 +288,23 @@ document.addEventListener('DOMContentLoaded', () => {
         marketing: document.getElementById('reg-marketing').checked,
       };
 
-      try {
-        const res = await window.API.post('/api/v1/auth/complete-registration/', payload, { skipAuth: true });
-        window.Auth.saveSession(res.tokens, res.perfil);
-        await window.Auth.syncDjangoSession();
-        window.UI.toast('Conta criada e ativada com sucesso!', 'success');
-        window.Auth.redirectAfterLogin(res.perfil);
-      } catch (err) {
-        window.UI.toast(err.message, 'error');
-      }
+      const btn = regForm.querySelector('button[type="submit"]');
+      await withButtonLock(btn, 'A criar conta...', async () => {
+        try {
+          const res = await window.API.post('/api/v1/auth/complete-registration/', payload, { skipAuth: true });
+          window.Auth.saveSession(res.tokens, res.perfil);
+          await window.Auth.syncDjangoSession();
+          window.UI.toast('Conta criada e ativada com sucesso!', 'success');
+          window.Auth.redirectAfterLogin(res.perfil);
+        } catch (err) {
+          window.UI.toast(err.message, 'error');
+          if (err?.data?.erro === 'conta_ja_registada') {
+            setTimeout(() => {
+              window.location.href = '/entrar/';
+            }, 1800);
+          }
+        }
+      });
     });
   }
 });

@@ -322,7 +322,7 @@ class CheckoutViewSet(viewsets.GenericViewSet):
                     dados_evento["cupao_codigo"] = cupao_info.get("codigo")
                     dados_evento["cupao"] = cupao_info
 
-                pedido, evento_criado, _ = OrderStateMachine.transitar_estado(
+                pedido, evento_criado, _transicao1 = OrderStateMachine.transitar_estado(
                     pedido_id=pedido.id,
                     novo_estado=Pedido.EstadoPedido.PAGAMENTO,
                     ator=f"cliente:{utilizador.id}",
@@ -331,7 +331,7 @@ class CheckoutViewSet(viewsets.GenericViewSet):
 
                 # Notifica a cozinha/KDS em tempo real avançando para AGUARDA_PARCEIRO (RN-075)
                 try:
-                    pedido, _, _ = OrderStateMachine.transitar_estado(
+                    pedido, _ev_aguarda, _transicao2 = OrderStateMachine.transitar_estado(
                         pedido_id=pedido.id,
                         novo_estado=Pedido.EstadoPedido.AGUARDA_PARCEIRO,
                         ator="sistema:checkout",
@@ -529,7 +529,7 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
 
         motivo = str(request.data.get("motivo") or "Cancelado pelo cliente na aplicação").strip()[:255]
         try:
-            pedido, _, _ = OrderStateMachine.transitar_estado(
+            pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
                 pedido_id=pedido.id,
                 novo_estado=Pedido.EstadoPedido.CANCELADO,
                 ator=f"cliente:{request.user.id}",
@@ -739,14 +739,14 @@ class PartnerOrderViewSet(viewsets.ViewSet):
         tempo_min = int(request.data.get("tempo_preparacao_minutos") or 20)
         try:
             if pedido.estado in (Pedido.EstadoPedido.PAGAMENTO, Pedido.EstadoPedido.AGUARDA_PARCEIRO):
-                pedido, _, _ = OrderStateMachine.transitar_estado(
+                pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
                     pedido_id=pedido.id,
                     novo_estado=Pedido.EstadoPedido.ACEITE,
                     ator="parceiro:kds",
                     dados_adicionais={"tempo_preparacao_minutos": tempo_min},
                 )
             if pedido.estado == Pedido.EstadoPedido.ACEITE:
-                pedido, _, _ = OrderStateMachine.transitar_estado(
+                pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
                     pedido_id=pedido.id,
                     novo_estado=Pedido.EstadoPedido.EM_PREPARACAO,
                     ator="parceiro:kds",
@@ -766,7 +766,7 @@ class PartnerOrderViewSet(viewsets.ViewSet):
     def mark_ready(self, request: Request, pk: str | None = None) -> Response:
         pedido = get_object_or_404(Pedido, pk=pk)
         try:
-            pedido, _, _ = OrderStateMachine.transitar_estado(
+            pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
                 pedido_id=pedido.id,
                 novo_estado=Pedido.EstadoPedido.PRONTO,
                 ator="parceiro:kds",
@@ -792,7 +792,7 @@ class PartnerOrderViewSet(viewsets.ViewSet):
         pedido = get_object_or_404(Pedido, pk=pk)
         motivo = request.data.get("motivo") or "Rejeitado pelo parceiro"
         try:
-            pedido, _, _ = OrderStateMachine.transitar_estado(
+            pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
                 pedido_id=pedido.id,
                 novo_estado=Pedido.EstadoPedido.REJEITADO,
                 ator="parceiro:kds",
@@ -814,7 +814,7 @@ class PartnerOrderViewSet(viewsets.ViewSet):
         pedido = get_object_or_404(Pedido, pk=pk)
         motivo = request.data.get("motivo") or "Cancelado pelo parceiro"
         try:
-            pedido, _, _ = OrderStateMachine.transitar_estado(
+            pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
                 pedido_id=pedido.id,
                 novo_estado=Pedido.EstadoPedido.CANCELADO,
                 ator="parceiro:kds",

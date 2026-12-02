@@ -1962,7 +1962,7 @@ class MediaStreamView(APIView):
         import re
         from django.http import HttpResponse
 
-        content_type, _ = mimetypes.guess_type(caminho_ficheiro)
+        content_type, _encoding = mimetypes.guess_type(caminho_ficheiro)
         if not content_type:
             lower_name = caminho_ficheiro.lower()
             if lower_name.endswith((".jpg", ".jpeg")):
