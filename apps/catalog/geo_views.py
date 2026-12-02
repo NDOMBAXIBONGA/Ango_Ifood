@@ -326,16 +326,21 @@ class AngolaProvinciasListView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request: Request) -> Response:
-        total_lojas = ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).count()
+        try:
+            total_lojas = ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).count()
+        except Exception:
+            total_lojas = 0
 
         resultado = []
         for prov in PROVINCIAS_ANGOLA:
-            # Conta lojas que contenham o nome da província no endereço ou coordenadas
             nome_p = prov["nome"]
-            lojas_prov = ParceiroLoja.objects.filter(
-                morada_texto__icontains=nome_p,
-                estado=ParceiroLoja.EstadoLoja.ATIVO,
-            ).count()
+            try:
+                lojas_prov = ParceiroLoja.objects.filter(
+                    morada_texto__icontains=nome_p,
+                    estado=ParceiroLoja.EstadoLoja.ATIVO,
+                ).count()
+            except Exception:
+                lojas_prov = 0
 
             # Luanda é o hub principal garantido
             if prov["codigo"] == "LUA" and lojas_prov == 0:

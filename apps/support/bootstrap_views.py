@@ -30,17 +30,20 @@ def build_system_bootstrap_data(request: HttpRequest) -> Dict[str, Any]:
     agora = timezone.now()
 
     # 1. Carrega todos os parâmetros ativos
-    parametros = Parametro.objects.all()
     params_by_cat: Dict[str, Dict[str, Any]] = {}
     raw_params: Dict[str, Any] = {}
 
-    for p in parametros:
-        val = p.get_valor_resolvido()
-        raw_params[p.chave] = val
-        cat = p.categoria
-        if cat not in params_by_cat:
-            params_by_cat[cat] = {}
-        params_by_cat[cat][p.chave] = val
+    try:
+        parametros = list(Parametro.objects.all())
+        for p in parametros:
+            val = p.get_valor_resolvido()
+            raw_params[p.chave] = val
+            cat = p.categoria
+            if cat not in params_by_cat:
+                params_by_cat[cat] = {}
+            params_by_cat[cat][p.chave] = val
+    except Exception as exc:
+        logger.warning("[BOOTSTRAP] Parametros indisponiveis (%s); utilizando padroes.", exc)
 
     branding_map = params_by_cat.get(Parametro.CategoriaParametro.BRANDING, {})
     design_map = params_by_cat.get(Parametro.CategoriaParametro.DESIGN_SYSTEM, {})
@@ -51,33 +54,36 @@ def build_system_bootstrap_data(request: HttpRequest) -> Dict[str, Any]:
 
     # 2. Carrega banners vigentes e ativos
     banners_validos = []
-    for b in AppBannerDinamico.objects.filter(ativo=True).order_by("ordem", "-criado_em"):
-        if b.inicio_vigencia and b.inicio_vigencia > agora:
-            continue
-        if b.fim_vigencia and b.fim_vigencia < agora:
-            continue
+    try:
+        for b in AppBannerDinamico.objects.filter(ativo=True).order_by("ordem", "-criado_em"):
+            if b.inicio_vigencia and b.inicio_vigencia > agora:
+                continue
+            if b.fim_vigencia and b.fim_vigencia < agora:
+                continue
 
-        img_url = b.url_imagem_final
-        if img_url and not img_url.startswith("http"):
-            try:
-                img_url = request.build_absolute_uri(img_url)
-            except Exception:
-                pass
+            img_url = b.url_imagem_final
+            if img_url and not img_url.startswith("http"):
+                try:
+                    img_url = request.build_absolute_uri(img_url)
+                except Exception:
+                    pass
 
-        banners_validos.append(
-            {
-                "id": str(b.id),
-                "titulo": b.titulo,
-                "subtitulo": b.subtitulo,
-                "tipo_banner": b.tipo_banner,
-                "publico_alvo": b.publico_alvo,
-                "imagem_url": img_url,
-                "deeplink": b.deeplink,
-                "cor_fundo": b.cor_fundo_hex or "#EA1D2C",
-                "cor_texto": b.cor_texto_hex or "#FFFFFF",
-                "ordem": b.ordem,
-            }
-        )
+            banners_validos.append(
+                {
+                    "id": str(b.id),
+                    "titulo": b.titulo,
+                    "subtitulo": b.subtitulo,
+                    "tipo_banner": b.tipo_banner,
+                    "publico_alvo": b.publico_alvo,
+                    "imagem_url": img_url,
+                    "deeplink": b.deeplink,
+                    "cor_fundo": b.cor_fundo_hex or "#EA1D2C",
+                    "cor_texto": b.cor_texto_hex or "#FFFFFF",
+                    "ordem": b.ordem,
+                }
+            )
+    except Exception as exc:
+        logger.warning("[BOOTSTRAP] Banners indisponiveis (%s); prosseguindo sem banners.", exc)
 
     modo_manutencao = bool(raw_params.get("MODO_MANUTENCAO", False))
     msg_manutencao = str(
@@ -161,10 +167,18 @@ def system_bootstrap_api_view(request: HttpRequest) -> HttpResponse:
     Retorna o estado consolidado de parametrização e Design System da aplicação.
     Suporta cache inteligente e ETag com resposta HTTP 304 Not Modified.
     """
-    cached_data = cache.get(CACHE_KEY_BOOTSTRAP)
+    cached_data = None
+    try:
+        cached_data = cache.get(CACHE_KEY_BOOTSTRAP)
+    except Exception:
+        cached_data = None
+
     if not cached_data:
         cached_data = build_system_bootstrap_data(request)
-        cache.set(CACHE_KEY_BOOTSTRAP, cached_data, timeout=CACHE_TTL_SECONDS)
+        try:
+            cache.set(CACHE_KEY_BOOTSTRAP, cached_data, timeout=CACHE_TTL_SECONDS)
+        except Exception:
+            pass
 
     payload_bytes = json.dumps(cached_data, sort_keys=True).encode("utf-8")
     etag = f'"{hashlib.md5(payload_bytes).hexdigest()}"'

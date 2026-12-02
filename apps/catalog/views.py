@@ -21,7 +21,7 @@ from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
 from django.core.cache import cache
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import (
     BooleanField,
     Case,
@@ -464,51 +464,57 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             ParceiroLoja.EstadoLoja.PENDENTE,
         ]
 
+        is_postgis = connection.vendor == "postgresql"
+
         # 5. QuerySet base com Anotação Espacial e Subquery de Disponibilidade
         qs: QuerySet[ParceiroLoja] = (
             ParceiroLoja.objects.filter(estado__in=estados_elegiveis)
             .select_related("proprietario")
             .prefetch_related(prefetch_horarios, prefetch_categorias)
-            .annotate(
+        )
+        if is_postgis:
+            qs = qs.annotate(
                 distancia=Distance("geolocalizacao", ponto_cliente),
                 raio_max_metros=ExpressionWrapper(
                     Cast(F("raio_entrega_km"), FloatField()) * Value(1000.0),
                     output_field=FloatField(),
                 ),
-                tem_turno_aberto=self._construir_subquery_horario_aberto(agora),
-                tem_horarios=Exists(HorarioFuncionamento.objects.filter(loja=OuterRef("pk"))),
             )
-            .annotate(
-                esta_aberta_db=Case(
-                    When(
-                        estado=ParceiroLoja.EstadoLoja.ATIVO,
-                        tem_horarios=False,
-                        then=Value(True),
-                    ),
-                    When(
-                        estado=ParceiroLoja.EstadoLoja.ATIVO,
-                        tem_turno_aberto=True,
-                        then=Value(True),
-                    ),
-                    default=Value(False),
-                    output_field=BooleanField(),
+
+        qs = qs.annotate(
+            tem_turno_aberto=self._construir_subquery_horario_aberto(agora),
+            tem_horarios=Exists(HorarioFuncionamento.objects.filter(loja=OuterRef("pk"))),
+        ).annotate(
+            esta_aberta_db=Case(
+                When(
+                    estado=ParceiroLoja.EstadoLoja.ATIVO,
+                    tem_horarios=False,
+                    then=Value(True),
                 ),
-            )
+                When(
+                    estado=ParceiroLoja.EstadoLoja.ATIVO,
+                    tem_turno_aberto=True,
+                    then=Value(True),
+                ),
+                default=Value(False),
+                output_field=BooleanField(),
+            ),
         )
 
         # 6. Geofencing Espacial PostGIS (RN-025) com Fallback Metropolitano Resiliente
-        filtro_cobertura = (
-            Q(poligono_cobertura__isnull=False, poligono_cobertura__contains=ponto_cliente)
-            | Q(poligono_cobertura__isnull=True, distancia__lte=F("raio_max_metros"))
-        )
-        qs_no_raio = qs.filter(filtro_cobertura)
-        if qs_no_raio.exists():
-            qs = qs_no_raio
-        else:
-            # Fallback inteligente: se o cliente estiver fora do raio estrito (ex.: suburbano ou em testes),
-            # alarga para a área metropolitana (50 km) ou expõe as lojas parceiras ordenadas por distância
-            qs_alargado = qs.filter(distancia__lte=50000.0)
-            qs = qs_alargado if qs_alargado.exists() else qs
+        if is_postgis:
+            filtro_cobertura = (
+                Q(poligono_cobertura__isnull=False, poligono_cobertura__contains=ponto_cliente)
+                | Q(poligono_cobertura__isnull=True, distancia__lte=F("raio_max_metros"))
+            )
+            qs_no_raio = qs.filter(filtro_cobertura)
+            if qs_no_raio.exists():
+                qs = qs_no_raio
+            else:
+                # Fallback inteligente: se o cliente estiver fora do raio estrito (ex.: suburbano ou em testes),
+                # alarga para a área metropolitana (50 km) ou expõe as lojas parceiras ordenadas por distância
+                qs_alargado = qs.filter(distancia__lte=50000.0)
+                qs = qs_alargado if qs_alargado.exists() else qs
 
         # 7. Disponibilidade Operacional (RN-026)
         if not show_closed:
@@ -542,7 +548,7 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         if entrega_gratis:
             qs = qs.filter(is_entrega_gratis=True)
 
-        if max_eta is not None:
+        if max_eta is not None and is_postgis:
             # RN-029: ETA = 25 min base + 3.5 min/km -> km_max = max(0.5, (max_eta - 25) / 3.5)
             raio_eta_km = max(0.5, (float(max_eta) - 25.0) / 3.5)
             raio_eta_metros = raio_eta_km * 1000.0
@@ -552,7 +558,7 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         ranking_order = [
             "-esta_aberta_db",
             "-is_patrocinado",
-            "distancia",
+            *(["distancia"] if is_postgis else []),
             "-score_reputacao",
             "nome",
         ]
@@ -561,6 +567,19 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         # 10. Paginação e Serialização
         pagina = self.paginate_queryset(qs)
         lojas_pagina: list[ParceiroLoja] = list(pagina if pagina is not None else qs)
+
+        if not is_postgis:
+            from apps.catalog.geo_views import calcular_distancia_haversine
+
+            for loja in lojas_pagina:
+                if loja.geolocalizacao:
+                    km = calcular_distancia_haversine(
+                        float(lat),
+                        float(lng),
+                        float(loja.geolocalizacao.y),
+                        float(loja.geolocalizacao.x),
+                    )
+                    loja.distancia_metros_calc = km * 1000.0  # type: ignore[attr-defined]
 
         for loja in lojas_pagina:
             aberta_cache = getattr(loja, "esta_aberta_db", None)

@@ -177,7 +177,7 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.ResilientAuthenticationMiddleware",
     # Middleware de Auditoria e Proteção Antifraude (Secção 6.14, RN-130 a RN-135)
     "apps.orders.fraud_engine.FraudRiskAssessmentEngine",
     "django.contrib.messages.middleware.MessageMiddleware",

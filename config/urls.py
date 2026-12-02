@@ -44,7 +44,7 @@ def health_check(request):
         return JsonResponse(
             {
                 "status": "healthy",
-                "version": "v1.0.20-multi-trip-rich-tracking",
+                "version": "v1.0.21-web-pc-resilience",
                 "service": "delivery-backend-api",
                 "timestamp": timezone.now().isoformat(),
             },
@@ -52,13 +52,19 @@ def health_check(request):
         )
 
     db_ok = False
+    db_engine = "unknown"
     db_tables = []
     db_err = None
     migration_output = None
+    sync_stores_result = None
     try:
         from django.db import connection
+        db_engine = connection.vendor
         with connection.cursor() as cursor:
-            cursor.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public';")
+            if db_engine == "sqlite":
+                cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
+            else:
+                cursor.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public';")
             db_tables = [r[0] for r in cursor.fetchall()]
             db_ok = True
 
@@ -86,10 +92,11 @@ def health_check(request):
                 buffer.write(f"Aviso migrate global: {final_err}\n")
             migration_output = buffer.getvalue()
             with connection.cursor() as cursor:
-                cursor.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public';")
+                if db_engine == "sqlite":
+                    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
+                else:
+                    cursor.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public';")
                 db_tables = [r[0] for r in cursor.fetchall()]
-
-        sync_stores_result = None
         if request.GET.get("sync_stores") == "true" or request.GET.get("migrate") == "true":
             try:
                 from datetime import timedelta
@@ -237,6 +244,7 @@ def health_check(request):
             "brevo_events": brevo_events,
             "database": {
                 "connected": db_ok,
+                "engine": db_engine,
                 "tables_count": len(db_tables),
                 "tables": db_tables,
                 "has_accounts_custom_user": "accounts_custom_user" in db_tables,

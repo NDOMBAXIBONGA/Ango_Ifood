@@ -152,3 +152,31 @@ class WebPortalSmokeAndSecurityTests(TestCase):
                 valor_identificador="+244999888777",
             ).exists()
         )
+
+    def test_stale_session_cookie_and_db_failure_do_not_cause_500(self) -> None:
+        from unittest.mock import patch
+        from django.db import OperationalError
+
+        self.client.cookies["sessionid"] = "stale_invalid_session_pc_browser"
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+
+        with patch("core.middleware.get_user", side_effect=OperationalError("DB unreachable")):
+            resp_degraded = self.client.get("/")
+            self.assertEqual(resp_degraded.status_code, 200)
+
+    def test_public_bootstrap_geo_and_stores_return_200(self) -> None:
+        for url in [
+            "/api/v1/system/bootstrap/",
+            "/api/v1/geo/provincias/",
+            "/api/v1/catalog/stores/?lat=-8.8368&lng=13.2343&show_closed=true&page_size=40",
+        ]:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, msg=f"Endpoint público {url} falhou com HTTP {resp.status_code}")
+
+    def test_health_diagnostics_returns_json_never_500(self) -> None:
+        resp = self.client.get("/api/v1/health/?diagnostics=true")
+        self.assertIn(resp.status_code, (200, 503))
+        data = resp.json()
+        self.assertIn("database", data)
+        self.assertIn("engine", data["database"])
