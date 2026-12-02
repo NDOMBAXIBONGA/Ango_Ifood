@@ -1,0 +1,100 @@
+{% extends "web_portal/base.html" %}
+{% load static %}
+{% block title %}Criar Conta — {{ site_brand_name }}{% endblock %}
+
+{% block shell_header %}
+<header class="app-header">
+  <div class="app-header-inner">
+    <a href="/" class="brand-link">
+      <span class="brand-badge">A</span>
+      <span data-brand-name>{{ site_brand_name }}</span>
+    </a>
+    <div class="header-actions">
+      <a href="/entrar/" class="btn btn-secondary btn-sm">Já tenho conta</a>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div style="max-width:540px;margin:16px auto;">
+  <div class="card card-lg">
+    <h1 style="margin:0 0 4px;font-size:1.35rem;font-weight:900;">Criar Nova Conta</h1>
+    <p class="text-sm text-muted" style="margin:0 0 18px;">Complete o seu registo (RN-003 maioridade 18+ e RGPD RN-004)</p>
+
+    <form id="registration-form">
+      <div class="field">
+        <label>Escolha o seu Perfil na Plataforma *</label>
+        <div class="grid-3" id="role-selector-cards">
+          <label class="card" style="cursor:pointer;padding:12px;text-align:center;">
+            <input type="radio" name="tipo_utilizador" value="CLIENTE" checked class="hidden" />
+            <div style="font-size:1.5rem;">🍔</div>
+            <div class="font-bold text-sm mt-1">Cliente</div>
+            <div class="text-xs text-muted">Pedir comida</div>
+          </label>
+          <label class="card" style="cursor:pointer;padding:12px;text-align:center;">
+            <input type="radio" name="tipo_utilizador" value="PARCEIRO" class="hidden" />
+            <div style="font-size:1.5rem;">🏪</div>
+            <div class="font-bold text-sm mt-1">Parceiro</div>
+            <div class="text-xs text-muted">Gerir loja/KDS</div>
+          </label>
+          <label class="card" style="cursor:pointer;padding:12px;text-align:center;">
+            <input type="radio" name="tipo_utilizador" value="ESTAFETA" class="hidden" />
+            <div style="font-size:1.5rem;">🛵</div>
+            <div class="font-bold text-sm mt-1">Estafeta</div>
+            <div class="text-xs text-muted">Fazer entregas</div>
+          </label>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="reg-nome">Nome Completo *</label>
+        <input id="reg-nome" type="text" class="input" placeholder="Ex.: João Manuel da Silva" required minlength="2" />
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="reg-email">Endereço de E-mail *</label>
+          <input id="reg-email" type="email" class="input" placeholder="joao@email.com" required />
+        </div>
+        <div class="field">
+          <label for="reg-phone">Telemóvel (Opcional)</label>
+          <input id="reg-phone" type="tel" class="input" placeholder="+244923000000" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="reg-dob">Data de Nascimento (≥ 18 anos) *</label>
+          <input id="reg-dob" type="date" class="input" required />
+        </div>
+        <div class="field">
+          <label for="reg-password">Palavra-passe (mín. 6 caracteres) *</label>
+          <input id="reg-password" type="password" class="input" minlength="6" required />
+        </div>
+      </div>
+
+      <div class="card" style="background:var(--surface-alt);margin-bottom:16px;">
+        <label class="flex items-center gap-2 text-sm mb-2" style="cursor:pointer;">
+          <input type="checkbox" id="reg-terms" checked required />
+          <span>Aceito os <strong>Termos de Utilização</strong> e condições da plataforma (RN-004). *</span>
+        </label>
+        <label class="flex items-center gap-2 text-sm mb-2" style="cursor:pointer;">
+          <input type="checkbox" id="reg-privacy" checked required />
+          <span>Aceito a <strong>Política de Privacidade</strong> e tratamento de dados RGPD. *</span>
+        </label>
+        <label class="flex items-center gap-2 text-sm" style="cursor:pointer;">
+          <input type="checkbox" id="reg-marketing" />
+          <span>Desejo receber promoções, cupões e novidades por e-mail.</span>
+        </label>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-lg w-full">Concluir Registo & Entrar</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/modules/auth_flow.js' %}"></script>
+{% endblock %}

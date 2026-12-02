@@ -1,0 +1,45 @@
+{% extends "web_portal/partner/shell.html" %}
+{% load static %}
+{% block title %}Gestão de Cardápio — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="flex justify-between items-center gap-2 mb-4" style="flex-wrap:wrap;">
+    <div>
+      <h1 class="section-title">Gestão de Cardápio &amp; Categorias</h1>
+      <p class="section-subtitle">Adicione pratos, fotos, alergénios e controle disponibilidade em tempo real.</p>
+    </div>
+    <div class="flex gap-2">
+      <button type="button" id="btn-new-category" class="btn btn-secondary">+ Nova Categoria</button>
+      <button type="button" id="btn-new-item" class="btn btn-primary">+ Novo Produto</button>
+    </div>
+  </div>
+
+  <!-- Categorias -->
+  <div class="card mb-4">
+    <div class="flex justify-between items-center mb-2">
+      <span class="font-bold text-sm">Categorias do Cardápio</span>
+      <span class="text-xs text-muted">Clique numa categoria para filtrar</span>
+    </div>
+    <div id="menu-categories-bar" class="chips-row"></div>
+  </div>
+
+  <!-- Pesquisa rápida -->
+  <div class="card mb-4">
+    <div class="flex gap-2 items-center" style="flex-wrap:wrap;">
+      <input id="menu-search" type="search" class="form-control" style="flex:1;min-width:220px;" placeholder="Pesquisar prato por nome ou ingrediente..." />
+      <select id="menu-avail-filter" class="form-control" style="max-width:200px;">
+        <option value="ALL">Todos os estados</option>
+        <option value="AVAILABLE">Apenas Disponíveis</option>
+        <option value="PAUSED">Apenas Esgotados</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="menu-items-grid" class="grid-3"></div>
+</div>
+{% endblock %}
+
+{% block partner_js %}
+<script src="{% static 'js/modules/partner_menu.js' %}"></script>
+{% endblock %}

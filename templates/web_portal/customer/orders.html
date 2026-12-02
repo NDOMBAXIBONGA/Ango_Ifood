@@ -1,0 +1,25 @@
+{% extends "web_portal/customer/shell.html" %}
+{% load static %}
+{% block title %}Os Meus Pedidos — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div style="max-width:860px;margin:0 auto;">
+  <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+    <h1 style="margin:0;font-size:1.35rem;font-weight:900;">Os Meus Pedidos</h1>
+    <button type="button" id="btn-refresh-orders" class="btn btn-secondary btn-sm">🔄 Atualizar</button>
+  </div>
+
+  <div class="tabs-bar" id="orders-tabs">
+    <button type="button" class="tab-btn active" data-tab="active">Ativos em Curso</button>
+    <button type="button" class="tab-btn" data-tab="past">Histórico Anterior</button>
+  </div>
+
+  <div id="orders-list-root">
+    <div class="card skeleton" style="height:220px;"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block customer_js %}
+<script src="{% static 'js/modules/customer_orders.js' %}"></script>
+{% endblock %}

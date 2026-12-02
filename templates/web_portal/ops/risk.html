@@ -1,0 +1,70 @@
+{% extends "web_portal/ops/shell.html" %}
+{% load static %}
+{% block title %}Risco, Antifraude &amp; Despacho Manual — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="flex justify-between items-center gap-2 mb-4" style="flex-wrap:wrap;">
+    <div>
+      <h1 class="section-title">Centro de Risco, Antifraude &amp; Despacho (RN-088 / RN-135)</h1>
+      <p class="section-subtitle">Monitore alertas de fraude, gerencie a Blacklist Imutável e reatribua pedidos críticos no mapa.</p>
+    </div>
+    <button type="button" id="btn-risk-refresh" class="btn btn-primary btn-sm">↻ Atualizar Dados</button>
+  </div>
+
+  <div class="tabs mb-4">
+    <button type="button" class="tab-btn active" data-risk-tab="alertas">⚠️ Alertas de Fraude (<span id="risk-cnt-alerts">0</span>)</button>
+    <button type="button" class="tab-btn" data-risk-tab="blacklist">⛔ Blacklist Imutável (<span id="risk-cnt-blacklist">0</span>)</button>
+    <button type="button" class="tab-btn" data-risk-tab="despacho">🗺️ Despacho Manual (<span id="risk-cnt-orders">0</span>)</button>
+  </div>
+
+  <!-- Tab 1: Alertas -->
+  <section id="risk-pane-alertas">
+    <div id="risk-alerts-list" class="grid-2"></div>
+  </section>
+
+  <!-- Tab 2: Blacklist -->
+  <section id="risk-pane-blacklist" class="hidden">
+    <div class="card mb-4">
+      <h2 class="text-base font-bold mb-3">Adicionar Identificador à Blacklist Imutável (RN-135)</h2>
+      <form id="risk-blacklist-form" class="grid-4" style="align-items:end;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Tipo</label>
+          <select id="bl-type" class="form-control">
+            <option value="TELEMOVEL">Telemóvel</option>
+            <option value="EMAIL">E-mail</option>
+            <option value="USER_ID">ID Utilizador (UUID)</option>
+            <option value="DEVICE_ID">ID Dispositivo</option>
+            <option value="IP_ADDRESS">Endereço IP</option>
+            <option value="CARD_FINGERPRINT">Fingerprint Cartão</option>
+            <option value="ESTAFETA_ID">ID Estafeta</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Valor *</label>
+          <input id="bl-value" type="text" class="form-control" placeholder="+244923000000" required />
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Motivo Circunstanciado (min 10 chars) *</label>
+          <input id="bl-reason" type="text" minlength="10" class="form-control" placeholder="Fraude confirmada em múltiplos pedidos" required />
+        </div>
+        <button type="submit" class="btn btn-danger">⛔ Bloquear Permanentemente</button>
+      </form>
+    </div>
+    <div id="risk-blacklist-list" class="grid-2"></div>
+  </section>
+
+  <!-- Tab 3: Despacho & Mapa de Frota -->
+  <section id="risk-pane-despacho" class="hidden">
+    <div class="card mb-4">
+      <h2 class="text-base font-bold mb-2">Mapa Operacional: Pedidos Críticos &amp; Estafetas Online</h2>
+      <div id="risk-fleet-map" class="map-box" style="height:310px;"></div>
+    </div>
+    <div id="risk-critical-orders-list" class="grid-2"></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block ops_js %}
+<script src="{% static 'js/modules/ops_risk.js' %}"></script>
+{% endblock %}

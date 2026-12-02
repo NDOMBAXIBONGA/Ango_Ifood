@@ -1,0 +1,33 @@
+/* Estilos específicos do Centro de Operações & CRM */
+.crm-3col {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 1024px) {
+  .crm-3col {
+    grid-template-columns: 310px 1fr 340px;
+    align-items: start;
+  }
+}
+
+.ticket-row {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+.ticket-row.selected {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 2px var(--brand-primary-soft);
+}
+
+.kpi-value {
+  font-size: 1.55rem;
+  font-weight: 900;
+  margin: 6px 0 2px;
+}

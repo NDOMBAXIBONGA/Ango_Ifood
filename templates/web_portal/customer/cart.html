@@ -1,0 +1,19 @@
+{% extends "web_portal/customer/shell.html" %}
+{% load static %}
+{% block title %}Meu Carrinho — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div style="max-width:780px;margin:0 auto;">
+  <div class="flex items-center justify-between mb-3">
+    <h1 style="margin:0;font-size:1.35rem;font-weight:900;">O Meu Carrinho</h1>
+    <button type="button" id="btn-clear-cart" class="btn btn-secondary btn-sm hidden">🗑 Limpar Carrinho</button>
+  </div>
+  <div id="cart-root">
+    <div class="card skeleton" style="height:180px;"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block customer_js %}
+<script src="{% static 'js/modules/customer_cart.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "web_portal/customer/shell.html" %}
+{% load static %}
+{% block title %}Descobrir Restaurantes — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+    <div>
+      <h1 style="margin:0;font-size:1.35rem;font-weight:900;">O que vamos pedir hoje?</h1>
+      <p class="text-xs text-muted" style="margin:2px 0 0;" id="geo-hub-status">A explorar lojas próximas com entrega rápida em Angola</p>
+    </div>
+    <div class="flex gap-1 flex-wrap">
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-detect-gps">📍 Usar GPS Atual</button>
+      <a href="/moradas/" class="btn btn-outline btn-sm">🌍 Províncias & Moradas</a>
+    </div>
+  </div>
+
+  <div class="flex gap-2 flex-wrap">
+    <input id="store-search-input" type="search" class="input" style="flex:1;min-width:220px;" placeholder="Pesquisar restaurante, pizza, hambúrguer, mufete..." />
+    <select id="province-quick-select" class="select" style="width:auto;min-width:170px;">
+      <option value="">Todas as Províncias</option>
+    </select>
+  </div>
+
+  <div class="chips-row mt-2" id="filter-chips-row">
+    <button type="button" class="chip active" data-filter="all">Todos</button>
+    <button type="button" class="chip" data-filter="open">🟢 Abertas Agora</button>
+    <button type="button" class="chip" data-filter="free">🚚 Entrega Grátis</button>
+    <button type="button" class="chip" data-filter="top">⭐ Avaliação 4.5+</button>
+    <button type="button" class="chip" data-cuisine="Pizza">🍕 Pizzas</button>
+    <button type="button" class="chip" data-cuisine="Hambúrguer">🍔 Hambúrgueres</button>
+    <button type="button" class="chip" data-cuisine="Tradicional">🍛 Tradicional Angolana</button>
+    <button type="button" class="chip" data-cuisine="Bebidas">🥤 Bebidas & Sobremesas</button>
+  </div>
+</div>
+
+<div id="stores-grid" class="grid-3">
+  <div class="card skeleton" style="height:260px;"></div>
+  <div class="card skeleton" style="height:260px;"></div>
+  <div class="card skeleton" style="height:260px;"></div>
+</div>
+{% endblock %}
+
+{% block customer_js %}
+<script src="{% static 'js/modules/customer_home.js' %}"></script>
+{% endblock %}

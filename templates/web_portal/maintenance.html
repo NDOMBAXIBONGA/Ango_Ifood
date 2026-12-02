@@ -1,0 +1,17 @@
+{% extends "web_portal/base.html" %}
+{% block title %}Manutenção Programada — {{ site_brand_name }}{% endblock %}
+{% block content %}
+<div style="max-width:520px;margin:60px auto;">
+  <div class="card card-lg" style="text-align:center;">
+    <div style="font-size:3.2rem;margin-bottom:10px;">🛠️</div>
+    <h1 style="margin:0 0 8px;font-weight:900;">Plataforma em Manutenção</h1>
+    <p class="text-sm text-muted" style="margin-bottom:20px;">
+      {{ maintenance_message|default:"Estamos a aplicar melhorias no sistema. Voltaremos dentro de instantes." }}
+    </p>
+    <div class="flex justify-center gap-2">
+      <button type="button" class="btn btn-primary" onclick="window.location.href='/'">Tentar Novamente</button>
+      <a href="/admin/" class="btn btn-secondary">Acesso Operações</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

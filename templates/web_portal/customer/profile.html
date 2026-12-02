@@ -1,0 +1,16 @@
+{% extends "web_portal/customer/shell.html" %}
+{% load static %}
+{% block title %}O Meu Perfil — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div style="max-width:760px;margin:0 auto;">
+  <h1 style="margin:0 0 14px;font-size:1.35rem;font-weight:900;">O Meu Perfil & Definições</h1>
+  <div id="profile-root">
+    <div class="card skeleton" style="height:260px;"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block customer_js %}
+<script src="{% static 'js/modules/customer_profile.js' %}"></script>
+{% endblock %}

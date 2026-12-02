@@ -11,7 +11,7 @@ from django.http import HttpRequest
 from django.utils.html import format_html
 
 from core.admin_base import MasterModelAdmin
-from core.models import AppVersion, SystemConfiguration
+from core.models import SystemConfiguration
 
 
 @admin.register(SystemConfiguration)
@@ -144,81 +144,3 @@ class SystemConfigurationAdmin(MasterModelAdmin):
         if obj.entregas_ativas:
             return format_html('<span style="color: #16a34a; font-weight: bold;">✔ Ativas</span>')
         return format_html('<span style="color: #dc2626; font-weight: bold;">✖ Pausadas</span>')
-
-
-# ==============================================================================
-# 2. ADMINISTRAÇÃO DE VERSÕES MÓVEIS (OTA / KILL SWITCH)
-# ==============================================================================
-@admin.register(AppVersion)
-class AppVersionAdmin(MasterModelAdmin):
-    """
-    Painel de Gestão e Publicação de Versões Móveis (Android APK & iOS IPA).
-    Suporta Kill Switch remoto (atualizações forçadas) e gestão de links OTA.
-    Resiliente a campos nulos ou vazios.
-    """
-
-    list_display = (
-        "plataforma_badge",
-        "versao_nome_display",
-        "versao_codigo_display",
-        "obrigatoria",
-        "ativa",
-        "criado_em",
-    )
-    list_filter = ("plataforma", "obrigatoria", "ativa")
-    list_editable = ("obrigatoria", "ativa")
-    search_fields = ("versao_nome", "versao_codigo", "notas_atualizacao")
-    ordering = ("-versao_codigo", "-criado_em")
-
-    @admin.display(description="Plataforma")
-    def plataforma_badge(self, obj: AppVersion):
-        plat = obj.plataforma or "App"
-        cor = "#16a34a" if plat == "ANDROID" else ("#0284c7" if plat == "IOS" else "#64748b")
-        return format_html(
-            '<span style="background-color: {}; color: white; padding: 3px 8px; border-radius: 6px; font-weight: bold; font-size: 11px;">{}</span>',
-            cor,
-            plat,
-        )
-
-    @admin.display(description="Versão")
-    def versao_nome_display(self, obj: AppVersion):
-        return obj.versao_nome or "1.0.0"
-
-    @admin.display(description="Build")
-    def versao_codigo_display(self, obj: AppVersion):
-        return obj.versao_codigo if obj.versao_codigo is not None else 1
-
-    fieldsets = (
-        (
-            "📱 Informações da Versão",
-            {
-                "fields": (
-                    "plataforma",
-                    "versao_nome",
-                    "versao_codigo",
-                    "notas_atualizacao",
-                ),
-                "description": "Dados da build da aplicação (nome semântico e número incremental de build).",
-            },
-        ),
-        (
-            "📦 Ficheiros e Links de Download",
-            {
-                "fields": (
-                    "ficheiro_instalacao",
-                    "url_pagina_web",
-                ),
-                "description": "Upload direto do ficheiro (.apk para Android ou .ipa para iOS) ou link alternativo de distribuição.",
-            },
-        ),
-        (
-            "🛑 Controlo de Bloqueio (Kill Switch)",
-            {
-                "fields": (
-                    "obrigatoria",
-                    "ativa",
-                ),
-                "description": "Ative 'Obrigatória' para ativar o modo Kill Switch e impedir a execução de versões legadas.",
-            },
-        ),
-    )

@@ -149,6 +149,7 @@ LOCAL_APPS = [
     "apps.promotions",
     "apps.support",
     "apps.finance",
+    "apps.web_portal",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -166,13 +167,13 @@ AUTHENTICATION_BACKENDS = [
 # 4. MIDDLEWARE
 # ==============================================================================
 MIDDLEWARE = [
-    # CORS em primeiro lugar absoluto para interceptar preflight OPTIONS e cabeçalhos de clientes móveis/APK
+    # CORS em primeiro lugar para suportar preflight OPTIONS e integrações externas
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # WhiteNoise logo após SecurityMiddleware para servir estáticos imediatamente (inclusive Unfold)
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    # Compressão HTTP Gzip forçada (inclusive payloads < 200 bytes) para impedir Content-Encoding: br da Cloudflare no Dart/Dio
-    "core.middleware.MobileSafeGZipMiddleware",
+    "django.middleware.gzip.GZipMiddleware",
+    "core.middleware.PublicEndpointAuthCleanupMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -196,6 +197,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "apps.web_portal.context_processors.platform_bootstrap",
             ],
         },
     },
@@ -638,19 +640,39 @@ UNFOLD = {
         "show_all_applications": True,
         "navigation": [
             {
-                "title": "📱 Aplicações Móveis & OTA",
+                "title": "🌐 Portais Web & Operações",
                 "separator": True,
                 "collapsible": True,
                 "items": [
                     {
-                        "title": "Versões da App (OTA / Kill Switch)",
-                        "icon": "system_update",
-                        "link": reverse_lazy("admin:core_appversion_changelist"),
+                        "title": "Portal do Cliente",
+                        "icon": "storefront",
+                        "link": "/",
                     },
                     {
-                        "title": "Página de Download iOS (IPA)",
-                        "icon": "download",
-                        "link": reverse_lazy("ios-download-page"),
+                        "title": "Terminal Parceiro (KDS)",
+                        "icon": "restaurant",
+                        "link": "/parceiro/terminal/",
+                    },
+                    {
+                        "title": "Radar Estafetas",
+                        "icon": "delivery_dining",
+                        "link": "/estafeta/radar/",
+                    },
+                    {
+                        "title": "Painel KPIs Operacionais",
+                        "icon": "monitoring",
+                        "link": "/operacoes/kpis/",
+                    },
+                    {
+                        "title": "Risco & Antifraude",
+                        "icon": "security",
+                        "link": "/operacoes/risco/",
+                    },
+                    {
+                        "title": "Consola CRM Suporte",
+                        "icon": "support_agent",
+                        "link": "/operacoes/suporte/",
                     },
                 ],
             },
@@ -852,11 +874,6 @@ UNFOLD = {
                         "link": reverse_lazy("admin:core_systemconfiguration_changelist"),
                     },
                     {
-                        "title": "Versões da App (OTA / Kill Switch)",
-                        "icon": "system_update",
-                        "link": reverse_lazy("admin:core_appversion_changelist"),
-                    },
-                    {
                         "title": "Parâmetros do Sistema (Controlo Total)",
                         "icon": "settings",
                         "link": reverse_lazy("admin:support_parametro_changelist"),
@@ -870,11 +887,6 @@ UNFOLD = {
                         "title": "Histórico & Rollback de Parâmetros",
                         "icon": "history",
                         "link": reverse_lazy("admin:support_parametrohistorico_changelist"),
-                    },
-                    {
-                        "title": "Página Web Download iOS",
-                        "icon": "download",
-                        "link": reverse_lazy("ios-download-page"),
                     },
                 ],
             },

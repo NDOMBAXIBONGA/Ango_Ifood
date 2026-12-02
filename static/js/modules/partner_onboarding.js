@@ -1,0 +1,205 @@
+/**
+ * Wizard de Onboarding & Configuração da Loja Parceira (RN-010)
+ */
+(() => {
+  let coords = { lat: -8.8368, lng: 13.2343 };
+  let map = null;
+  let marker = null;
+  let uploadedDocs = { logo: '', banner: '', alvara: '' };
+  let currentStorefront = null;
+
+  function goToStep(step) {
+    [1, 2, 3].forEach((n) => {
+      document.getElementById(`onb-pane-${n}`)?.classList.toggle('hidden', n !== step);
+      const badge = document.getElementById(`onb-step-${n}-badge`);
+      if (badge) {
+        badge.className = `badge ${n <= step ? 'badge-primary' : 'badge-neutral'}`;
+      }
+    });
+    if (step === 1 && map) {
+      setTimeout(() => map.invalidateSize(), 120);
+    }
+  }
+
+  function updateCoordsDisplay() {
+    const lbl = document.getElementById('onb-coords-label');
+    if (lbl) lbl.textContent = `Lat: ${coords.lat.toFixed(5)} | Lng: ${coords.lng.toFixed(5)}`;
+  }
+
+  function initMap() {
+    map = window.MapHelper.createMap('onb-map', coords.lat, coords.lng, 15);
+    if (!map) return;
+    marker = L.marker([coords.lat, coords.lng], {
+      draggable: true,
+      icon: window.MapHelper.divIcon('🏪', '#EA1D2C', 36),
+    }).addTo(map);
+    marker.on('dragend', () => {
+      const p = marker.getLatLng();
+      coords = { lat: p.lat, lng: p.lng };
+      updateCoordsDisplay();
+    });
+    map.on('click', (e) => {
+      coords = { lat: e.latlng.lat, lng: e.latlng.lng };
+      marker.setLatLng([coords.lat, coords.lng]);
+      updateCoordsDisplay();
+    });
+  }
+
+  async function uploadDoc(inputId, previewId, targetKey) {
+    const file = document.getElementById(inputId)?.files?.[0];
+    if (!file) return;
+    const preview = document.getElementById(previewId);
+    if (preview) preview.textContent = 'A comprimir e enviar...';
+    try {
+      const compressed = await window.API.compressImageFile(file);
+      const fd = new FormData();
+      fd.append('arquivo', compressed);
+      const res = await window.API.post('/api/v1/partner/store/upload/', fd, { isMultipart: true });
+      uploadedDocs[targetKey] = res.url || '';
+      if (preview) preview.innerHTML = `<span class="text-success font-bold">✓ Carregado:</span> ${window.UI.escapeHtml(res.url)}`;
+      window.UI.toast('Ficheiro enviado com sucesso.', 'success');
+    } catch (err) {
+      if (preview) preview.textContent = `Erro: ${err.message}`;
+      window.UI.toast(err.message, 'error');
+    }
+  }
+
+  async function hydrateInitialData() {
+    if (!window.Auth.isAuthenticated()) return;
+    try {
+      const [sf, settings] = await Promise.allSettled([
+        window.API.get('/api/v1/partner/store/storefront/'),
+        window.API.get('/api/v1/partner/store/settings/'),
+      ]);
+
+      if (sf.status === 'fulfilled' && sf.value) {
+        currentStorefront = sf.value;
+        const v = sf.value.vitrine || {};
+        const home = v.identidade_home || {};
+        const loc = v.localizacao_contacto || {};
+
+        document.getElementById('onb-nome-loja').value = sf.value.nome_loja || '';
+        document.getElementById('onb-slogan').value = home.slogan || '';
+        document.getElementById('onb-telemovel').value = loc.telemovel || loc.contacto || '';
+        document.getElementById('onb-whatsapp').value = loc.whatsapp || '';
+        document.getElementById('onb-morada').value = loc.morada || '';
+        uploadedDocs.logo = home.logo_url || '';
+        uploadedDocs.banner = home.banner_url || '';
+        if (loc.latitude && loc.longitude) {
+          coords = { lat: Number(loc.latitude), lng: Number(loc.longitude) };
+          updateCoordsDisplay();
+          if (map && marker) {
+            marker.setLatLng([coords.lat, coords.lng]);
+            map.setView([coords.lat, coords.lng], 15);
+          }
+        }
+      } else {
+        const alertEl = document.getElementById('partner-onb-alert');
+        if (alertEl) {
+          alertEl.className = 'card mb-4';
+          alertEl.style.background = 'var(--warning-bg)';
+          alertEl.innerHTML = '<strong>Nota:</strong> Caso a sua conta ainda não tenha uma loja associada pela operação, contacte o suporte ou solicite vinculação no Backoffice após preencher os seus dados.';
+        }
+      }
+
+      if (settings.status === 'fulfilled' && settings.value) {
+        const st = settings.value;
+        document.getElementById('onb-tempo-preparo').value = st.tempo_preparacao_padrao_minutos || 25;
+        document.getElementById('onb-raio-km').value = st.raio_entrega_km || 8;
+        const db = st.dados_bancarios || {};
+        document.getElementById('onb-banco').value = db.banco_nome || '';
+        document.getElementById('onb-titular').value = db.titular_conta || '';
+        document.getElementById('onb-iban').value = db.iban || '';
+      }
+    } catch {}
+  }
+
+  async function saveStorefrontStep() {
+    const vitrine = { ...(currentStorefront?.vitrine || {}) };
+    vitrine.identidade_home = {
+      ...(vitrine.identidade_home || {}),
+      slogan: document.getElementById('onb-slogan').value.trim(),
+      logo_url: uploadedDocs.logo || vitrine.identidade_home?.logo_url || '',
+      banner_url: uploadedDocs.banner || vitrine.identidade_home?.banner_url || '',
+    };
+    vitrine.localizacao_contacto = {
+      ...(vitrine.localizacao_contacto || {}),
+      morada: document.getElementById('onb-morada').value.trim(),
+      telemovel: document.getElementById('onb-telemovel').value.trim(),
+      whatsapp: document.getElementById('onb-whatsapp').value.trim(),
+      latitude: coords.lat,
+      longitude: coords.lng,
+    };
+    if (uploadedDocs.alvara || document.getElementById('onb-nif').value.trim()) {
+      vitrine.sobre_nos = {
+        ...(vitrine.sobre_nos || {}),
+        nif: document.getElementById('onb-nif').value.trim(),
+        alvara_url: uploadedDocs.alvara || vitrine.sobre_nos?.alvara_url || '',
+      };
+    }
+    const res = await window.API.put('/api/v1/partner/store/storefront/', {
+      nome_loja: document.getElementById('onb-nome-loja').value.trim(),
+      vitrine,
+    });
+    currentStorefront = res;
+  }
+
+  async function finishOnboarding() {
+    const btn = document.getElementById('btn-onb-finish');
+    btn.disabled = true;
+    btn.textContent = 'A guardar...';
+    try {
+      await saveStorefrontStep();
+      await window.API.patch('/api/v1/partner/store/settings/', {
+        tempo_preparacao_padrao_minutos: Number(document.getElementById('onb-tempo-preparo').value || 25),
+        raio_entrega_km: Number(document.getElementById('onb-raio-km').value || 8),
+        dados_bancarios: {
+          banco_nome: document.getElementById('onb-banco').value.trim(),
+          titular_conta: document.getElementById('onb-titular').value.trim(),
+          iban: document.getElementById('onb-iban').value.trim(),
+        },
+      });
+      window.UI.toast('Loja configurada com sucesso!', 'success');
+      setTimeout(() => {
+        window.location.href = '/parceiro/terminal/';
+      }, 650);
+    } catch (err) {
+      window.UI.toast(err.message, 'error');
+      btn.disabled = false;
+      btn.textContent = '✓ Concluir Configuração e Abrir KDS';
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    initMap();
+    hydrateInitialData();
+
+    document.getElementById('btn-onb-geolocate').onclick = () => {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition((pos) => {
+        coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        updateCoordsDisplay();
+        if (map && marker) {
+          marker.setLatLng([coords.lat, coords.lng]);
+          map.setView([coords.lat, coords.lng], 16);
+        }
+      }, () => window.UI.toast('Não foi possível obter o GPS.', 'warning'));
+    };
+
+    document.getElementById('onb-file-logo').onchange = () => uploadDoc('onb-file-logo', 'onb-logo-preview', 'logo');
+    document.getElementById('onb-file-banner').onchange = () => uploadDoc('onb-file-banner', 'onb-banner-preview', 'banner');
+    document.getElementById('onb-file-alvara').onchange = () => uploadDoc('onb-file-alvara', 'onb-alvara-preview', 'alvara');
+
+    document.getElementById('btn-onb-next-1').onclick = async () => {
+      try { await saveStorefrontStep(); } catch {}
+      goToStep(2);
+    };
+    document.getElementById('btn-onb-prev-2').onclick = () => goToStep(1);
+    document.getElementById('btn-onb-next-2').onclick = async () => {
+      try { await saveStorefrontStep(); } catch {}
+      goToStep(3);
+    };
+    document.getElementById('btn-onb-prev-3').onclick = () => goToStep(2);
+    document.getElementById('btn-onb-finish').onclick = finishOnboarding;
+  });
+})();

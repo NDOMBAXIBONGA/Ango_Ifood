@@ -1,0 +1,116 @@
+/* Estilos específicos do Portal do Cliente */
+.hero-banner-card {
+  position: relative;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  min-height: 220px;
+  background: #0F172A;
+  color: #FFFFFF;
+}
+
+.hero-banner-card img,
+.hero-banner-card video {
+  width: 100%;
+  height: 240px;
+  object-fit: cover;
+  opacity: 0.82;
+}
+
+.hero-banner-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.15) 0%, rgba(15, 23, 42, 0.88) 100%);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.store-card {
+  padding: 0;
+  overflow: hidden;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  cursor: pointer;
+}
+
+.store-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.store-card-cover {
+  position: relative;
+  height: 155px;
+  background: var(--surface-alt);
+}
+
+.store-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.store-card-body {
+  padding: 14px;
+}
+
+.menu-item-card {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.menu-item-thumb {
+  width: 84px;
+  height: 84px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--surface-alt);
+}
+
+.pin-highlight-card {
+  background: linear-gradient(135deg, #FEF9C3 0%, #FEF08A 100%);
+  border: 2px solid #EAB308;
+  color: #713F12;
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pin-code-pill {
+  background: #FFFFFF;
+  color: #0F172A;
+  font-family: var(--font-mono);
+  font-size: 1.45rem;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid #CA8A04;
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.gallery-tile {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  cursor: pointer;
+}
+
+.gallery-tile img, .gallery-tile video {
+  width: 100%;
+  height: 130px;
+  object-fit: cover;
+}

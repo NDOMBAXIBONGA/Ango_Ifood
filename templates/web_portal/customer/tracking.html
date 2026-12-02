@@ -1,0 +1,33 @@
+{% extends "web_portal/customer/shell.html" %}
+{% load static %}
+{% block title %}Rastreamento em Tempo Real — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div id="tracking-root" data-order-id="{{ order_id }}">
+  <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+    <div class="flex items-center gap-2">
+      <a href="/pedidos/" class="btn btn-secondary btn-sm">← Pedidos</a>
+      <h1 style="margin:0;font-size:1.25rem;font-weight:900;">Rastreamento ao Vivo</h1>
+    </div>
+    <span class="badge badge-warning" id="ws-status-badge">● A ligar tempo real...</span>
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <div class="card" style="padding:10px;">
+      <div id="tracking-map" class="map-box map-box-lg"></div>
+      <div class="flex justify-between items-center mt-2">
+        <span class="text-xs text-muted" id="tracking-route-summary">A calcular rota em tempo real...</span>
+        <button type="button" id="btn-recenter-tracking" class="btn btn-secondary btn-sm">🎯 Recentrar</button>
+      </div>
+    </div>
+
+    <div id="tracking-details-panel" class="flex-col gap-3">
+      <div class="card skeleton" style="height:280px;"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block customer_js %}
+<script src="{% static 'js/modules/customer_tracking.js' %}"></script>
+{% endblock %}

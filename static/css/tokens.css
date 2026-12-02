@@ -1,0 +1,89 @@
+/* ==========================================================================
+   Design Tokens & Temas Dinâmicos por Perfil (Server-Driven + Role Theme)
+   ========================================================================== */
+:root {
+  --brand-primary: #EA1D2C;
+  --brand-primary-hover: #C81421;
+  --brand-primary-soft: rgba(234, 29, 44, 0.10);
+  --brand-secondary: #0F172A;
+  --brand-accent: #F59E0B;
+
+  --bg: #F8FAFC;
+  --surface: #FFFFFF;
+  --surface-alt: #F1F5F9;
+  --text: #0F172A;
+  --text-muted: #64748B;
+  --border: #E2E8F0;
+
+  --success: #16A34A;
+  --success-bg: #DCFCE7;
+  --warning: #EA580C;
+  --warning-bg: #FFEDD5;
+  --danger: #DC2626;
+  --danger-bg: #FEE2E2;
+  --info: #1E88E5;
+  --info-bg: #EFF6FF;
+
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-full: 9999px;
+
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 18px 42px rgba(15, 23, 42, 0.14);
+
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --header-h: 64px;
+  --bottom-nav-h: 66px;
+}
+
+/* Tema Cliente (Vermelho Ango_Ifood) */
+body.theme-customer {
+  --brand-primary: #EA1D2C;
+  --brand-primary-hover: #C81421;
+  --brand-primary-soft: rgba(234, 29, 44, 0.10);
+}
+
+/* Tema Parceiro (Azul Nobre) */
+body.theme-partner {
+  --brand-primary: #1E88E5;
+  --brand-primary-hover: #1565C0;
+  --brand-primary-soft: rgba(30, 136, 229, 0.12);
+}
+
+/* Tema Estafeta (Dark Alto Contraste + Verde Esmeralda) */
+body.theme-courier {
+  --brand-primary: #00E676;
+  --brand-primary-hover: #00C853;
+  --brand-primary-soft: rgba(0, 230, 118, 0.16);
+  --bg: #121417;
+  --surface: #1B1F24;
+  --surface-alt: #242A32;
+  --text: #F8FAFC;
+  --text-muted: #94A3B8;
+  --border: #2E3540;
+  --success-bg: rgba(22, 163, 74, 0.22);
+  --warning-bg: rgba(234, 88, 12, 0.22);
+  --danger-bg: rgba(220, 38, 38, 0.22);
+  --info-bg: rgba(30, 136, 229, 0.22);
+}
+
+/* Tema Operações / Backoffice ERP (Slate Corporativo Dark) */
+body.theme-ops {
+  --brand-primary: #E11D48;
+  --brand-primary-hover: #BE123C;
+  --brand-primary-soft: rgba(225, 29, 72, 0.15);
+  --bg: #0B1120;
+  --surface: #111827;
+  --surface-alt: #1E293B;
+  --text: #F1F5F9;
+  --text-muted: #94A3B8;
+  --border: #1F2937;
+  --success-bg: rgba(22, 163, 74, 0.20);
+  --warning-bg: rgba(245, 158, 11, 0.20);
+  --danger-bg: rgba(225, 29, 72, 0.22);
+  --info-bg: rgba(59, 130, 246, 0.20);
+}

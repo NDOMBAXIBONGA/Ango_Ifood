@@ -1,0 +1,221 @@
+/**
+ * Construtor da Vitrine (CMS) do Parceiro — 4 Abas + Mapa + Reservas + Mensagens
+ */
+(() => {
+  let state = { vitrine: {}, reservas: [], mensagens: [] };
+  let coords = { lat: -8.8368, lng: 13.2343 };
+  let map = null;
+  let marker = null;
+
+  async function loadCms() {
+    if (!window.Auth.isAuthenticated()) return;
+    try {
+      const data = await window.API.get('/api/v1/partner/store/storefront/');
+      state = data || {};
+      const v = state.vitrine || {};
+      const home = v.identidade_home || {};
+      const sobre = v.sobre_nos || {};
+      const resCfg = v.config_reservas || {};
+      const loc = v.localizacao_contacto || {};
+
+      document.getElementById('cms-slogan').value = home.slogan || '';
+      document.getElementById('cms-tagline').value = home.tagline || '';
+      document.getElementById('cms-logo-url').value = home.logo_url || '';
+      document.getElementById('cms-banner-url').value = home.banner_url || '';
+      document.getElementById('cms-aviso').value = home.aviso_destaque || '';
+
+      document.getElementById('cms-historia').value = sobre.historia || '';
+      document.getElementById('cms-anos').value = sobre.anos_experiencia || '';
+      document.getElementById('cms-diferenciais').value = Array.isArray(sobre.diferenciais)
+        ? sobre.diferenciais.join(', ')
+        : (sobre.diferenciais || '');
+
+      document.getElementById('cms-reservas-ativas').checked = Boolean(resCfg.aceita_reservas);
+      document.getElementById('cms-reservas-capacidade').value = resCfg.capacidade_maxima || 12;
+      document.getElementById('cms-reservas-notas').value = resCfg.instrucoes || '';
+
+      document.getElementById('cms-morada').value = loc.morada || '';
+      document.getElementById('cms-contacto').value = loc.telemovel || loc.contacto || '';
+      if (loc.latitude && loc.longitude) {
+        coords = { lat: Number(loc.latitude), lng: Number(loc.longitude) };
+        updateCoordsText();
+      }
+
+      renderReservations();
+      renderMessages();
+    } catch (err) {
+      window.UI.toast(err.message, 'error');
+    }
+  }
+
+  function updateCoordsText() {
+    const el = document.getElementById('cms-coords-display');
+    if (el) el.textContent = `Lat: ${coords.lat.toFixed(5)} | Lng: ${coords.lng.toFixed(5)}`;
+  }
+
+  function ensureMap() {
+    if (map) {
+      setTimeout(() => map.invalidateSize(), 120);
+      return;
+    }
+    map = window.MapHelper.createMap('cms-map', coords.lat, coords.lng, 15);
+    if (!map) return;
+    marker = L.marker([coords.lat, coords.lng], {
+      draggable: true,
+      icon: window.MapHelper.divIcon('🏪', '#EA1D2C', 36),
+    }).addTo(map);
+    marker.on('dragend', () => {
+      const p = marker.getLatLng();
+      coords = { lat: p.lat, lng: p.lng };
+      updateCoordsText();
+    });
+    map.on('click', (e) => {
+      coords = { lat: e.latlng.lat, lng: e.latlng.lng };
+      marker.setLatLng([coords.lat, coords.lng]);
+      updateCoordsText();
+    });
+  }
+
+  function renderReservations() {
+    const host = document.getElementById('cms-reservations-list');
+    if (!host) return;
+    const list = Array.isArray(state.reservas) ? state.reservas : [];
+    if (!list.length) {
+      host.innerHTML = '<p class="text-xs text-muted">Nenhuma reserva recebida até ao momento.</p>';
+      return;
+    }
+    host.innerHTML = list.map((r) => `
+      <div class="card" style="padding:12px;">
+        <div class="flex justify-between items-center">
+          <strong class="text-sm">${window.UI.escapeHtml(r.cliente_nome || 'Cliente')}</strong>
+          <span class="badge badge-neutral">${window.UI.escapeHtml(r.estado || 'PENDENTE')}</span>
+        </div>
+        <div class="text-xs text-muted mt-1">${window.UI.escapeHtml(r.data_hora || '')} • ${r.pessoas || 2} pessoas</div>
+        <div class="flex gap-2 mt-2">
+          <button type="button" class="btn btn-success btn-sm" data-res-id="${window.UI.escapeHtml(r.id)}" data-res-st="CONFIRMADA">Confirmar</button>
+          <button type="button" class="btn btn-danger btn-sm" data-res-id="${window.UI.escapeHtml(r.id)}" data-res-st="RECUSADA">Recusar</button>
+        </div>
+      </div>
+    `).join('');
+
+    host.querySelectorAll('[data-res-id]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await window.API.patch('/api/v1/partner/store/storefront/', {
+            acao: 'atualizar_reserva',
+            reserva_id: b.getAttribute('data-res-id'),
+            estado: b.getAttribute('data-res-st'),
+          });
+          window.UI.toast('Reserva atualizada!', 'success');
+          loadCms();
+        } catch (err) { window.UI.toast(err.message, 'error'); }
+      };
+    });
+  }
+
+  function renderMessages() {
+    const host = document.getElementById('cms-messages-list');
+    if (!host) return;
+    const list = Array.isArray(state.mensagens) ? state.mensagens : [];
+    if (!list.length) {
+      host.innerHTML = '<p class="text-xs text-muted">Sem mensagens de clientes.</p>';
+      return;
+    }
+    host.innerHTML = list.map((m) => `
+      <div class="card" style="padding:12px;">
+        <div class="font-bold text-sm">${window.UI.escapeHtml(m.cliente_nome || 'Cliente')}</div>
+        <div class="text-xs text-muted mt-1">${window.UI.escapeHtml(m.mensagem || '')}</div>
+        ${m.resposta_parceiro
+          ? `<div class="text-xs text-success mt-2"><strong>Sua resposta:</strong> ${window.UI.escapeHtml(m.resposta_parceiro)}</div>`
+          : `<div class="flex gap-2 mt-2">
+               <input type="text" class="form-control" data-reply-input="${window.UI.escapeHtml(m.id)}" placeholder="Responder..." />
+               <button type="button" class="btn btn-primary btn-sm" data-reply-btn="${window.UI.escapeHtml(m.id)}">Enviar</button>
+             </div>`}
+      </div>
+    `).join('');
+
+    host.querySelectorAll('[data-reply-btn]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.getAttribute('data-reply-btn');
+        const txt = host.querySelector(`[data-reply-input="${id}"]`)?.value.trim();
+        if (!txt) return;
+        try {
+          await window.API.patch('/api/v1/partner/store/storefront/', {
+            acao: 'responder_mensagem',
+            mensagem_id: id,
+            resposta_parceiro: txt,
+          });
+          window.UI.toast('Resposta enviada!', 'success');
+          loadCms();
+        } catch (err) { window.UI.toast(err.message, 'error'); }
+      };
+    });
+  }
+
+  async function saveAllCms() {
+    const vitrine = {
+      ...(state.vitrine || {}),
+      identidade_home: {
+        slogan: document.getElementById('cms-slogan').value.trim(),
+        tagline: document.getElementById('cms-tagline').value.trim(),
+        logo_url: document.getElementById('cms-logo-url').value.trim(),
+        banner_url: document.getElementById('cms-banner-url').value.trim(),
+        aviso_destaque: document.getElementById('cms-aviso').value.trim(),
+      },
+      sobre_nos: {
+        historia: document.getElementById('cms-historia').value.trim(),
+        anos_experiencia: document.getElementById('cms-anos').value.trim(),
+        diferenciais: document.getElementById('cms-diferenciais').value.split(',').map((s) => s.trim()).filter(Boolean),
+      },
+      config_reservas: {
+        aceita_reservas: document.getElementById('cms-reservas-ativas').checked,
+        capacidade_maxima: Number(document.getElementById('cms-reservas-capacidade').value || 12),
+        instrucoes: document.getElementById('cms-reservas-notas').value.trim(),
+      },
+      localizacao_contacto: {
+        morada: document.getElementById('cms-morada').value.trim(),
+        telemovel: document.getElementById('cms-contacto').value.trim(),
+        latitude: coords.lat,
+        longitude: coords.lng,
+      },
+    };
+    try {
+      await window.API.put('/api/v1/partner/store/storefront/', { vitrine });
+      window.UI.toast('Vitrine CMS guardada com sucesso!', 'success');
+    } catch (err) {
+      window.UI.toast(err.message, 'error');
+    }
+  }
+
+  async function handleFileUpload(fileInputId, urlInputId) {
+    const f = document.getElementById(fileInputId)?.files?.[0];
+    if (!f) return;
+    try {
+      const compressed = await window.API.compressImageFile(f);
+      const fd = new FormData();
+      fd.append('arquivo', compressed);
+      const res = await window.API.post('/api/v1/partner/store/upload/', fd, { isMultipart: true });
+      document.getElementById(urlInputId).value = res.url || '';
+      window.UI.toast('Imagem enviada!', 'success');
+    } catch (err) {
+      window.UI.toast(err.message, 'error');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    loadCms();
+    document.querySelectorAll('[data-cms-tab]').forEach((btn) => {
+      btn.onclick = () => {
+        const tab = btn.getAttribute('data-cms-tab');
+        document.querySelectorAll('[data-cms-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        ['identidade', 'sobre', 'reservas', 'localizacao'].forEach((name) => {
+          document.getElementById(`cms-pane-${name}`)?.classList.toggle('hidden', name !== tab);
+        });
+        if (tab === 'localizacao') ensureMap();
+      };
+    });
+    document.getElementById('cms-logo-file').onchange = () => handleFileUpload('cms-logo-file', 'cms-logo-url');
+    document.getElementById('cms-banner-file').onchange = () => handleFileUpload('cms-banner-file', 'cms-banner-url');
+    document.getElementById('btn-cms-save-all').onclick = saveAllCms;
+  });
+})();

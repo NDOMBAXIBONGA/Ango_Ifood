@@ -1,0 +1,24 @@
+{% extends "web_portal/partner/shell.html" %}
+{% load static %}
+{% block title %}Horários de Funcionamento — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container" style="max-width:860px;">
+  <div class="flex justify-between items-center gap-2 mb-4" style="flex-wrap:wrap;">
+    <div>
+      <h1 class="section-title">Horários de Funcionamento (RN-012)</h1>
+      <p class="section-subtitle">Configure abertura e fecho para cada dia. Turnos noturnos (ex: 18:00 às 02:00) são suportados automaticamente.</p>
+    </div>
+    <div class="flex gap-2">
+      <button type="button" id="btn-copy-weekdays" class="btn btn-secondary btn-sm">📋 Aplicar Segunda a Sexta</button>
+      <button type="button" id="btn-save-hours" class="btn btn-primary">💾 Guardar Horários</button>
+    </div>
+  </div>
+
+  <div id="hours-matrix" class="flex-col gap-2"></div>
+</div>
+{% endblock %}
+
+{% block partner_js %}
+<script src="{% static 'js/modules/partner_hours.js' %}"></script>
+{% endblock %}

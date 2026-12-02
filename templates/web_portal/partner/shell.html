@@ -1,0 +1,65 @@
+{% extends "web_portal/base.html" %}
+{% load static %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/partner.css' %}" />
+{% endblock %}
+
+{% block shell_header %}
+<header class="app-header">
+  <div class="app-header-inner">
+    <div class="flex items-center gap-2">
+      <a href="/parceiro/terminal/" class="brand-link">
+        <span class="brand-badge">P</span>
+        <span>Parceiro <span class="text-xs text-muted font-bold" id="partner-store-name">Loja</span></span>
+      </a>
+      <button type="button" id="btn-emergency-pause" class="chip" title="Pausa Temporária de Emergência (RN-013)">
+        <span class="status-dot" id="pause-status-dot"></span>
+        <span id="pause-status-label">Carregando...</span>
+      </button>
+    </div>
+
+    <nav class="header-nav-desktop">
+      <a href="/parceiro/terminal/" class="header-nav-link {% if active_nav == 'terminal' %}active{% endif %}">🔔 Terminal KDS</a>
+      <a href="/parceiro/cardapio/" class="header-nav-link {% if active_nav == 'menu' %}active{% endif %}">🍽️ Cardápio</a>
+      <a href="/parceiro/vitrine/" class="header-nav-link {% if active_nav == 'cms' %}active{% endif %}">🎨 Vitrine CMS</a>
+      <a href="/parceiro/horarios/" class="header-nav-link {% if active_nav == 'hours' %}active{% endif %}">🕒 Horários</a>
+      <a href="/parceiro/perfil/" class="header-nav-link {% if active_nav == 'profile' %}active{% endif %}">💼 Loja & Finanças</a>
+      <a href="/escolher-papel/" class="header-nav-link">⇄ Portais</a>
+    </nav>
+
+    <div class="header-actions">
+      <div id="header-auth-slot" class="flex items-center gap-1"></div>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block shell_bottom_nav %}
+<nav class="bottom-nav">
+  <a href="/parceiro/terminal/" class="bottom-nav-item {% if active_nav == 'terminal' %}active{% endif %}">
+    <span class="bottom-nav-icon">🔔</span>
+    <span>KDS</span>
+  </a>
+  <a href="/parceiro/cardapio/" class="bottom-nav-item {% if active_nav == 'menu' %}active{% endif %}">
+    <span class="bottom-nav-icon">🍽️</span>
+    <span>Cardápio</span>
+  </a>
+  <a href="/parceiro/vitrine/" class="bottom-nav-item {% if active_nav == 'cms' %}active{% endif %}">
+    <span class="bottom-nav-icon">🎨</span>
+    <span>Vitrine</span>
+  </a>
+  <a href="/parceiro/horarios/" class="bottom-nav-item {% if active_nav == 'hours' %}active{% endif %}">
+    <span class="bottom-nav-icon">🕒</span>
+    <span>Horários</span>
+  </a>
+  <a href="/parceiro/perfil/" class="bottom-nav-item {% if active_nav == 'profile' %}active{% endif %}">
+    <span class="bottom-nav-icon">💼</span>
+    <span>Loja</span>
+  </a>
+</nav>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/modules/partner_shell.js' %}"></script>
+{% block partner_js %}{% endblock %}
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "web_portal/ops/shell.html" %}
+{% load static %}
+{% block title %}KPIs Executivos (Secção 10) — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="flex justify-between items-center gap-2 mb-4" style="flex-wrap:wrap;">
+    <div>
+      <h1 class="section-title">Painel Executivo de KPIs &amp; SLAs</h1>
+      <p class="section-subtitle">GMV, AOV, Margem de Contribuição (Secção 10) e Metas Operacionais (Secção 8.1).</p>
+    </div>
+    <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+      <select id="kpi-range-preset" class="form-control" style="width:auto;">
+        <option value="hoje">Hoje</option>
+        <option value="7d" selected>Últimos 7 dias</option>
+        <option value="30d">Últimos 30 dias</option>
+        <option value="custom">Intervalo Personalizado</option>
+      </select>
+      <input id="kpi-date-start" type="date" class="form-control" style="width:auto;" />
+      <input id="kpi-date-end" type="date" class="form-control" style="width:auto;" />
+      <button type="button" id="btn-kpi-load" class="btn btn-primary btn-sm">↻ Atualizar</button>
+    </div>
+  </div>
+
+  <!-- Cartões Principais -->
+  <div class="grid-4 mb-4">
+    <div class="kpi-card">
+      <div class="kpi-label">GMV Bruto (Secção 10)</div>
+      <div class="kpi-value text-primary" id="kpi-gmv">0 Kz</div>
+      <div class="text-xs text-muted" id="kpi-gmv-sub">Volume transacionado</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Ticket Médio (AOV)</div>
+      <div class="kpi-value" id="kpi-aov">0 Kz</div>
+      <div class="text-xs text-muted">Valor médio por pedido</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Margem / Contribuição</div>
+      <div class="kpi-value text-success" id="kpi-margin">0 Kz</div>
+      <div class="text-xs text-muted" id="kpi-margin-pct">Receita líquida estimada</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Pontualidade SLA (8.1)</div>
+      <div class="kpi-value" id="kpi-sla">—%</div>
+      <div class="text-xs text-muted" id="kpi-rej">Rejeição parceiros: —%</div>
+    </div>
+  </div>
+
+  <!-- Funil e Detalhes JSON estruturados -->
+  <div class="grid-2">
+    <div class="card">
+      <h2 class="text-base font-bold mb-3">Funil &amp; Volume de Pedidos</h2>
+      <div id="kpi-funnel-list" class="flex-col gap-2"></div>
+    </div>
+    <div class="card">
+      <h2 class="text-base font-bold mb-3">Metas Operacionais &amp; Rentabilidade</h2>
+      <div id="kpi-metas-list" class="flex-col gap-2"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block ops_js %}
+<script src="{% static 'js/modules/ops_kpis.js' %}"></script>
+{% endblock %}

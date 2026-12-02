@@ -1,0 +1,100 @@
+{% extends "web_portal/courier/shell.html" %}
+{% load static %}
+{% block title %}Perfil do Estafeta — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container" style="max-width:840px;">
+  <h1 class="section-title mb-1">Perfil &amp; Preferências do Estafeta</h1>
+  <p class="section-subtitle mb-4">Gerencie veículo, navegador GPS preferido e conta bancária.</p>
+
+  <div class="grid-3 mb-4">
+    <div class="kpi-card">
+      <div class="kpi-label">Estado Onboarding</div>
+      <div class="kpi-value text-base" id="cp-status">—</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Score de Reputação</div>
+      <div class="kpi-value text-primary" id="cp-score">5.0 ★</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Entregas Totais</div>
+      <div class="kpi-value" id="cp-total-trips">0</div>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <form id="courier-profile-form">
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Nome</label>
+          <input id="cp-nome" type="text" class="form-control" readonly />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Telemóvel</label>
+          <input id="cp-tel" type="text" class="form-control" readonly />
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="form-group">
+          <label class="form-label">Tipo de Veículo</label>
+          <select id="cp-veiculo" class="form-control">
+            <option value="MOTA">Mota / Motociclo</option>
+            <option value="BICICLETA">Bicicleta</option>
+            <option value="CARRO">Carro Ligeiro</option>
+            <option value="A_PE">A Pé</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Marca e Modelo</label>
+          <input id="cp-modelo" type="text" class="form-control" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Matrícula</label>
+          <input id="cp-matricula" type="text" class="form-control" />
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="form-group">
+          <label class="form-label">Navegador GPS Preferido</label>
+          <select id="cp-nav" class="form-control">
+            <option value="GOOGLE_MAPS">Google Maps</option>
+            <option value="WAZE">Waze</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Banco</label>
+          <input id="cp-banco" type="text" class="form-control" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">IBAN</label>
+          <input id="cp-iban" type="text" class="form-control" />
+        </div>
+      </div>
+
+      <div class="flex justify-between items-center mt-2" style="flex-wrap:wrap;gap:10px;">
+        <a href="/estafeta/onboarding/" class="btn btn-secondary">📋 Editar Onboarding Completo</a>
+        <button type="submit" class="btn btn-primary">💾 Guardar Perfil</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="flex justify-between items-center" style="flex-wrap:wrap;gap:10px;">
+      <div>
+        <div class="font-bold">Sessão &amp; Troca de Papel</div>
+        <div class="text-xs text-muted">Alterne entre Cliente, Parceiro ou Estafeta.</div>
+      </div>
+      <div class="flex gap-2">
+        <a href="/escolher-papel/" class="btn btn-secondary btn-sm">⇄ Trocar Portal</a>
+        <button type="button" id="btn-courier-logout" class="btn btn-danger btn-sm">Terminar Sessão</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block courier_js %}
+<script src="{% static 'js/modules/courier_profile.js' %}"></script>
+{% endblock %}

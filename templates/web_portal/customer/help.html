@@ -1,0 +1,62 @@
+{% extends "web_portal/customer/shell.html" %}
+{% load static %}
+{% block title %}Central de Ajuda & Disputas — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div style="max-width:860px;margin:0 auto;">
+  <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+    <div>
+      <h1 style="margin:0;font-size:1.35rem;font-weight:900;">Central de Ajuda & Disputas</h1>
+      <p class="text-xs text-muted" style="margin:2px 0 0;">Abra ou acompanhe ocorrências nos seus pedidos (RN-138 a RN-142)</p>
+    </div>
+    <a href="/perfil/" class="btn btn-secondary btn-sm">← Perfil</a>
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <div class="card">
+      <h3 style="margin:0 0 12px;font-weight:800;">Abrir Novo Ticket de Suporte</h3>
+      <form id="dispute-create-form">
+        <div class="field">
+          <label>Selecionar Pedido *</label>
+          <select id="dispute-pedido-id" class="select" required></select>
+        </div>
+        <div class="field">
+          <label>Tipo de Incidente (RN-138 / RN-140) *</label>
+          <select id="dispute-tipo" class="select">
+            <option value="ITEM_FALTOU">Item em Falta / Incorreto</option>
+            <option value="DERRAME_DANOS">Derrame ou Danos na Embalagem</option>
+            <option value="ATRASO_GRAVE">Atraso Excessivo na Entrega</option>
+            <option value="DISPUTA_COMERCIAL">Disputa Comercial / Cobrança</option>
+            <option value="REACAO_ALERGICA">Reação Alérgica Grave (Urgente RN-140)</option>
+            <option value="INTOXICACAO_ALIMENTAR">Intoxicação Alimentar (Urgente RN-140)</option>
+            <option value="OUTRO">Outro Incidente</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Prioridade</label>
+          <select id="dispute-prioridade" class="select">
+            <option value="MEDIA">Média</option>
+            <option value="ALTA">Alta</option>
+            <option value="CRITICA">Crítica (Emergência Médica/Segurança)</option>
+            <option value="BAIXA">Baixa</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Descrição Detalhada do Ocorrido *</label>
+          <textarea id="dispute-motivo" rows="4" class="textarea" minlength="10" placeholder="Descreva o problema ocorrido com o pedido..." required></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary w-full">Submeter Reclamação / Ticket</button>
+      </form>
+    </div>
+
+    <div>
+      <h3 style="margin:0 0 10px;font-weight:800;">Os Meus Tickets & Resoluções</h3>
+      <div id="my-disputes-list" class="flex-col gap-2"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block customer_js %}
+<script src="{% static 'js/modules/customer_profile.js' %}"></script>
+{% endblock %}

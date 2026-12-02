@@ -1,0 +1,128 @@
+{% extends "web_portal/partner/shell.html" %}
+{% load static %}
+{% block title %}Vitrine CMS &amp; Reservas — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="flex justify-between items-center gap-2 mb-4" style="flex-wrap:wrap;">
+    <div>
+      <h1 class="section-title">Construtor da Vitrine (CMS)</h1>
+      <p class="section-subtitle">Personalize identidade visual, história, reservas de mesa, mensagens e mapa da loja.</p>
+    </div>
+    <button type="button" id="btn-cms-save-all" class="btn btn-primary">💾 Guardar Vitrine Completa</button>
+  </div>
+
+  <div class="tabs mb-4" id="cms-tabs">
+    <button type="button" class="tab-btn active" data-cms-tab="identidade">🎨 Identidade &amp; Home</button>
+    <button type="button" class="tab-btn" data-cms-tab="sobre">📖 Sobre Nós</button>
+    <button type="button" class="tab-btn" data-cms-tab="reservas">🍽️ Reservas &amp; Mensagens</button>
+    <button type="button" class="tab-btn" data-cms-tab="localizacao">📍 Localização &amp; Mapa</button>
+  </div>
+
+  <!-- Tab 1: Identidade -->
+  <section id="cms-pane-identidade" class="card">
+    <h2 class="text-base font-bold mb-3">Identidade Visual da Vitrine</h2>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Slogan Principal</label>
+        <input id="cms-slogan" type="text" class="form-control" placeholder="O melhor sabor da cidade" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Especialidade / Tagline</label>
+        <input id="cms-tagline" type="text" class="form-control" placeholder="Cozinha Angolana &amp; Grelhados" />
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Logótipo (Upload Direto)</label>
+        <input id="cms-logo-file" type="file" accept="image/*" class="form-control" />
+        <input id="cms-logo-url" type="url" class="form-control mt-2" placeholder="URL do Logótipo" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Banner de Capa (Upload Direto)</label>
+        <input id="cms-banner-file" type="file" accept="image/*" class="form-control" />
+        <input id="cms-banner-url" type="url" class="form-control mt-2" placeholder="URL do Banner" />
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Aviso Destaque na Vitrine (opcional)</label>
+      <input id="cms-aviso" type="text" class="form-control" placeholder="Ex: Entregas grátis acima de 10.000 Kz hoje!" />
+    </div>
+  </section>
+
+  <!-- Tab 2: Sobre Nós -->
+  <section id="cms-pane-sobre" class="card hidden">
+    <h2 class="text-base font-bold mb-3">História &amp; Diferenciais da Loja</h2>
+    <div class="form-group">
+      <label class="form-label">Nossa História</label>
+      <textarea id="cms-historia" rows="4" class="form-control" placeholder="Conte aos clientes a origem e paixão pela gastronomia..."></textarea>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Ano de Fundação / Experiência</label>
+        <input id="cms-anos" type="text" class="form-control" placeholder="Ex: Desde 2018" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Diferenciais (separados por vírgula)</label>
+        <input id="cms-diferenciais" type="text" class="form-control" placeholder="Forno a lenha, Ingredientes frescos, Embalagem térmica" />
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 3: Reservas & Mensagens -->
+  <section id="cms-pane-reservas" class="hidden">
+    <div class="card mb-4">
+      <h2 class="text-base font-bold mb-3">Configuração de Reservas de Mesa</h2>
+      <div class="flex items-center gap-3 mb-3">
+        <input id="cms-reservas-ativas" type="checkbox" style="width:20px;height:20px;" />
+        <label for="cms-reservas-ativas" class="font-bold text-sm">Aceitar pedidos de reserva de mesa online</label>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Capacidade Máxima por Reserva (pessoas)</label>
+          <input id="cms-reservas-capacidade" type="number" min="1" max="50" value="12" class="form-control" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Política / Instruções de Reserva</label>
+          <input id="cms-reservas-notas" type="text" class="form-control" placeholder="Tolerância de atraso de 15 minutos." />
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 class="text-sm font-bold mb-3">Reservas Recebidas</h3>
+        <div id="cms-reservations-list" class="flex-col gap-2"></div>
+      </div>
+      <div class="card">
+        <h3 class="text-sm font-bold mb-3">Mensagens &amp; Dúvidas de Clientes</h3>
+        <div id="cms-messages-list" class="flex-col gap-2"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 4: Localização & Contacto -->
+  <section id="cms-pane-localizacao" class="card hidden">
+    <h2 class="text-base font-bold mb-3">Contacto &amp; Posição GPS da Loja</h2>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Morada Pública</label>
+        <input id="cms-morada" type="text" class="form-control" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Telemóvel / WhatsApp</label>
+        <input id="cms-contacto" type="text" class="form-control" />
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Clique no mapa para ajustar as coordenadas exatas de recolha</label>
+      <div id="cms-map" class="map-box" style="height:280px;"></div>
+      <div id="cms-coords-display" class="text-xs text-muted mt-2">Lat: -8.8368 | Lng: 13.2343</div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block partner_js %}
+<script src="{% static 'js/modules/partner_cms.js' %}"></script>
+{% endblock %}

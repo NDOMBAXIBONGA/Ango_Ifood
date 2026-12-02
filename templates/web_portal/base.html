@@ -1,0 +1,48 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-AO">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="{{ site_primary_color|default:'#EA1D2C' }}" />
+  <title>{% block title %}{{ site_brand_name|default:'Ango_Ifood Delivery' }}{% endblock %}</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="{% static 'icons/icon.svg' %}" />
+
+  <!-- Leaflet Maps (100% Gratuito via OpenStreetMap) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/base.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/components.css' %}" />
+  {% block extra_css %}{% endblock %}
+</head>
+<body class="{{ page_theme|default:'theme-customer' }}">
+  {% block shell_header %}{% endblock %}
+
+  <main class="app-main">
+    <div id="dynamic-banners-slot"></div>
+    {% block content %}{% endblock %}
+  </main>
+
+  {% block shell_bottom_nav %}{% endblock %}
+
+  <div id="toast-container" class="toast-container"></div>
+  <div id="global-modal" class="hidden"></div>
+
+  <script src="{% static 'js/core/ui.js' %}"></script>
+  <script src="{% static 'js/core/api.js' %}"></script>
+  <script src="{% static 'js/core/auth.js' %}"></script>
+  <script src="{% static 'js/core/bootstrap.js' %}"></script>
+  <script src="{% static 'js/core/ws.js' %}"></script>
+  <script src="{% static 'js/core/map.js' %}"></script>
+  <script src="{% static 'js/core/audio.js' %}"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => null);
+    }
+  </script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

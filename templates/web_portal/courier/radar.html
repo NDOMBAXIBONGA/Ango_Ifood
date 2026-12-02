@@ -1,0 +1,49 @@
+{% extends "web_portal/courier/shell.html" %}
+{% load static %}
+{% block title %}Radar do Estafeta — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <!-- Bloco Radar + Disponibilidade -->
+  <div class="radar-pulse-box mb-4">
+    <div id="radar-ring-el" class="radar-ring">🛵</div>
+    <h1 class="section-title" id="radar-state-title">Está Offline</h1>
+    <p class="section-subtitle mb-3" id="radar-gps-info">Fique online para ativar GPS contínuo e receber corridas perto de si.</p>
+    <div class="flex gap-2 justify-center" style="flex-wrap:wrap;">
+      <button type="button" id="btn-toggle-online" class="btn btn-primary btn-lg">🟢 Ficar Online</button>
+      <a href="/estafeta/entregas/" id="btn-goto-active" class="btn btn-secondary btn-lg hidden">📦 Ver Entregas Ativas</a>
+    </div>
+  </div>
+
+  <!-- Métricas do Turno -->
+  <div class="grid-3 mb-4">
+    <div class="kpi-card">
+      <div class="kpi-label">Ganhos Hoje</div>
+      <div class="kpi-value text-primary" id="radar-kpi-earnings">0 Kz</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Entregas Hoje</div>
+      <div class="kpi-value" id="radar-kpi-trips">0</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Score Reputação</div>
+      <div class="kpi-value" id="radar-kpi-score">5.0 ★</div>
+    </div>
+  </div>
+
+  <!-- Corridas Disponíveis -->
+  <div class="flex justify-between items-center mb-3">
+    <div>
+      <h2 class="text-lg font-extrabold" style="margin:0;">Corridas Disponíveis no Radar</h2>
+      <div class="text-xs text-muted">Pode aceitar várias corridas compatíveis em simultâneo.</div>
+    </div>
+    <button type="button" id="btn-radar-refresh" class="btn btn-secondary btn-sm">↻ Procurar</button>
+  </div>
+
+  <div id="radar-trips-list" class="grid-2"></div>
+</div>
+{% endblock %}
+
+{% block courier_js %}
+<script src="{% static 'js/modules/courier_radar.js' %}"></script>
+{% endblock %}

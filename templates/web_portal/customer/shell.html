@@ -1,0 +1,89 @@
+{% extends "web_portal/base.html" %}
+{% load static %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/customer.css' %}" />
+{% endblock %}
+
+{% block shell_header %}
+<header class="app-header">
+  <div class="app-header-inner">
+    <div class="flex items-center gap-2">
+      <a href="/" class="brand-link">
+        <span class="brand-badge">A</span>
+        <span data-brand-name>{{ site_brand_name }}</span>
+      </a>
+      <a href="/moradas/" class="chip" id="header-active-address" title="Alterar morada de entrega">
+        📍 <span id="header-address-label">Luanda, Angola</span>
+      </a>
+    </div>
+
+    <nav class="header-nav-desktop">
+      <a href="/" class="header-nav-link {% if active_nav == 'home' %}active{% endif %}">🏠 Descobrir</a>
+      <a href="/pedidos/" class="header-nav-link {% if active_nav == 'orders' %}active{% endif %}">📦 Pedidos</a>
+      <a href="/carrinho/" class="header-nav-link {% if active_nav == 'cart' %}active{% endif %}">
+        🛒 Carrinho <span id="desktop-cart-count" class="badge badge-danger hidden">0</span>
+      </a>
+      <a href="/perfil/" class="header-nav-link {% if active_nav == 'profile' %}active{% endif %}">👤 Perfil</a>
+      <a href="/escolher-papel/" class="header-nav-link" title="Trocar Portal">⇄ Portais</a>
+    </nav>
+
+    <div class="header-actions">
+      <div id="header-auth-slot" class="flex items-center gap-1"></div>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block shell_bottom_nav %}
+<nav class="bottom-nav">
+  <a href="/" class="bottom-nav-item {% if active_nav == 'home' %}active{% endif %}">
+    <span class="bottom-nav-icon">🏠</span>
+    <span>Início</span>
+  </a>
+  <a href="/pedidos/" class="bottom-nav-item {% if active_nav == 'orders' %}active{% endif %}">
+    <span class="bottom-nav-icon">📦</span>
+    <span>Pedidos</span>
+  </a>
+  <a href="/carrinho/" class="bottom-nav-item {% if active_nav == 'cart' %}active{% endif %}">
+    <span class="bottom-nav-icon">🛒</span>
+    <span id="mobile-cart-count" class="nav-count-badge hidden">0</span>
+    <span>Carrinho</span>
+  </a>
+  <a href="/perfil/" class="bottom-nav-item {% if active_nav == 'profile' %}active{% endif %}">
+    <span class="bottom-nav-icon">👤</span>
+    <span>Perfil</span>
+  </a>
+</nav>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  // Atualiza badge global do carrinho em todas as páginas do Cliente
+  window.refreshCustomerCartBadge = async function() {
+    if (!window.Auth.isAuthenticated()) return;
+    try {
+      const cart = await window.API.get('/api/v1/cart/');
+      const count = cart?.total_itens || 0;
+      ['desktop-cart-count', 'mobile-cart-count'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (count > 0) {
+          el.textContent = count;
+          el.classList.remove('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      });
+    } catch {}
+  };
+  document.addEventListener('DOMContentLoaded', () => {
+    const savedAddr = localStorage.getItem('ango_active_address_label');
+    if (savedAddr) {
+      const lbl = document.getElementById('header-address-label');
+      if (lbl) lbl.textContent = savedAddr;
+    }
+    window.refreshCustomerCartBadge();
+  });
+</script>
+{% block customer_js %}{% endblock %}
+{% endblock %}

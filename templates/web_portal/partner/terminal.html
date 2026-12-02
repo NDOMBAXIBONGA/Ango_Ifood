@@ -1,0 +1,52 @@
+{% extends "web_portal/partner/shell.html" %}
+{% load static %}
+{% block title %}Terminal de Pedidos (KDS) — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="flex justify-between items-center gap-2 mb-4" style="flex-wrap:wrap;">
+    <div>
+      <h1 class="section-title">Terminal de Pedidos (KDS)</h1>
+      <p class="section-subtitle">Receba, aceite e despache pedidos em tempo real com alertas sonoros.</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <button type="button" id="btn-kds-audio-toggle" class="btn btn-secondary btn-sm">🔊 Som Ativo</button>
+      <button type="button" id="btn-kds-refresh" class="btn btn-primary btn-sm">↻ Atualizar</button>
+    </div>
+  </div>
+
+  <!-- Resumo Financeiro Diário -->
+  <div class="grid-4 mb-4">
+    <div class="kpi-card">
+      <div class="kpi-label">Faturação Hoje</div>
+      <div class="kpi-value" id="kds-kpi-revenue">0 Kz</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Novos a Aceitar</div>
+      <div class="kpi-value text-danger" id="kds-kpi-pending">0</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Em Preparação</div>
+      <div class="kpi-value" id="kds-kpi-prep">0</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Prontos / Recolha</div>
+      <div class="kpi-value" id="kds-kpi-ready">0</div>
+    </div>
+  </div>
+
+  <!-- Abas do Terminal -->
+  <div class="tabs mb-4" id="kds-tabs">
+    <button type="button" class="tab-btn active" data-kds-tab="novos">🔔 Novos (<span id="count-novos">0</span>)</button>
+    <button type="button" class="tab-btn" data-kds-tab="preparo">👨‍🍳 Em Preparo (<span id="count-preparo">0</span>)</button>
+    <button type="button" class="tab-btn" data-kds-tab="prontos">📦 Prontos (<span id="count-prontos">0</span>)</button>
+    <button type="button" class="tab-btn" data-kds-tab="historico">📜 Histórico</button>
+  </div>
+
+  <div id="kds-orders-list" class="grid-2"></div>
+</div>
+{% endblock %}
+
+{% block partner_js %}
+<script src="{% static 'js/modules/partner_terminal.js' %}"></script>
+{% endblock %}

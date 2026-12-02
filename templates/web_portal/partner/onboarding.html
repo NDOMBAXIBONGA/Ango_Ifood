@@ -1,0 +1,135 @@
+{% extends "web_portal/partner/shell.html" %}
+{% load static %}
+{% block title %}Configuração do Parceiro (RN-010) — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container" style="max-width:860px;">
+  <div class="flex justify-between items-center mb-4">
+    <div>
+      <h1 class="section-title">Onboarding &amp; Verificação da Loja (RN-010)</h1>
+      <p class="section-subtitle">Complete os dados comerciais, documentação legal e conta bancária para operar na plataforma.</p>
+    </div>
+    <a href="/parceiro/terminal/" class="btn btn-secondary btn-sm">Ir ao Terminal KDS →</a>
+  </div>
+
+  <div class="card mb-4">
+    <div class="grid-3 text-center text-xs font-bold">
+      <div class="badge badge-primary" id="onb-step-1-badge">1. Identidade &amp; GPS</div>
+      <div class="badge badge-neutral" id="onb-step-2-badge">2. Documentação Legal</div>
+      <div class="badge badge-neutral" id="onb-step-3-badge">3. Operação &amp; IBAN</div>
+    </div>
+  </div>
+
+  <div id="partner-onb-alert" class="hidden"></div>
+
+  <!-- Passo 1 -->
+  <section id="onb-pane-1" class="card mb-4">
+    <h2 class="text-base font-bold mb-3">1. Identidade Comercial &amp; Localização</h2>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Nome Comercial da Loja *</label>
+        <input id="onb-nome-loja" type="text" class="form-control" placeholder="Ex: Sabores de Luanda" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Slogan / Especialidade</label>
+        <input id="onb-slogan" type="text" class="form-control" placeholder="Ex: Grelhados e Pratos Tradicionais" />
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Telemóvel Comercial *</label>
+        <input id="onb-telemovel" type="tel" class="form-control" placeholder="+244 923 000 000" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">WhatsApp de Atendimento</label>
+        <input id="onb-whatsapp" type="tel" class="form-control" placeholder="+244 923 000 000" />
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Morada Completa *</label>
+      <input id="onb-morada" type="text" class="form-control" placeholder="Rua, Bairro, Município, Luanda" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Posição Exacta da Loja no Mapa (clique ou arraste o pino)</label>
+      <div id="onb-map" class="map-box" style="height:240px;"></div>
+      <div class="flex justify-between items-center mt-2 text-xs text-muted">
+        <span id="onb-coords-label">Lat: -8.8368 | Lng: 13.2343</span>
+        <button type="button" id="btn-onb-geolocate" class="btn btn-secondary btn-sm">📍 Usar GPS Actual</button>
+      </div>
+    </div>
+    <div class="flex justify-end">
+      <button type="button" id="btn-onb-next-1" class="btn btn-primary">Guardar &amp; Avançar →</button>
+    </div>
+  </section>
+
+  <!-- Passo 2 -->
+  <section id="onb-pane-2" class="card mb-4 hidden">
+    <h2 class="text-base font-bold mb-3">2. Documentação &amp; Identidade Visual</h2>
+    <p class="text-xs text-muted mb-3">Envie o Logótipo, Alvará Comercial / NIF ou Foto da Fachada (compressão automática).</p>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Logótipo da Loja</label>
+        <input id="onb-file-logo" type="file" accept="image/*" class="form-control" />
+        <div id="onb-logo-preview" class="mt-2 text-xs text-muted"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Banner / Fachada da Loja</label>
+        <input id="onb-file-banner" type="file" accept="image/*" class="form-control" />
+        <div id="onb-banner-preview" class="mt-2 text-xs text-muted"></div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">NIF / Registo Comercial</label>
+        <input id="onb-nif" type="text" class="form-control" placeholder="5400000000" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Comprovativo de Alvará (Foto)</label>
+        <input id="onb-file-alvara" type="file" accept="image/*" class="form-control" />
+        <div id="onb-alvara-preview" class="mt-2 text-xs text-muted"></div>
+      </div>
+    </div>
+    <div class="flex justify-between mt-3">
+      <button type="button" id="btn-onb-prev-2" class="btn btn-secondary">← Voltar</button>
+      <button type="button" id="btn-onb-next-2" class="btn btn-primary">Guardar &amp; Avançar →</button>
+    </div>
+  </section>
+
+  <!-- Passo 3 -->
+  <section id="onb-pane-3" class="card mb-4 hidden">
+    <h2 class="text-base font-bold mb-3">3. Operação &amp; Dados Bancários de Liquidação</h2>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Tempo Padrão de Preparação (min)</label>
+        <input id="onb-tempo-preparo" type="number" min="5" max="120" value="25" class="form-control" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Raio Máximo de Entrega (km)</label>
+        <input id="onb-raio-km" type="number" min="1" max="50" step="0.5" value="8" class="form-control" />
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="form-group">
+        <label class="form-label">Banco *</label>
+        <input id="onb-banco" type="text" class="form-control" placeholder="BAI, BFA, BIC, Sol..." />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Titular da Conta *</label>
+        <input id="onb-titular" type="text" class="form-control" placeholder="Empresa ou Gerente Lda." />
+      </div>
+      <div class="form-group">
+        <label class="form-label">IBAN Angolano (AO06...) *</label>
+        <input id="onb-iban" type="text" class="form-control" placeholder="AO06 0000 0000 0000 0000 0000 0" />
+      </div>
+    </div>
+    <div class="flex justify-between mt-3">
+      <button type="button" id="btn-onb-prev-3" class="btn btn-secondary">← Voltar</button>
+      <button type="button" id="btn-onb-finish" class="btn btn-success btn-lg">✓ Concluir Configuração e Abrir KDS</button>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block partner_js %}
+<script src="{% static 'js/modules/partner_onboarding.js' %}"></script>
+{% endblock %}

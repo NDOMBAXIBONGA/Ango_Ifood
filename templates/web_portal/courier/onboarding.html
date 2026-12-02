@@ -1,0 +1,87 @@
+{% extends "web_portal/courier/shell.html" %}
+{% load static %}
+{% block title %}Onboarding do Estafeta — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container" style="max-width:760px;">
+  <div class="flex justify-between items-center mb-4">
+    <div>
+      <h1 class="section-title">Candidatura &amp; Onboarding de Estafeta</h1>
+      <p class="section-subtitle">Submeta os dados do seu veículo, carta de condução e IBAN para ativar entregas.</p>
+    </div>
+    <span id="onb-courier-status-badge" class="badge badge-neutral">Verificando...</span>
+  </div>
+
+  <div class="card">
+    <form id="courier-onboarding-form">
+      <h2 class="text-base font-bold mb-3">1. Dados Pessoais &amp; Veículo</h2>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Nome Completo *</label>
+          <input id="c-onb-nome" type="text" class="form-control" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Telemóvel (+244) *</label>
+          <input id="c-onb-tel" type="tel" class="form-control" placeholder="+244 923 000 000" required />
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="form-group">
+          <label class="form-label">Tipo de Veículo *</label>
+          <select id="c-onb-veiculo" class="form-control" required>
+            <option value="MOTA">Mota / Motociclo</option>
+            <option value="BICICLETA">Bicicleta</option>
+            <option value="CARRO">Carro Ligeiro</option>
+            <option value="A_PE">A Pé</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Marca e Modelo</label>
+          <input id="c-onb-modelo" type="text" class="form-control" placeholder="Ex: Haojue 125" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Matrícula</label>
+          <input id="c-onb-matricula" type="text" class="form-control" placeholder="Ex: LD-44-99-AF" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Carta de Condução / BI</label>
+          <input id="c-onb-carta" type="text" class="form-control" placeholder="Número do documento" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">NIF</label>
+          <input id="c-onb-nif" type="text" class="form-control" placeholder="Número de Contribuinte" />
+        </div>
+      </div>
+
+      <hr class="divider" />
+      <h2 class="text-base font-bold mb-3">2. Dados Bancários para Repasse</h2>
+      <div class="grid-3">
+        <div class="form-group">
+          <label class="form-label">Banco</label>
+          <input id="c-onb-banco" type="text" class="form-control" placeholder="BAI, BFA, BIC..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Número de Conta</label>
+          <input id="c-onb-conta" type="text" class="form-control" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">IBAN</label>
+          <input id="c-onb-iban" type="text" class="form-control" placeholder="AO06..." />
+        </div>
+      </div>
+
+      <button type="submit" id="btn-courier-onb-submit" class="btn btn-primary btn-lg w-full mt-2">
+        ✓ Submeter Cadastro de Estafeta
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block courier_js %}
+<script src="{% static 'js/modules/courier_onboarding.js' %}"></script>
+{% endblock %}

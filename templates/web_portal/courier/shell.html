@@ -1,0 +1,60 @@
+{% extends "web_portal/base.html" %}
+{% load static %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/courier.css' %}" />
+{% endblock %}
+
+{% block shell_header %}
+<header class="app-header">
+  <div class="app-header-inner">
+    <div class="flex items-center gap-2">
+      <a href="/estafeta/radar/" class="brand-link">
+        <span class="brand-badge">E</span>
+        <span>Estafeta <span class="text-xs text-muted font-bold" id="courier-header-name">Portal</span></span>
+      </a>
+      <span class="chip" id="courier-header-status" title="Estado de Disponibilidade &amp; GPS">
+        <span class="status-dot offline" id="courier-status-dot"></span>
+        <span id="courier-status-label">Offline</span>
+      </span>
+    </div>
+
+    <nav class="header-nav-desktop">
+      <a href="/estafeta/radar/" class="header-nav-link {% if active_nav == 'radar' %}active{% endif %}">📡 Radar</a>
+      <a href="/estafeta/entregas/" class="header-nav-link {% if active_nav == 'deliveries' %}active{% endif %}">🛵 Entregas Ativas</a>
+      <a href="/estafeta/carteira/" class="header-nav-link {% if active_nav == 'wallet' %}active{% endif %}">💰 Carteira</a>
+      <a href="/estafeta/perfil/" class="header-nav-link {% if active_nav == 'profile' %}active{% endif %}">🪪 Perfil</a>
+      <a href="/escolher-papel/" class="header-nav-link">⇄ Portais</a>
+    </nav>
+
+    <div class="header-actions">
+      <div id="header-auth-slot" class="flex items-center gap-1"></div>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block shell_bottom_nav %}
+<nav class="bottom-nav">
+  <a href="/estafeta/radar/" class="bottom-nav-item {% if active_nav == 'radar' %}active{% endif %}">
+    <span class="bottom-nav-icon">📡</span>
+    <span>Radar</span>
+  </a>
+  <a href="/estafeta/entregas/" class="bottom-nav-item {% if active_nav == 'deliveries' %}active{% endif %}">
+    <span class="bottom-nav-icon">🛵</span>
+    <span>Entregas</span>
+  </a>
+  <a href="/estafeta/carteira/" class="bottom-nav-item {% if active_nav == 'wallet' %}active{% endif %}">
+    <span class="bottom-nav-icon">💰</span>
+    <span>Carteira</span>
+  </a>
+  <a href="/estafeta/perfil/" class="bottom-nav-item {% if active_nav == 'profile' %}active{% endif %}">
+    <span class="bottom-nav-icon">🪪</span>
+    <span>Perfil</span>
+  </a>
+</nav>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/modules/courier_gps.js' %}"></script>
+{% block courier_js %}{% endblock %}
+{% endblock %}

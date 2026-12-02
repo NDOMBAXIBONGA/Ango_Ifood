@@ -1,0 +1,67 @@
+{% extends "web_portal/courier/shell.html" %}
+{% load static %}
+{% block title %}Carteira &amp; Ganhos do Estafeta — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <h1 class="section-title mb-1">Carteira &amp; Produtividade (RN-090 / RN-146)</h1>
+  <p class="section-subtitle mb-4">Consulte os seus ganhos, desempenho semanal e solicite antecipação imediata.</p>
+
+  <!-- KPIs Financeiros -->
+  <div class="grid-4 mb-4">
+    <div class="kpi-card">
+      <div class="kpi-label">Saldo Disponível</div>
+      <div class="kpi-value text-primary" id="wal-available">0 Kz</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Ganhos Hoje</div>
+      <div class="kpi-value" id="wal-today">0 Kz</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Saldo Pendente</div>
+      <div class="kpi-value" id="wal-pending">0 Kz</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Repasses no Mês</div>
+      <div class="kpi-value" id="wal-month">0 Kz</div>
+    </div>
+  </div>
+
+  <div class="grid-2 mb-4">
+    <!-- Gráfico Semanal (RN-151) -->
+    <div class="card">
+      <div class="flex justify-between items-center mb-2">
+        <h2 class="text-base font-bold" style="margin:0;">Produtividade Semanal (RN-151)</h2>
+        <span class="text-xs text-muted" id="wal-next-payout">Próx. repasse: —</span>
+      </div>
+      <div id="wal-weekly-chart" class="weekly-chart"></div>
+    </div>
+
+    <!-- Solicitação de Antecipação / Levantamento (RN-146) -->
+    <div class="card">
+      <h2 class="text-base font-bold mb-2">Levantar / Antecipar Saldo (RN-146)</h2>
+      <div class="text-xs text-muted mb-3">
+        Conta destino: <strong id="wal-bank-info">—</strong>
+      </div>
+      <form id="courier-payout-form">
+        <div class="form-group">
+          <label class="form-label">Valor a Levantar (Kz)</label>
+          <input id="wal-amount-kz" type="number" min="500" step="100" class="form-control" placeholder="Ex: 5000" required />
+        </div>
+        <div id="wal-fee-preview" class="text-xs text-muted mb-3">Taxa de antecipação: —</div>
+        <button type="submit" id="btn-wal-payout" class="btn btn-primary w-full">💸 Solicitar Transferência</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Histórico Detalhado (RN-090) -->
+  <div class="card">
+    <h2 class="text-base font-bold mb-3">Extrato Detalhado (Base + Distância + Gorjeta)</h2>
+    <div id="wal-history-list" class="flex-col gap-2"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block courier_js %}
+<script src="{% static 'js/modules/courier_wallet.js' %}"></script>
+{% endblock %}

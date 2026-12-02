@@ -1,0 +1,73 @@
+{% extends "web_portal/ops/shell.html" %}
+{% load static %}
+{% block title %}Consola CRM de Suporte &amp; Disputas — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="flex justify-between items-center gap-2 mb-4" style="flex-wrap:wrap;">
+    <div>
+      <h1 class="section-title">Consola CRM de Suporte &amp; Mediação (RN-106 / RN-141)</h1>
+      <p class="section-subtitle">
+        Alçada de agente: <strong id="sup-agent-limit">—</strong> • Perfil: <strong id="sup-role-badge">Operador</strong>
+      </p>
+    </div>
+    <button type="button" id="btn-sup-refresh" class="btn btn-primary btn-sm">↻ Atualizar Fila</button>
+  </div>
+
+  <div class="crm-3col">
+    <!-- Coluna 1: Fila de Tickets -->
+    <div class="card">
+      <div class="flex justify-between items-center mb-2">
+        <strong class="text-sm">Fila de Tickets (<span id="sup-queue-count">0</span>)</strong>
+        <select id="sup-filter-state" class="form-control" style="width:auto;padding:5px 8px;font-size:0.78rem;">
+          <option value="OPEN">Abertos / Análise</option>
+          <option value="ALL">Todos</option>
+          <option value="RESOLVIDO">Resolvidos</option>
+        </select>
+      </div>
+      <div id="sup-ticket-queue"></div>
+    </div>
+
+    <!-- Coluna 2: Inspetor de Pedido & Timeline OMS -->
+    <div class="card" id="sup-inspector">
+      <div class="empty-state">
+        <div class="empty-state-icon">🎧</div>
+        <div class="font-bold">Selecione um ticket na fila</div>
+        <div class="text-xs text-muted">Veja itens do pedido, dados mascarados, SLA e linha do tempo OMS.</div>
+      </div>
+    </div>
+
+    <!-- Coluna 3: Painel de Decisão & Compensação -->
+    <div class="card" id="sup-resolution-panel">
+      <h2 class="text-base font-bold mb-2">Decisão Formal (RN-141)</h2>
+      <p class="text-xs text-muted mb-3">Selecione um ticket para arbitrar e emitir eventual crédito/compensação.</p>
+      <form id="sup-resolve-form" class="hidden">
+        <div class="form-group">
+          <label class="form-label">Veredicto Oficial</label>
+          <select id="sup-decisao" class="form-control" required>
+            <option value="Procedente_Cliente">Procedente — Favor do Cliente</option>
+            <option value="Procedente_Parceiro">Procedente — Favor do Parceiro</option>
+            <option value="Improcedente">Improcedente (Sem compensação)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Compensação (Kz)</label>
+          <input id="sup-comp-kz" type="number" min="0" step="50" value="0" class="form-control" />
+          <div id="sup-alcada-warning" class="text-xs text-danger mt-1 hidden">
+            ⚠️ Valor acima da alçada padrão de agente (3.000 Kz) requer aprovação de Supervisor (RN-106).
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Justificação de Auditoria (RN-142) *</label>
+          <textarea id="sup-motivo" rows="4" minlength="10" class="form-control" placeholder="Fundamente a decisão e evidências verificadas..." required></textarea>
+        </div>
+        <button type="submit" id="btn-sup-resolve" class="btn btn-primary w-full">✓ Registar Decisão Auditada</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block ops_js %}
+<script src="{% static 'js/modules/ops_support.js' %}"></script>
+{% endblock %}

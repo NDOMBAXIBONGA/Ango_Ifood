@@ -1,0 +1,45 @@
+/* Estilos específicos do Portal do Parceiro */
+.kds-order-card {
+  border-left: 5px solid var(--brand-primary);
+}
+
+.kds-order-card.urgent {
+  border-left-color: var(--danger);
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.16);
+}
+
+.sla-countdown-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.sla-countdown-fill {
+  height: 100%;
+  background: var(--danger);
+  transition: width 1s linear;
+}
+
+.allergen-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.allergen-pill {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.allergen-pill.selected {
+  background: var(--warning-bg);
+  border-color: var(--warning);
+  color: var(--warning);
+}

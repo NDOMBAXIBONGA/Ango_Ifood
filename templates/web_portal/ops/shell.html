@@ -1,0 +1,63 @@
+{% extends "web_portal/base.html" %}
+{% load static %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/ops.css' %}" />
+{% endblock %}
+
+{% block shell_header %}
+<header class="app-header">
+  <div class="app-header-inner">
+    <div class="flex items-center gap-2">
+      <a href="/operacoes/kpis/" class="brand-link">
+        <span class="brand-badge">O</span>
+        <span>Operações &amp; Controlo</span>
+      </a>
+    </div>
+
+    <nav class="header-nav-desktop">
+      <a href="/operacoes/kpis/" class="header-nav-link {% if active_nav == 'kpis' %}active{% endif %}">📊 KPIs Executivos</a>
+      <a href="/operacoes/risco/" class="header-nav-link {% if active_nav == 'risk' %}active{% endif %}">🛡️ Risco &amp; Despacho</a>
+      <a href="/operacoes/suporte/" class="header-nav-link {% if active_nav == 'support' %}active{% endif %}">🎧 Consola Suporte</a>
+      <a href="/admin/" class="header-nav-link" target="_blank" rel="noopener">⚙️ Django Admin</a>
+      <a href="/escolher-papel/" class="header-nav-link">⇄ Portais</a>
+    </nav>
+
+    <div class="header-actions">
+      <div id="header-auth-slot" class="flex items-center gap-1"></div>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+{% block shell_bottom_nav %}
+<nav class="bottom-nav">
+  <a href="/operacoes/kpis/" class="bottom-nav-item {% if active_nav == 'kpis' %}active{% endif %}">
+    <span class="bottom-nav-icon">📊</span>
+    <span>KPIs</span>
+  </a>
+  <a href="/operacoes/risco/" class="bottom-nav-item {% if active_nav == 'risk' %}active{% endif %}">
+    <span class="bottom-nav-icon">🛡️</span>
+    <span>Risco</span>
+  </a>
+  <a href="/operacoes/suporte/" class="bottom-nav-item {% if active_nav == 'support' %}active{% endif %}">
+    <span class="bottom-nav-icon">🎧</span>
+    <span>Suporte</span>
+  </a>
+  <a href="/admin/" class="bottom-nav-item">
+    <span class="bottom-nav-icon">⚙️</span>
+    <span>Admin</span>
+  </a>
+</nav>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    window.Auth.requireAuth({
+      allowedRoles: ['ADMIN', 'OPERACOES', 'SUPORTE', 'FINANCEIRO'],
+      reason: 'Aceda com uma conta de Operações, Suporte ou Staff para visualizar métricas e controlos.',
+    });
+  });
+</script>
+{% block ops_js %}{% endblock %}
+{% endblock %}

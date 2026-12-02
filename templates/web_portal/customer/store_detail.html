@@ -1,0 +1,13 @@
+{% extends "web_portal/customer/shell.html" %}
+{% load static %}
+{% block title %}Loja & Vitrine Digital — {{ site_brand_name }}{% endblock %}
+
+{% block content %}
+<div id="store-root" data-store-id="{{ store_id }}">
+  <div class="card skeleton" style="height:240px;"></div>
+</div>
+{% endblock %}
+
+{% block customer_js %}
+<script src="{% static 'js/modules/customer_store.js' %}"></script>
+{% endblock %}

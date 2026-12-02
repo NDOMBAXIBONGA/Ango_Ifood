@@ -1,0 +1,20 @@
+{
+  "name": "Ango_Ifood Delivery",
+  "short_name": "Ango_Ifood",
+  "description": "Plataforma Web completa de Delivery e Logística em Angola.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F8FAFC",
+  "theme_color": "#EA1D2C",
+  "lang": "pt-AO",
+  "icons": [
+    {
+      "src": "/static/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
