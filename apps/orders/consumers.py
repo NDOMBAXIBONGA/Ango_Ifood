@@ -380,7 +380,7 @@ class OrderTrackingConsumer(AsyncWebsocketConsumer):
         """
         try:
             pedido = (
-                Pedido.objects.select_related("loja", "loja__responsavel", "cliente")
+                Pedido.objects.select_related("loja", "loja__proprietario", "cliente")
                 .filter(id=pedido_id)
                 .first()
             )
@@ -393,7 +393,7 @@ class OrderTrackingConsumer(AsyncWebsocketConsumer):
                 return True, "cliente", None
 
             # 2. Parceiro Dono da Loja
-            if pedido.loja and str(pedido.loja.responsavel_id) == str(user_id):
+            if pedido.loja and str(pedido.loja.proprietario_id) == str(user_id):
                 return True, "parceiro", None
 
             # 3. Estafeta Atribuído à Entrega

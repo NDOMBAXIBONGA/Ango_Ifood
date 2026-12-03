@@ -206,6 +206,7 @@ window.Auth = (() => {
     if (perfil) {
       localStorage.setItem(USER_KEY, JSON.stringify(perfil));
       if (perfil.loja_id) localStorage.setItem('ango_partner_store_id', perfil.loja_id);
+      else localStorage.removeItem('ango_partner_store_id');
       if (perfil.is_staff === true || perfil.is_superuser === true) {
         localStorage.setItem(STAFF_LAST_ACT_KEY, String(Date.now()));
       } else {

@@ -59,17 +59,39 @@
       host.innerHTML = '<div class="text-sm text-muted">Sem movimentações registadas.</div>';
       return;
     }
-    host.innerHTML = hist.map((item) => `
-      <div class="card flex justify-between items-center" style="padding:12px 14px;">
-        <div>
-          <div class="font-bold text-sm">${window.UI.escapeHtml(item.descricao || item.tipo || 'Corrida')}</div>
-          <div class="text-xs text-muted">${window.UI.formatDateTime(item.data || item.criado_em)}</div>
+    host.innerHTML = hist.map((item) => {
+      const titulo = item.numero_pedido
+        ? `#${item.numero_pedido} • ${item.loja_nome || 'Restaurante Parceiro'}`
+        : (item.descricao || item.tipo || 'Corrida');
+      const bonus = Number(item.bonus_espera_centimos || 0);
+      const gorjeta = Number(item.gorjeta_centimos || 0);
+      const detalhes = [
+        item.cliente_nome ? `👤 ${item.cliente_nome}` : '',
+        item.distancia_km != null ? `📏 ${item.distancia_km} km` : '',
+        item.valor_fixo_base_centimos != null ? `Base ${window.UI.formatKwanza(item.valor_fixo_base_centimos)}` : '',
+        Number(item.adicional_distancia_centimos || 0) > 0 ? `+Dist ${window.UI.formatKwanza(item.adicional_distancia_centimos)}` : '',
+        bonus > 0 ? `+Espera ${window.UI.formatKwanza(bonus)}` : '',
+        gorjeta > 0 ? `+Gorjeta ${window.UI.formatKwanza(gorjeta)}` : '',
+      ].filter(Boolean).join(' • ');
+      const estado = item.estado || '';
+      const badgeCls = estado === 'FALHOU' ? 'badge-warning' : 'badge-success';
+
+      return `
+        <div class="card flex justify-between items-center gap-2" style="padding:12px 14px;flex-wrap:wrap;">
+          <div>
+            <div class="flex items-center gap-2">
+              <div class="font-bold text-sm">${window.UI.escapeHtml(titulo)}</div>
+              ${estado ? `<span class="badge ${badgeCls}">${window.UI.escapeHtml(estado)}</span>` : ''}
+            </div>
+            ${detalhes ? `<div class="text-xs text-muted mt-1">${window.UI.escapeHtml(detalhes)}</div>` : ''}
+            <div class="text-xs text-muted">${window.UI.formatDateTime(item.data || item.criado_em)}</div>
+          </div>
+          <strong class="${Number(item.valor_centimos || 0) >= 0 ? 'text-primary' : 'text-danger'}">
+            ${window.UI.formatKwanza(item.valor_centimos || 0)}
+          </strong>
         </div>
-        <strong class="${Number(item.valor_centimos || 0) >= 0 ? 'text-primary' : 'text-danger'}">
-          ${window.UI.formatKwanza(item.valor_centimos || 0)}
-        </strong>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
   function updateFeePreview() {
@@ -83,7 +105,8 @@
       return;
     }
     const grossCent = Math.round(kz * 100);
-    const feeCent = Math.round(grossCent * (pct / 100)) + fixedCent;
+    const rawFeeCent = Math.round(grossCent * (pct / 100)) + fixedCent;
+    const feeCent = Math.min(Math.floor(grossCent / 2), rawFeeCent);
     const netCent = Math.max(0, grossCent - feeCent);
     el.textContent = `Taxa estimada: ${window.UI.formatKwanza(feeCent)} • Líquido a receber: ${window.UI.formatKwanza(netCent)}`;
   }
@@ -96,11 +119,17 @@
       e.preventDefault();
       const kz = Number(document.getElementById('wal-amount-kz').value || 0);
       if (kz <= 0) return;
+      const amountCent = Math.round(kz * 100);
+      const disponivelCent = Number(walletData?.saldo_disponivel_centimos || 0);
+      if (amountCent > disponivelCent) {
+        window.UI.toast(`O valor solicitado excede o saldo disponível (${window.UI.formatKwanza(disponivelCent)}).`, 'warning');
+        return;
+      }
       const btn = document.getElementById('btn-wal-payout');
       btn.disabled = true;
       try {
         await window.API.post('/api/v1/logistics/couriers/wallet/', {
-          valor_centimos: Math.round(kz * 100),
+          valor_centimos: amountCent,
         });
         window.UI.toast('Pedido de transferência enviado com sucesso!', 'success');
         document.getElementById('wal-amount-kz').value = '';

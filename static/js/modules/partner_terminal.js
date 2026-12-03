@@ -44,9 +44,9 @@
     const prontos = [];
     activeOrders.forEach((o) => {
       const st = (o.estado || '').toUpperCase();
-      if (o.is_aguardando || st === 'AGUARDANDO_ACEITE_PARCEIRO' || st === 'PENDENTE') {
+      if (o.is_aguardando || st === 'AGUARDA_PARCEIRO' || st === 'AGUARDANDO_ACEITE_PARCEIRO' || st === 'PAGAMENTO' || st === 'PENDENTE') {
         novos.push(o);
-      } else if (o.is_em_preparacao || st === 'EM_PREPARACAO' || st === 'ACEITO') {
+      } else if (o.is_em_preparacao || st === 'EM_PREPARACAO' || st === 'ACEITE' || st === 'ACEITO') {
         preparo.push(o);
       } else {
         prontos.push(o);
@@ -72,11 +72,33 @@
   }
 
   function computeSlaRemaining(order) {
-    if (!order.expira_em) return { pct: 100, secs: 300 };
+    const totalSecs = Number(order.sla_total_segundos || 180);
+    if (!order.expira_em) return { pct: 100, secs: totalSecs };
     const end = new Date(order.expira_em).getTime();
     const secs = Math.max(0, Math.round((end - Date.now()) / 1000));
-    const pct = Math.min(100, Math.max(0, Math.round((secs / 300) * 100)));
+    const pct = Math.min(100, Math.max(0, Math.round((secs / totalSecs) * 100)));
     return { pct, secs };
+  }
+
+  function updateSlaCountdownsInPlace() {
+    if (activeTab !== 'novos') return;
+    const { novos } = splitBuckets();
+    novos.forEach((o) => {
+      const id = o.pedido_id || o.id;
+      const sla = computeSlaRemaining(o);
+      const secEl = document.querySelector(`[data-sla-secs="${id}"]`);
+      if (secEl) {
+        secEl.textContent = `${Math.floor(sla.secs / 60)}m ${String(sla.secs % 60).padStart(2, '0')}s`;
+      }
+      const barEl = document.querySelector(`[data-sla-bar="${id}"]`);
+      if (barEl) {
+        barEl.style.width = `${sla.pct}%`;
+      }
+      const cardEl = document.querySelector(`.kds-order-card[data-order-id="${id}"]`);
+      if (cardEl) {
+        cardEl.classList.toggle('urgent', sla.secs < 120);
+      }
+    });
   }
 
   function renderOrders() {
@@ -125,7 +147,7 @@
               <span>Tempo para aceitar (SLA):</span>
               <span data-sla-secs="${window.UI.escapeHtml(id)}">${Math.floor(sla.secs / 60)}m ${String(sla.secs % 60).padStart(2, '0')}s</span>
             </div>
-            <div class="sla-countdown-bar"><div class="sla-countdown-fill" style="width:${sla.pct}%;"></div></div>
+            <div class="sla-countdown-bar"><div class="sla-countdown-fill" data-sla-bar="${window.UI.escapeHtml(id)}" style="width:${sla.pct}%;"></div></div>
           ` : ''}
 
           <div class="mt-2 mb-3" style="background:var(--surface-alt);border-radius:10px;padding:10px;">
@@ -134,7 +156,7 @@
                 <span><strong>${it.quantidade || 1}x</strong> ${window.UI.escapeHtml(it.nome || it.nome_item)}</span>
                 <span class="text-muted">${window.UI.formatKwanza((it.preco_unitario_centimos || 0) * (it.quantidade || 1))}</span>
               </div>
-              ${it.opcoes_personalizadas ? `<div class="text-xs text-muted ml-2">Opções: ${window.UI.escapeHtml(JSON.stringify(it.opcoes_personalizadas))}</div>` : ''}
+              ${Array.isArray(it.opcoes_personalizadas) && it.opcoes_personalizadas.length ? `<div class="text-xs text-muted ml-2">Opções: ${window.UI.escapeHtml(it.opcoes_personalizadas.join(', '))}</div>` : ''}
               ${it.notas ? `<div class="text-xs text-warning ml-2">Obs: ${window.UI.escapeHtml(it.notas)}</div>` : ''}
             `).join('') || '<div class="text-xs text-muted">Sem detalhe de itens</div>'}
           </div>
@@ -273,8 +295,12 @@
 
     refreshKds();
     pollTimer = setInterval(refreshKds, 4000);
-    slaTimer = setInterval(() => {
-      if (activeTab === 'novos') renderOrders();
-    }, 1000);
+    slaTimer = setInterval(updateSlaCountdownsInPlace, 1000);
+
+    window.addEventListener('beforeunload', () => {
+      if (pollTimer) clearInterval(pollTimer);
+      if (slaTimer) clearInterval(slaTimer);
+      window.AudioAlert?.stopKdsLoop();
+    });
   });
 })();

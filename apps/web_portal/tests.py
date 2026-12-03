@@ -373,8 +373,16 @@ class WebPortalSmokeAndSecurityTests(TestCase):
 
         r_act = self.client.get("/api/v1/logistics/trips/active/", HTTP_AUTHORIZATION=f"Bearer {tok_e}")
         self.assertEqual(r_act.status_code, 200)
-        pin_real = str(r_act.json()["pin_entrega"])
+        self.assertNotIn("pin_entrega", r_act.json())
+
+        r_trk_cli = self.client.get(f"/api/v1/logistics/orders/{order_id}/tracking/", HTTP_AUTHORIZATION=f"Bearer {tok_c}")
+        self.assertEqual(r_trk_cli.status_code, 200, msg=r_trk_cli.content.decode())
+        pin_real = str(r_trk_cli.json()["pin_entrega"])
         self.assertEqual(len(pin_real), 4)
+
+        r_trk_est = self.client.get(f"/api/v1/logistics/orders/{order_id}/tracking/", HTTP_AUTHORIZATION=f"Bearer {tok_e}")
+        self.assertEqual(r_trk_est.status_code, 200)
+        self.assertIsNone(r_trk_est.json()["pin_entrega"])
 
         self.assertEqual(
             self.client.post(
@@ -463,7 +471,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v12", sw_txt)
+        self.assertIn("ango-ifood-web-v14", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:

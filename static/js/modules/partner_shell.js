@@ -9,6 +9,9 @@ window.PartnerShell = (() => {
     try {
       const data = await window.API.get('/api/v1/partner/store/status/');
       storeStatus = data;
+      if (data?.id && !window.Auth.isStaffOrSuperuser?.()) {
+        localStorage.setItem('ango_partner_store_id', String(data.id));
+      }
       renderStatusBadge();
       return data;
     } catch (err) {
@@ -31,7 +34,17 @@ window.PartnerShell = (() => {
       dotEl.className = `status-dot ${paused ? 'offline' : 'online'}`;
     }
     if (lblEl) {
-      lblEl.textContent = paused ? 'Pausada (Emergência)' : 'Aberta / Disponível';
+      if (paused && storeStatus.reativacao_automatica_em) {
+        try {
+          const dt = new Date(storeStatus.reativacao_automatica_em);
+          const hhmm = dt.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+          lblEl.textContent = `Pausada até ${hhmm}`;
+        } catch {
+          lblEl.textContent = 'Pausada (Emergência)';
+        }
+      } else {
+        lblEl.textContent = paused ? 'Pausada (Emergência)' : 'Aberta / Disponível';
+      }
     }
     if (btn) {
       btn.style.borderColor = paused ? 'var(--danger)' : 'var(--success)';
@@ -54,7 +67,6 @@ window.PartnerShell = (() => {
       try {
         storeStatus = await window.API.patch('/api/v1/partner/store/status/', {
           is_pausa_temporaria: false,
-          duracao_minutos: 0,
         });
         renderStatusBadge();
         window.UI.toast('Loja reaberta para pedidos!', 'success');

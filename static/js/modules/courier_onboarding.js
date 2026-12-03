@@ -10,7 +10,7 @@
       if (badge) {
         const st = me.status_onboarding || 'PENDENTE';
         badge.textContent = st;
-        badge.className = `badge ${st === 'APROVADO' ? 'badge-success' : 'badge-warning'}`;
+        badge.className = `badge ${st === 'APROVADO' ? 'badge-success' : (st === 'SUSPENSO' || st === 'REJEITADO' ? 'badge-danger' : 'badge-warning')}`;
       }
       document.getElementById('c-onb-nome').value = me.nome || '';
       document.getElementById('c-onb-tel').value = me.telemovel || '';
@@ -34,6 +34,10 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    if (!window.Auth.requireAuth({
+      allowedRoles: ['ESTAFETA', 'ADMIN', 'OPERACOES'],
+      reason: 'Autentique-se como Estafeta para aceder ao onboarding.',
+    })) return;
     loadExisting();
 
     document.getElementById('courier-onboarding-form').onsubmit = async (e) => {

@@ -189,7 +189,7 @@ class DeliveryTrackingConsumer(AsyncWebsocketConsumer):
             return
 
         # Processamento de atualização de localização (RN-094)
-        if tipo_acao in ("update_location", "delivery.location_updated", None):
+        if tipo_acao in ("update_location", "location_update", "delivery.location_updated", None):
             # Apenas o estafeta oficialmente atribuído a esta corrida pode emitir coordenadas
             if not self.is_estafeta_do_pedido or not self.estafeta_obj:
                 await self.send(
@@ -202,11 +202,15 @@ class DeliveryTrackingConsumer(AsyncWebsocketConsumer):
                 )
                 return
 
-            lat = payload.get("latitude") or payload.get("lat")
-            lng = payload.get("longitude") or payload.get("lng")
-            heading = payload.get("heading") or payload.get("bearing", 0.0)
-            velocidade_kmh = payload.get("velocidade_kmh") or payload.get("speed", 0.0)
-            precisao_metros = payload.get("precisao_metros") or payload.get("accuracy", 5.0)
+            lat = payload["latitude"] if payload.get("latitude") is not None else payload.get("lat")
+            lng = (
+                payload["longitude"]
+                if payload.get("longitude") is not None
+                else (payload["lng"] if payload.get("lng") is not None else payload.get("lon"))
+            )
+            heading = payload["heading"] if payload.get("heading") is not None else payload.get("bearing", 0.0)
+            velocidade_kmh = payload["velocidade_kmh"] if payload.get("velocidade_kmh") is not None else payload.get("speed", 0.0)
+            precisao_metros = payload["precisao_metros"] if payload.get("precisao_metros") is not None else payload.get("accuracy", 5.0)
 
             if lat is None or lng is None:
                 await self.send(
@@ -408,8 +412,23 @@ class TrackingEntregaConsumer(AsyncJsonWebsocketConsumer):
     """
 
     async def connect(self):
-        self.pedido_id = str(self.scope["url_route"]["kwargs"].get("pedido_id", "default"))
+        raw_id = self.scope["url_route"]["kwargs"].get("pedido_id")
+        try:
+            self.pedido_id = str(uuid.UUID(str(raw_id)))
+        except (ValueError, TypeError):
+            await self.close(code=4000)
+            return
+
         self.room_group_name = f"entrega_{self.pedido_id}"
+        self.user = await self._autenticar_conexao()
+        if not self.user:
+            await self.close(code=4001)
+            return
+
+        tem_acesso, self.can_emit_gps = await self._verificar_acesso_tracking(self.user, self.pedido_id)
+        if not tem_acesso:
+            await self.close(code=4003)
+            return
 
         # Entrar no grupo da entrega
         await self.channel_layer.group_add(self.room_group_name, self.channel_name)
@@ -428,14 +447,29 @@ class TrackingEntregaConsumer(AsyncJsonWebsocketConsumer):
 
     async def receive_json(self, content):
         """
-        Recebe pacote GPS enviado pelo app do estafeta:
+        Recebe pacote GPS enviado pelo app do estafeta autenticado:
         {"lat": -14.917, "lon": 13.492, "heading": 90.0, "velocidade": 30.5}
         """
+        if not isinstance(content, dict):
+            await self.send_json({"erro": "Formato JSON inválido."})
+            return
+
+        if (content.get("action") or content.get("event")) == "ping":
+            await self.send_json({"event": "pong", "timestamp": timezone.now().isoformat()})
+            return
+
+        if not getattr(self, "can_emit_gps", False):
+            await self.send_json({
+                "erro": "Apenas o estafeta atribuído pode emitir coordenadas GPS.",
+                "codigo": "PERMISSION_DENIED",
+            })
+            return
+
         lat = content.get("lat") if content.get("lat") is not None else content.get("latitude")
         lon = (
             content.get("lon")
             if content.get("lon") is not None
-            else (content.get("lng") or content.get("longitude"))
+            else (content.get("lng") if content.get("lng") is not None else content.get("longitude"))
         )
 
         if lat is None or lon is None:
@@ -449,8 +483,12 @@ class TrackingEntregaConsumer(AsyncJsonWebsocketConsumer):
             await self.send_json({"erro": "Coordenadas com formato numérico inválido."})
             return
 
-        heading = float(content.get("heading") or 0.0)
-        velocidade = float(content.get("velocidade") or 0.0)
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            await self.send_json({"erro": "Coordenadas fora dos limites do globo terrestre."})
+            return
+
+        heading = float(content.get("heading") if content.get("heading") is not None else 0.0)
+        velocidade = float(content.get("velocidade") if content.get("velocidade") is not None else 0.0)
         ts_iso = content.get("timestamp") or timezone.now().isoformat()
 
         estafeta_id_str = await self._persistir_gps_estafeta(self.pedido_id, lat, lon)
@@ -486,14 +524,73 @@ class TrackingEntregaConsumer(AsyncJsonWebsocketConsumer):
         )
 
     @database_sync_to_async
+    def _autenticar_conexao(self) -> Optional[User]:
+        scope_user = self.scope.get("user")
+        if scope_user and getattr(scope_user, "is_authenticated", False) and getattr(scope_user, "is_active", True):
+            return scope_user
+
+        query_string = self.scope.get("query_string", b"").decode("utf-8")
+        tokens = urllib.parse.parse_qs(query_string).get("token", [])
+        raw_token = tokens[0] if tokens else None
+        if not raw_token:
+            return None
+        try:
+            token = AccessToken(raw_token)
+            return User.objects.filter(id=token["user_id"], is_active=True).first()
+        except (InvalidToken, TokenError, KeyError, Exception):
+            return None
+
+    @database_sync_to_async
+    def _verificar_acesso_tracking(self, user: User, pedido_id: str) -> tuple[bool, bool]:
+        try:
+            uid = uuid.UUID(str(pedido_id))
+            pedido = (
+                Pedido.objects.select_related("loja", "loja__proprietario", "cliente")
+                .filter(pk=uid)
+                .first()
+            )
+            entrega = None
+            if pedido is None:
+                entrega = (
+                    Entrega.objects.select_related("pedido", "pedido__loja", "estafeta")
+                    .filter(pk=uid)
+                    .first()
+                )
+                pedido = entrega.pedido if entrega else None
+            else:
+                entrega = (
+                    Entrega.objects.select_related("estafeta")
+                    .filter(pedido=pedido)
+                    .first()
+                )
+        except Exception:
+            return False, False
+
+        if not pedido:
+            return False, False
+
+        is_estafeta_atribuido = bool(
+            entrega and entrega.estafeta and str(entrega.estafeta.utilizador_id) == str(user.id)
+        )
+        if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
+            return True, True
+        if is_estafeta_atribuido:
+            return True, True
+        if str(pedido.cliente_id) == str(user.id):
+            return True, False
+        if pedido.loja and pedido.loja.proprietario_id and str(pedido.loja.proprietario_id) == str(user.id):
+            return True, False
+        return False, False
+
+    @database_sync_to_async
     def _persistir_gps_estafeta(self, pedido_id: str, lat: float, lon: float) -> Optional[str]:
-        """Persiste a última posição GPS do estafeta no PostGIS (SRID 4326)."""
+        """Persiste exclusivamente a posição GPS do estafeta atribuído ao pedido no PostGIS (SRID 4326)."""
         try:
             uid = uuid.UUID(str(pedido_id))
             entrega = Entrega.objects.filter(pedido_id=uid).select_related("estafeta").first()
             if not entrega:
                 entrega = Entrega.objects.filter(pk=uid).select_related("estafeta").first()
-            estafeta = entrega.estafeta if entrega else Estafeta.objects.filter(is_online=True).first()
+            estafeta = entrega.estafeta if entrega else None
             if estafeta:
                 estafeta.ultima_geolocalizacao = Point(lon, lat, srid=4326)
                 estafeta.save(update_fields=["ultima_geolocalizacao"])

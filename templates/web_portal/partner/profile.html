@@ -8,7 +8,7 @@
   <p class="section-subtitle mb-4">Consulte a receita diária, comissão da plataforma e configure parâmetros operacionais e bancários.</p>
 
   <!-- Métricas Financeiras -->
-  <div class="grid-4 mb-4">
+  <div class="grid-4 mb-3">
     <div class="kpi-card">
       <div class="kpi-label">Faturação Bruta Hoje</div>
       <div class="kpi-value" id="fin-gross">0 Kz</div>
@@ -26,6 +26,16 @@
       <div class="kpi-value" id="fin-comm">—%</div>
     </div>
   </div>
+  <div class="grid-2 mb-4">
+    <div class="kpi-card">
+      <div class="kpi-label">Valor Líquido a Repassar Hoje</div>
+      <div class="kpi-value text-success" id="fin-net">0 Kz</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Faturação Histórica Total</div>
+      <div class="kpi-value" id="fin-history">0 Kz (0 pedidos)</div>
+    </div>
+  </div>
 
   <!-- Configurações da Loja -->
   <div class="card mb-4">
@@ -33,13 +43,37 @@
     <form id="partner-settings-form">
       <div class="grid-2">
         <div class="form-group">
+          <label class="form-label">Nome Comercial da Loja *</label>
+          <input id="set-nome" type="text" class="form-control" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">NIF</label>
+          <input id="set-nif" type="text" class="form-control" placeholder="5400000000" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Alvará Comercial</label>
+          <input id="set-alvara" type="text" class="form-control" placeholder="ALV-2026-..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Licença Sanitária</label>
+          <input id="set-licenca" type="text" class="form-control" placeholder="LIC-2026-..." />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
           <label class="form-label">Tempo Padrão de Preparação (minutos)</label>
-          <input id="set-prep-time" type="number" min="5" max="120" class="form-control" required />
+          <input id="set-prep-time" type="number" min="5" max="180" class="form-control" required />
         </div>
         <div class="form-group">
           <label class="form-label">Raio Máximo de Entrega (km)</label>
-          <input id="set-radius-km" type="number" min="1" max="50" step="0.5" class="form-control" required />
+          <input id="set-radius-km" type="number" min="0.5" max="50" step="0.5" class="form-control" required />
         </div>
+      </div>
+      <div class="flex items-center gap-3 mb-3">
+        <input id="set-free-delivery" type="checkbox" style="width:20px;height:20px;" />
+        <label for="set-free-delivery" class="font-bold text-sm">Oferecer Entrega Gratuita aos clientes</label>
       </div>
 
       <hr class="divider" />
@@ -90,5 +124,5 @@
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_profile.js' %}"></script>
+<script src="{% static 'js/modules/partner_profile.js' %}?v=13"></script>
 {% endblock %}

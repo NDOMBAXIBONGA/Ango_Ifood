@@ -45,7 +45,14 @@ class IsActivePartner(permissions.BasePermission):
 
         qs = ParceiroLoja.objects.filter(proprietario=user)
         if loja_id:
-            loja = qs.filter(pk=loja_id).first()
+            try:
+                loja = qs.filter(pk=loja_id).first()
+            except Exception:
+                loja = None
+            if loja is None:
+                raise PermissionDenied(
+                    _("RN-011: Não tem permissão para aceder ou gerir esta loja parceira.")
+                )
         else:
             loja = qs.first()
 

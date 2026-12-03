@@ -113,22 +113,7 @@ def garantir_loja_parceiro_ativa(user: CustomUser) -> ParceiroLoja | None:
                 score_reputacao=Decimal("5.00"),
                 is_entrega_gratis=False,
             )
-        else:
-            campos_atualizar = []
-            if loja.estado != ParceiroLoja.EstadoLoja.ATIVO:
-                loja.estado = ParceiroLoja.EstadoLoja.ATIVO
-                campos_atualizar.append("estado")
-            if float(loja.raio_entrega_km or 0) < 20.0:
-                loja.raio_entrega_km = Decimal("25.00")
-                campos_atualizar.append("raio_entrega_km")
-            if not loja.geolocalizacao:
-                loja.geolocalizacao = Point(13.2343, -8.8368, srid=4326)
-                campos_atualizar.append("geolocalizacao")
-            if campos_atualizar:
-                loja.save(update_fields=campos_atualizar)
-
-        # Configura horários diários de segunda a domingo (00:00 às 23:59 para cobertura contínua)
-        if not loja.horarios.exists():
+            # Configura horários diários iniciais de segunda a domingo (00:00 às 23:59) na criação da loja
             for dia in range(7):
                 HorarioFuncionamento.objects.create(
                     loja=loja,
@@ -138,10 +123,18 @@ def garantir_loja_parceiro_ativa(user: CustomUser) -> ParceiroLoja | None:
                     is_pausa_temporaria=False,
                 )
         else:
-            loja.horarios.filter(
-                hora_abertura=time(8, 0),
-                hora_fecho=time(23, 0),
-            ).update(hora_abertura=time(0, 0), hora_fecho=time(23, 59))
+            campos_atualizar = []
+            if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE:
+                loja.estado = ParceiroLoja.EstadoLoja.ATIVO
+                campos_atualizar.append("estado")
+            if not loja.raio_entrega_km:
+                loja.raio_entrega_km = Decimal("25.00")
+                campos_atualizar.append("raio_entrega_km")
+            if not loja.geolocalizacao:
+                loja.geolocalizacao = Point(13.2343, -8.8368, srid=4326)
+                campos_atualizar.append("geolocalizacao")
+            if campos_atualizar:
+                loja.save(update_fields=campos_atualizar)
 
         # Remove quaisquer artigos estáticos legados e inicializa a Vitrine Digital CMS
         limpar_artigos_estaticos_seed(loja)

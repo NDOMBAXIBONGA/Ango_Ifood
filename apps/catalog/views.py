@@ -12,6 +12,7 @@ import logging
 import os
 import uuid
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 from django.conf import settings
@@ -34,12 +35,15 @@ from django.db.models import (
     Prefetch,
     Q,
     QuerySet,
+    Sum,
     Value,
     When,
 )
+from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Cast
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext_lazy as _
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
@@ -49,6 +53,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
+
+logger = logging.getLogger(__name__)
 
 from apps.catalog.models import (
     CategoriaItem,
@@ -126,15 +132,20 @@ def limpar_artigos_estaticos_seed(loja: ParceiroLoja | None = None) -> None:
         pass
 
 
-def sanitizar_url_midia_absoluta(url: str | None) -> str:
-    """Garante que qualquer caminho de mídia relativo ou HTTP seja transformado em URI absoluta HTTPS."""
+def sanitizar_url_midia_absoluta(url: str | None, request: Request | None = None) -> str:
+    """Garante que URLs de mídia funcionem em qualquer domínio e promove HTTP legado para HTTPS no Render."""
     if not url:
         return ""
     u = str(url).strip()
     if not u:
         return ""
     if u.startswith("/media/"):
-        return f"https://ango-ifood.onrender.com{u}"
+        if request is not None:
+            abs_u = request.build_absolute_uri(u)
+            if "onrender.com" in abs_u and abs_u.startswith("http://"):
+                return abs_u.replace("http://", "https://", 1)
+            return abs_u
+        return u
     if u.startswith("http://ango-ifood.onrender.com"):
         return u.replace("http://", "https://", 1)
     return u
@@ -457,11 +468,10 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             queryset=CategoriaItem.objects.order_by("ordem_exibicao", "nome"),
         )
 
-        # 4. Elegibilidade de estados: inclui lojas Ativas, Pausadas e Pendentes (exclui apenas Suspensas)
+        # 4. Elegibilidade de estados: apenas lojas Ativas ou Pausadas (exclui Pendentes e Suspensas per RN-011/RN-019)
         estados_elegiveis = [
             ParceiroLoja.EstadoLoja.ATIVO,
             ParceiroLoja.EstadoLoja.PAUSADO,
-            ParceiroLoja.EstadoLoja.PENDENTE,
         ]
 
         is_postgis = connection.vendor == "postgresql"
@@ -483,14 +493,8 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
 
         qs = qs.annotate(
             tem_turno_aberto=self._construir_subquery_horario_aberto(agora),
-            tem_horarios=Exists(HorarioFuncionamento.objects.filter(loja=OuterRef("pk"))),
         ).annotate(
             esta_aberta_db=Case(
-                When(
-                    estado=ParceiroLoja.EstadoLoja.ATIVO,
-                    tem_horarios=False,
-                    then=Value(True),
-                ),
                 When(
                     estado=ParceiroLoja.EstadoLoja.ATIVO,
                     tem_turno_aberto=True,
@@ -501,20 +505,13 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             ),
         )
 
-        # 6. Geofencing Espacial PostGIS (RN-025) com Fallback Metropolitano Resiliente
+        # 6. Geofencing Espacial PostGIS (RN-025)
         if is_postgis:
             filtro_cobertura = (
                 Q(poligono_cobertura__isnull=False, poligono_cobertura__contains=ponto_cliente)
                 | Q(poligono_cobertura__isnull=True, distancia__lte=F("raio_max_metros"))
             )
-            qs_no_raio = qs.filter(filtro_cobertura)
-            if qs_no_raio.exists():
-                qs = qs_no_raio
-            else:
-                # Fallback inteligente: se o cliente estiver fora do raio estrito (ex.: suburbano ou em testes),
-                # alarga para a área metropolitana (50 km) ou expõe as lojas parceiras ordenadas por distância
-                qs_alargado = qs.filter(distancia__lte=50000.0)
-                qs = qs_alargado if qs_alargado.exists() else qs
+            qs = qs.filter(filtro_cobertura)
 
         # 7. Disponibilidade Operacional (RN-026)
         if not show_closed:
@@ -554,24 +551,26 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             raio_eta_metros = raio_eta_km * 1000.0
             qs = qs.filter(distancia__lte=raio_eta_metros)
 
-        # 9. Algoritmo de Ranking Unificado (RN-027)
-        ranking_order = [
-            "-esta_aberta_db",
-            "-is_patrocinado",
-            *(["distancia"] if is_postgis else []),
-            "-score_reputacao",
-            "nome",
-        ]
-        qs = qs.order_by(*ranking_order)
-
-        # 10. Paginação e Serialização
-        pagina = self.paginate_queryset(qs)
-        lojas_pagina: list[ParceiroLoja] = list(pagina if pagina is not None else qs)
-
-        if not is_postgis:
+        # 9. Algoritmo de Ranking Unificado (RN-027) e Paginação
+        if is_postgis:
+            ranking_order = [
+                "-esta_aberta_db",
+                "-is_patrocinado",
+                "distancia",
+                "-score_reputacao",
+                "nome",
+            ]
+            qs = qs.order_by(*ranking_order)
+            pagina = self.paginate_queryset(qs)
+            lojas_pagina: list[ParceiroLoja] = list(pagina if pagina is not None else qs)
+        else:
             from apps.catalog.geo_views import calcular_distancia_haversine
 
-            for loja in lojas_pagina:
+            candidatas = list(qs)
+            lojas_filtradas: list[ParceiroLoja] = []
+            max_eta_km = max(0.5, (float(max_eta) - 25.0) / 3.5) if max_eta is not None else None
+
+            for loja in candidatas:
                 if loja.geolocalizacao:
                     km = calcular_distancia_haversine(
                         float(lat),
@@ -579,7 +578,27 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
                         float(loja.geolocalizacao.y),
                         float(loja.geolocalizacao.x),
                     )
-                    loja.distancia_metros_calc = km * 1000.0  # type: ignore[attr-defined]
+                else:
+                    km = 0.0
+                loja.distancia_metros_calc = km * 1000.0  # type: ignore[attr-defined]
+                raio_km = float(loja.raio_entrega_km or Decimal("7.00"))
+                if loja.geolocalizacao and km > raio_km:
+                    continue
+                if max_eta_km is not None and km > max_eta_km:
+                    continue
+                lojas_filtradas.append(loja)
+
+            lojas_filtradas.sort(
+                key=lambda loja_obj: (
+                    not bool(getattr(loja_obj, "esta_aberta_db", False)),
+                    not bool(loja_obj.is_patrocinado),
+                    float(getattr(loja_obj, "distancia_metros_calc", 0.0)),
+                    -float(loja_obj.score_reputacao or 0),
+                    loja_obj.nome,
+                )
+            )
+            pagina = self.paginate_queryset(lojas_filtradas)
+            lojas_pagina = list(pagina if pagina is not None else lojas_filtradas)
 
         for loja in lojas_pagina:
             aberta_cache = getattr(loja, "esta_aberta_db", None)
@@ -610,21 +629,12 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         """
         limpar_artigos_estaticos_seed()
 
-        loja = (
-            ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO)
-            .filter(pk=pk)
-            .first()
+        loja = get_object_or_404(
+            ParceiroLoja.objects.exclude(
+                estado__in=[ParceiroLoja.EstadoLoja.SUSPENSO, ParceiroLoja.EstadoLoja.PENDENTE]
+            ),
+            pk=pk,
         )
-        if loja is None:
-            loja = (
-                ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO)
-                .filter(Q(itens__isnull=False) | Q(categorias__itens_categoria__isnull=False))
-                .distinct()
-                .first()
-                or ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first()
-            )
-        if loja is None:
-            loja = get_object_or_404(ParceiroLoja, pk=pk)
 
         prefetch_itens = Prefetch(
             "itens_categoria",
@@ -636,9 +646,9 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             ).order_by("-is_disponivel", "nome"),
         )
 
-        # Carrega todas as categorias criadas pelo parceiro (mesmo que ainda não tenham itens)
+        # Carrega estritamente as categorias da loja solicitada
         categorias = (
-            CategoriaItem.objects.exclude(loja__estado=ParceiroLoja.EstadoLoja.SUSPENSO)
+            CategoriaItem.objects.filter(loja=loja)
             .exclude(nome__in=CATEGORIAS_ESTATICAS_SEED)
             .prefetch_related(prefetch_itens)
             .order_by("ordem_exibicao", "nome")
@@ -675,9 +685,10 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
                 categorias_por_nome[chave_nome] = entrada_cat
                 payload_categorias.append(entrada_cat)
 
-        # Inclui também quaisquer itens criados pelo parceiro fora das categorias listadas
+        # Inclui também quaisquer itens desta loja que estejam sem categoria
         itens_restantes = (
-            ItemMenu.objects.exclude(id__in=ids_itens_incluidos)
+            ItemMenu.objects.filter(Q(loja=loja) | Q(categoria__loja=loja))
+            .exclude(id__in=ids_itens_incluidos)
             .exclude(nome__in=NOMES_ARTIGOS_ESTATICOS_SEED)
             .prefetch_related(
                 Prefetch(
@@ -700,9 +711,10 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
 
         vitrine = obter_ou_inicializar_vitrine_loja(loja)
 
-        # Sincroniza dinamicamente os pratos_destaque da vitrine exclusivamente com os artigos marcados em destaque (is_destaque=True)
+        # Sincroniza dinamicamente os pratos_destaque da vitrine exclusivamente com os artigos desta loja marcados em destaque
         itens_destaque_qs = (
             ItemMenu.objects.filter(
+                Q(loja=loja) | Q(categoria__loja=loja),
                 is_destaque=True,
                 is_disponivel=True,
             )
@@ -747,6 +759,20 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             status=status.HTTP_200_OK,
         )
 
+    def _is_store_owner_or_staff(self, request: Request, loja: ParceiroLoja) -> bool:
+        user = getattr(request, "user", None)
+        if not user or not getattr(user, "is_authenticated", False):
+            auth_res = OptionalJWTAuthentication().authenticate(request)
+            if auth_res:
+                user = auth_res[0]
+            else:
+                raw_user = getattr(getattr(request, "_request", None), "user", None)
+                if raw_user and getattr(raw_user, "is_authenticated", False):
+                    user = raw_user
+        if not user or not getattr(user, "is_authenticated", False):
+            return False
+        return bool(getattr(user, "is_staff", False) or loja.proprietario_id == user.id)
+
     @action(
         detail=True,
         methods=["get", "post"],
@@ -769,14 +795,23 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         reservas_atuais: list[dict[str, Any]] = list(dados.get("reservas_mesa") or [])
 
         if request.method == "GET":
+            can_view_pii = self._is_store_owner_or_staff(request, loja)
             return Response(
                 {
                     "loja_id": str(loja.id),
                     "nome_loja": loja.nome,
                     "config_reservas": vitrine.get("config_reservas", {}),
-                    "reservas": reservas_atuais[:50],
+                    "reservas": reservas_atuais[:50] if can_view_pii else [],
                 },
                 status=status.HTTP_200_OK,
+            )
+
+        home_cfg = vitrine.get("identidade_home", {}) if isinstance(vitrine.get("identidade_home"), dict) else {}
+        res_cfg = vitrine.get("config_reservas", {}) if isinstance(vitrine.get("config_reservas"), dict) else {}
+        if home_cfg.get("aceita_reservas") is False or res_cfg.get("aceita_reservas") is False:
+            return Response(
+                {"erro": _("Esta loja não está a aceitar reservas de mesa online no momento.")},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         body = request.data if isinstance(request.data, dict) else {}
@@ -785,10 +820,16 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         email_cliente = str(body.get("email_cliente") or "").strip()
         data_reserva = str(body.get("data_reserva") or timezone.now().strftime("%Y-%m-%d")).strip()
         horario = str(body.get("horario") or "20:00").strip()
+        max_cap = max(1, min(200, int(res_cfg.get("capacidade_maxima_pessoas") or 50)))
         try:
-            numero_pessoas = max(1, min(50, int(body.get("numero_pessoas") or 2)))
+            numero_pessoas = int(body.get("numero_pessoas") or 2)
         except (ValueError, TypeError):
             numero_pessoas = 2
+        if numero_pessoas < 1 or numero_pessoas > max_cap:
+            return Response(
+                {"erro": _(f"Número de pessoas deve estar entre 1 e {max_cap}.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         zona_preferida = str(body.get("zona_preferida") or "Salão Principal Climatizado").strip()
         notas_especiais = str(body.get("notas_especiais") or "").strip()
 
@@ -843,10 +884,11 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         mensagens_atuais: list[dict[str, Any]] = list(dados.get("mensagens_clientes") or [])
 
         if request.method == "GET":
+            can_view_pii = self._is_store_owner_or_staff(request, loja)
             return Response(
                 {
                     "loja_id": str(loja.id),
-                    "mensagens": mensagens_atuais[:50],
+                    "mensagens": mensagens_atuais[:50] if can_view_pii else [],
                 },
                 status=status.HTTP_200_OK,
             )
@@ -916,29 +958,52 @@ class OptionalJWTAuthentication(JWTAuthentication):
 class PartnerCatalogBaseMixin:
     """
     Mixin utilitário para identificar e validar a `ParceiroLoja` gerida pelo parceiro autenticado.
-    Impede alterações de menu se a loja estiver Suspensa (RN-011, RN-019).
+    Impede acesso anónimo, acesso cruzado entre lojas e alterações em lojas suspensas (RN-011, RN-019).
     """
 
     request: Request
 
     def obter_loja_parceiro(self, exigir_loja: bool = True) -> ParceiroLoja | None:
+        from apps.accounts.models import CustomUser
+
         limpar_artigos_estaticos_seed()
 
         user = getattr(self.request, "user", None)
-        is_auth = bool(user and getattr(user, "is_authenticated", False))
+        if not user or not getattr(user, "is_authenticated", False):
+            if exigir_loja:
+                raise PermissionDenied(_("RN-011: Autenticação de parceiro obrigatória."))
+            return None
+
         loja_id = (
             self.request.headers.get("X-Store-ID")
             or self.request.query_params.get("loja_id")
             or (self.request.data.get("loja") if isinstance(self.request.data, dict) else None)
+            or (self.request.data.get("loja_id") if isinstance(self.request.data, dict) else None)
         )
 
+        # Reaproveita a loja validada por IsActivePartner quando compatível com o pedido
+        loja_req = getattr(self.request, "parceiro_loja", None)
+        if loja_req is not None and (not loja_id or str(loja_req.pk) == str(loja_id)):
+            return loja_req
+
         loja: ParceiroLoja | None = None
-        if is_auth:
-            qs = (
-                ParceiroLoja.objects.all()
-                if getattr(user, "is_staff", False)
-                else ParceiroLoja.objects.filter(proprietario=user)
-            )
+        is_staff = bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+
+        if is_staff:
+            qs = ParceiroLoja.objects.all()
+            if loja_id:
+                try:
+                    loja = qs.filter(pk=loja_id).first()
+                except Exception:
+                    loja = None
+            if loja is None and not loja_id:
+                loja = (
+                    qs.filter(proprietario=user).first()
+                    or qs.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first()
+                    or qs.first()
+                )
+        else:
+            qs = ParceiroLoja.objects.filter(proprietario=user)
             if loja_id:
                 try:
                     loja = qs.filter(pk=loja_id).first()
@@ -947,53 +1012,9 @@ class PartnerCatalogBaseMixin:
             else:
                 loja = qs.first()
 
-            if loja is None:
+            if loja is None and not loja_id and getattr(user, "tipo_utilizador", None) == CustomUser.TipoUtilizador.PARCEIRO:
                 from apps.accounts.views import garantir_loja_parceiro_ativa
-                garantir_loja_parceiro_ativa(user)
-                lojas_geridas = getattr(user, "lojas_geridas", None)
-                loja = lojas_geridas.first() if lojas_geridas is not None else None
-
-        if loja is None and loja_id:
-            try:
-                loja = (
-                    ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO)
-                    .filter(pk=loja_id)
-                    .first()
-                )
-            except Exception:
-                loja = None
-
-        if loja is None:
-            # Fallback resiliente: seleciona a loja ativa principal (priorizando a que possui categorias ou itens)
-            loja = (
-                ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO)
-                .filter(Q(itens__isnull=False) | Q(categorias__isnull=False))
-                .distinct()
-                .first()
-                or ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first()
-            )
-
-        if loja is None:
-            from apps.accounts.models import CustomUser
-            from apps.accounts.views import garantir_loja_parceiro_ativa
-
-            owner = user if is_auth else CustomUser.objects.filter(is_active=True).first()
-            if owner is not None:
-                loja = garantir_loja_parceiro_ativa(owner)
-
-        if loja is not None:
-            # Unifica e garante que todos os itens e categorias ativos estão associados à loja
-            # para que parceiro e vitrine compartilhem rigorosamente a mesma tabela e dados
-            try:
-                CategoriaItem.objects.filter(
-                    models.Q(loja__isnull=True)
-                ).exclude(nome__in=CATEGORIAS_ESTATICAS_SEED).update(loja=loja)
-
-                ItemMenu.objects.filter(
-                    models.Q(loja__isnull=True)
-                ).exclude(nome__in=NOMES_ARTIGOS_ESTATICOS_SEED).update(loja=loja)
-            except Exception:
-                pass
+                loja = garantir_loja_parceiro_ativa(user)
 
         if loja is None and exigir_loja:
             raise PermissionDenied(
@@ -1002,7 +1023,7 @@ class PartnerCatalogBaseMixin:
 
         if loja is not None and loja.estado == ParceiroLoja.EstadoLoja.SUSPENSO:
             raise PermissionDenied(
-                _("RN-019: Esta loja encontra-se suspensa e não pode modificar o catálogo.")
+                _("RN-019: Esta loja encontra-se suspensa e não pode ser modificada.")
             )
 
         return loja
@@ -1015,23 +1036,19 @@ class PartnerCategoryViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
     """
 
     serializer_class = PartnerCategoriaItemSerializer
-    authentication_classes = [OptionalJWTAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsActivePartner]
 
     def get_queryset(self) -> QuerySet[CategoriaItem]:
-        qs = (
+        loja = self.obter_loja_parceiro(exigir_loja=False)
+        if not loja:
+            return CategoriaItem.objects.none()
+        return (
             CategoriaItem.objects.select_related("loja")
-            .exclude(loja__estado=ParceiroLoja.EstadoLoja.SUSPENSO)
+            .filter(loja=loja)
             .exclude(nome__in=CATEGORIAS_ESTATICAS_SEED)
             .annotate(total_itens=Count("itens_categoria"))
+            .order_by("ordem_exibicao", "nome")
         )
-        loja = self.obter_loja_parceiro(exigir_loja=False)
-        if loja:
-            qs_loja = qs.filter(loja=loja)
-            if qs_loja.exists():
-                return qs_loja.order_by("ordem_exibicao", "nome")
-
-        return qs.order_by("ordem_exibicao", "nome")
 
     def get_serializer_context(self) -> dict[str, Any]:
         context = super().get_serializer_context()
@@ -1076,7 +1093,12 @@ class PartnerCategoryViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
     @transaction.atomic
     def perform_destroy(self, instance: CategoriaItem) -> None:
         loja_id = str(instance.loja_id)
-        instance.delete()
+        try:
+            instance.delete()
+        except ProtectedError as exc:
+            raise ValidationError(
+                {"erro": _("Não é possível remover uma categoria que contém pratos já vinculados a pedidos.")}
+            ) from exc
         invalidar_cache_catalogo_imediato(
             loja_id=loja_id,
             motivo="category_deleted_rn020",
@@ -1092,34 +1114,24 @@ class PartnerMenuItemViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
     """
 
     serializer_class = PartnerItemMenuSerializer
-    authentication_classes = [OptionalJWTAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsActivePartner]
 
     def get_queryset(self) -> QuerySet[ItemMenu]:
+        loja = self.obter_loja_parceiro(exigir_loja=False)
+        if not loja:
+            return ItemMenu.objects.none()
+
         prefetch_grupos = Prefetch(
             "grupos_opcoes",
             queryset=GrupoOpcao.objects.prefetch_related("opcoes_grupo").order_by("nome"),
         )
         qs = (
             ItemMenu.objects.select_related("categoria", "categoria__loja", "loja")
+            .filter(Q(loja=loja) | Q(categoria__loja=loja))
             .exclude(nome__in=NOMES_ARTIGOS_ESTATICOS_SEED)
             .prefetch_related(prefetch_grupos)
+            .distinct()
         )
-
-        # Em operações sobre um item específico (editar, destacar, stock, apagar), permite localizar pelo ID
-        if getattr(self, "action", None) not in (
-            "retrieve",
-            "update",
-            "partial_update",
-            "destroy",
-            "toggle_availability",
-            "toggle_highlight",
-        ):
-            loja = self.obter_loja_parceiro(exigir_loja=False)
-            if loja:
-                qs_loja = qs.filter(models.Q(loja=loja) | models.Q(categoria__loja=loja))
-                if qs_loja.exists():
-                    qs = qs_loja
 
         categoria_id = self.request.query_params.get("categoria_id") or self.request.query_params.get("categoria")
         if categoria_id and not str(categoria_id).startswith("cat-") and str(categoria_id) != "geral":
@@ -1140,7 +1152,7 @@ class PartnerMenuItemViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
     @transaction.atomic
     def perform_create(self, serializer: PartnerItemMenuSerializer) -> None:
         """RN-014 / RN-020: Cria item e invalida instantaneamente a cache para exibição imediata aos clientes."""
-        loja = self.obter_loja_parceiro(exigir_loja=False)
+        loja = self.obter_loja_parceiro(exigir_loja=True)
         item = serializer.save(loja=loja)
         loja_id = str(item.loja_id or (item.categoria.loja_id if item.categoria else ""))
         if loja_id:
@@ -1169,13 +1181,24 @@ class PartnerMenuItemViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
         """
         RN-015 / RN-020: Ao eliminar um item do menu, invalida imediatamente a cache
         da loja e dispara um evento assíncrono para o remover da vista dos clientes.
+        Se o item já estiver referenciado em pedidos históricos (ProtectedError), orienta pausar.
         """
         loja_id = str(instance.loja_id or (instance.categoria.loja_id if instance.categoria else ""))
         item_id = str(instance.id)
         nome_item = instance.nome
         preco = int(instance.preco)
 
-        instance.delete()
+        try:
+            instance.delete()
+        except ProtectedError as exc:
+            raise ValidationError(
+                {
+                    "erro": _(
+                        "Este prato possui pedidos históricos vinculados e não pode ser apagado definitivamente. "
+                        "Pause a disponibilidade para o ocultar dos clientes."
+                    )
+                }
+            ) from exc
 
         if loja_id:
             invalidar_cache_catalogo_imediato(
@@ -1227,10 +1250,7 @@ class PartnerMenuItemViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
         Atalho rápido (`PATCH /api/v1/partner/catalog/items/<id>/highlight/`) para o parceiro
         habilitar ou desabilitar o artigo nos Pratos Principais em Destaque da Página Inicial de forma 100% automática.
         """
-        try:
-            item = self.get_object()
-        except Exception:
-            item = get_object_or_404(ItemMenu, pk=pk)
+        item = self.get_object()
 
         novo_destaque = request.data.get("is_destaque")
         if novo_destaque is None:
@@ -1252,39 +1272,35 @@ class PartnerMenuItemViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["post", "delete"], url_path="reset-all")
+    @transaction.atomic
     def reset_all_items(self, request: Request) -> Response:
         """
-        Elimina todos os artigos do catálogo da loja e limpa os pratos de destaque da vitrine (RN-020).
+        Elimina todos os artigos do catálogo da loja do parceiro e limpa os pratos de destaque da vitrine (RN-020).
         """
-        loja = self.obter_loja_parceiro(exigir_loja=False)
-        if loja:
-            ItemMenu.objects.filter(
-                models.Q(loja=loja) | models.Q(categoria__loja=loja)
-            ).delete()
-            dados = dict(loja.dados_bancarios or {})
-            vitrine = dados.get("vitrine_cms")
-            if isinstance(vitrine, dict):
-                home = vitrine.get("identidade_home")
-                if isinstance(home, dict):
-                    home["pratos_destaque"] = []
-                    loja.dados_bancarios = dados
-                    loja.save(update_fields=["dados_bancarios"])
-            invalidar_cache_catalogo_imediato(loja_id=str(loja.id), motivo="items_reset_all")
-        else:
-            ItemMenu.objects.all().delete()
-            for l in ParceiroLoja.objects.all():
-                dados = dict(l.dados_bancarios or {})
-                vitrine = dados.get("vitrine_cms")
-                if isinstance(vitrine, dict):
-                    home = vitrine.get("identidade_home")
-                    if isinstance(home, dict):
-                        home["pratos_destaque"] = []
-                        l.dados_bancarios = dados
-                        l.save(update_fields=["dados_bancarios"])
-            invalidar_cache_catalogo_imediato(motivo="items_reset_all_global")
+        loja = self.obter_loja_parceiro(exigir_loja=True)
+        itens_loja = list(
+            ItemMenu.objects.filter(Q(loja=loja) | Q(categoria__loja=loja)).distinct()
+        )
+        for it in itens_loja:
+            try:
+                it.delete()
+            except ProtectedError:
+                it.is_disponivel = False
+                it.is_destaque = False
+                it.save(update_fields=["is_disponivel", "is_destaque"])
+
+        dados = dict(loja.dados_bancarios or {})
+        vitrine = dados.get("vitrine_cms")
+        if isinstance(vitrine, dict):
+            home = vitrine.get("identidade_home")
+            if isinstance(home, dict):
+                home["pratos_destaque"] = []
+                loja.dados_bancarios = dados
+                loja.save(update_fields=["dados_bancarios"])
+        invalidar_cache_catalogo_imediato(loja_id=str(loja.id), motivo="items_reset_all")
 
         return Response(
-            {"mensagem": _("Todos os artigos do cardápio e da vitrine foram eliminados com sucesso.")},
+            {"mensagem": _("Todos os artigos do cardápio e da vitrine da sua loja foram limpos com sucesso.")},
             status=status.HTTP_200_OK,
         )
 
@@ -1306,35 +1322,33 @@ class PartnerStoreStatusView(PartnerCatalogBaseMixin, APIView):
     permission_classes = [IsActivePartner]
 
     def get(self, request: Request) -> Response:
-        loja = self.obter_loja_parceiro(exigir_loja=False)
-        if not loja and request.user.is_authenticated:
-            from apps.accounts.views import garantir_loja_parceiro_ativa
-            garantir_loja_parceiro_ativa(request.user)
-            loja = getattr(request.user, "lojas_geridas", None)
-            loja = loja.first() if loja is not None else None
-
-        if not loja:
-            loja = ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first()
-
-        if not loja:
-            return Response(
-                {
-                    "id": "",
-                    "nome": "Minha Loja",
-                    "status": "DISPONIVEL",
-                    "is_pausa_temporaria": False,
-                },
-                status=status.HTTP_200_OK,
-            )
-
+        loja = self.obter_loja_parceiro(exigir_loja=True)
+        is_aberta = loja.is_loja_aberta()
         is_pausa = loja.estado == ParceiroLoja.EstadoLoja.PAUSADO
+
+        reativacao_iso = None
+        if is_pausa:
+            pause_cache = cache.get(f"catalog:store:{loja.id}:pause_status")
+            if isinstance(pause_cache, dict) and pause_cache.get("reativacao_automatica_em"):
+                reativacao_iso = str(pause_cache["reativacao_automatica_em"])
+            else:
+                dt_h = (
+                    loja.horarios.filter(is_pausa_temporaria=True, reativacao_automatica_em__isnull=False)
+                    .values_list("reativacao_automatica_em", flat=True)
+                    .first()
+                )
+                if dt_h is not None:
+                    reativacao_iso = dt_h.isoformat()
+
         return Response(
             {
                 "id": str(loja.id),
                 "nome": loja.nome,
+                "estado": loja.estado,
                 "status": "PAUSADO" if is_pausa else "DISPONIVEL",
+                "is_aberta": is_aberta,
                 "is_pausa_temporaria": is_pausa,
-                "reativacao_automatica_em": None,
+                "reativacao_automatica_em": reativacao_iso,
             },
             status=status.HTTP_200_OK,
         )
@@ -1424,8 +1438,7 @@ class PartnerStoreHoursView(PartnerCatalogBaseMixin, APIView):
     Impede a sobreposição de horários para o mesmo dia da semana através de validação estrita.
     """
 
-    authentication_classes = [OptionalJWTAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsActivePartner]
 
     def get(self, request: Request) -> Response:
         loja = self.obter_loja_parceiro(exigir_loja=True)
@@ -1444,23 +1457,16 @@ class PartnerStoreHoursView(PartnerCatalogBaseMixin, APIView):
 
     @transaction.atomic
     def post(self, request: Request) -> Response:
-        """Adiciona ou atualiza um turno de horário validando sobreposição no mesmo dia (RN-012)."""
+        """Adiciona um turno de horário validando estritamente sobreposição no mesmo dia (RN-012)."""
         loja = self.obter_loja_parceiro(exigir_loja=True)
 
         # Suporte a envio da matriz semanal completa via POST (compatibilidade cliente mobile)
         if isinstance(request.data, list) or (isinstance(request.data, dict) and "horarios" in request.data):
             return self.put(request)
 
-        dia_semana = request.data.get("dia_semana")
-        horario_existente = None
-        if dia_semana is not None:
-            horario_existente = loja.horarios.filter(dia_semana=dia_semana).first()
-
         serializer = HorarioFuncionamentoSerializer(
-            instance=horario_existente,
             data=request.data,
             context={"loja": loja},
-            partial=bool(horario_existente),
         )
         serializer.is_valid(raise_exception=True)
         horario = serializer.save(loja=loja)
@@ -1472,14 +1478,14 @@ class PartnerStoreHoursView(PartnerCatalogBaseMixin, APIView):
 
         return Response(
             HorarioFuncionamentoSerializer(horario).data,
-            status=status.HTTP_200_OK if horario_existente else status.HTTP_201_CREATED,
+            status=status.HTTP_201_CREATED,
         )
 
     @transaction.atomic
     def put(self, request: Request) -> Response:
         """
         Substitui atomicamente a matriz semanal completa de horários da loja (RN-012).
-        Valida que nenhum turno colide no mesmo dia da semana.
+        Valida que nenhum turno colide no mesmo dia da semana e preserva pausa ativa (RN-013).
         """
         loja = self.obter_loja_parceiro(exigir_loja=True)
         payload = request.data
@@ -1490,6 +1496,20 @@ class PartnerStoreHoursView(PartnerCatalogBaseMixin, APIView):
 
         horarios_data = serializer.validated_data["horarios"]
 
+        # Preserva estado de pausa temporária ativa caso a loja esteja pausada (RN-013)
+        pausa_ativa = loja.estado == ParceiroLoja.EstadoLoja.PAUSADO
+        reativacao_dt = None
+        if pausa_ativa:
+            reativacao_dt = (
+                loja.horarios.filter(is_pausa_temporaria=True, reativacao_automatica_em__isnull=False)
+                .values_list("reativacao_automatica_em", flat=True)
+                .first()
+            )
+            if reativacao_dt is None:
+                pause_cache = cache.get(f"catalog:store:{loja.id}:pause_status")
+                if isinstance(pause_cache, dict) and pause_cache.get("reativacao_automatica_em"):
+                    reativacao_dt = parse_datetime(str(pause_cache["reativacao_automatica_em"]))
+
         # Remove horários anteriores e recria a matriz validada
         loja.horarios.all().delete()
 
@@ -1499,6 +1519,8 @@ class PartnerStoreHoursView(PartnerCatalogBaseMixin, APIView):
                 dia_semana=h["dia_semana"],
                 hora_abertura=h["hora_abertura"],
                 hora_fecho=h["hora_fecho"],
+                is_pausa_temporaria=bool(pausa_ativa),
+                reativacao_automatica_em=reativacao_dt if pausa_ativa else None,
             )
             for h in horarios_data
         ]
@@ -1542,37 +1564,10 @@ class PartnerStorefrontCMSView(PartnerCatalogBaseMixin, APIView):
     reservas de mesas e mensagens enviadas pelos clientes.
     """
 
-    authentication_classes = [OptionalJWTAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsActivePartner]
 
     def _resolver_loja(self, request: Request) -> ParceiroLoja:
-        from apps.accounts.views import garantir_loja_parceiro_ativa
-
-        user = getattr(request, "user", None)
-        loja = None
-        if user and user.is_authenticated:
-            loja = self.obter_loja_parceiro(exigir_loja=False)
-            if loja is None:
-                loja = garantir_loja_parceiro_ativa(user)
-
-        if loja is None:
-            loja_id = (
-                request.headers.get("X-Store-ID")
-                or request.query_params.get("loja_id")
-                or (request.data.get("loja_id") if isinstance(request.data, dict) else None)
-            )
-            if loja_id:
-                try:
-                    loja = ParceiroLoja.objects.filter(id=loja_id).first()
-                except Exception:
-                    pass
-
-        if loja is None:
-            loja = ParceiroLoja.objects.first()
-
-        if loja is None:
-            raise PermissionDenied(_("Nenhuma loja parceira encontrada."))
-        return loja
+        return self.obter_loja_parceiro(exigir_loja=True)
 
     def get(self, request: Request) -> Response:
         loja = self._resolver_loja(request)
@@ -1664,6 +1659,18 @@ class PartnerStorefrontCMSView(PartnerCatalogBaseMixin, APIView):
                 vitrine_atual.setdefault(secao, {})
                 vitrine_atual[secao].update(payload_vitrine[secao])
 
+        sobre_sec = vitrine_atual.get("sobre_nos")
+        if isinstance(sobre_sec, dict):
+            sent_sobre = payload_vitrine.get("sobre_nos") if isinstance(payload_vitrine.get("sobre_nos"), dict) else {}
+            if "historia_restaurante" in sent_sobre and "historia" not in sent_sobre:
+                sobre_sec["historia"] = sobre_sec["historia_restaurante"]
+            elif "historia" in sent_sobre and "historia_restaurante" not in sent_sobre:
+                sobre_sec["historia_restaurante"] = sobre_sec["historia"]
+            elif "historia" in sent_sobre and "historia_restaurante" in sent_sobre:
+                hist_val = sent_sobre["historia_restaurante"] or sent_sobre["historia"]
+                sobre_sec["historia_restaurante"] = hist_val
+                sobre_sec["historia"] = hist_val
+
         campos_loja_update = ["dados_bancarios"]
 
         # Sincroniza nome da loja se enviado
@@ -1723,18 +1730,19 @@ class PartnerStorefrontCMSView(PartnerCatalogBaseMixin, APIView):
         )
 
 
-class PartnerMediaUploadView(APIView):
+class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
     """
     Endpoint de Upload de Mídia (Imagens e Vídeos) para a Vitrine e Catálogo do Parceiro:
     `POST /api/v1/partner/store/upload/`
     Aceita multipart/form-data com o campo 'arquivo', 'midia' ou 'file'.
+    O campo opcional 'destino' ('catalogo', 'logo', 'banner', 'galeria', 'alvara') controla onde a mídia é associada.
     Suporta imagens (jpg, jpeg, png, webp, gif) e vídeos (mp4, mov, webm).
     """
 
-    authentication_classes = [OptionalJWTAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsActivePartner]
 
     def post(self, request: Request) -> Response:
+        loja = self.obter_loja_parceiro(exigir_loja=True)
         arquivo = (
             request.FILES.get("arquivo")
             or request.FILES.get("file")
@@ -1812,22 +1820,9 @@ class PartnerMediaUploadView(APIView):
             url_absoluta = f"https://ango-ifood.onrender.com{url_relativa}"
 
         # Persistência estruturada em modelo dedicado MidiaLoja (PostgreSQL bytea para itens <= 8MB)
-        # e sincronização segura com a vitrine CMS sem inflacionar memória ou banco de dados
+        # e sincronização controlada por `destino` sem poluir a galeria pública com fotos de pratos ou alvarás
+        destino_midia = str(request.data.get("destino") or "catalogo").strip().lower()
         try:
-            loja = None
-            loja_id = request.headers.get("X-Store-ID") or request.data.get("loja_id")
-            if loja_id:
-                try:
-                    loja = ParceiroLoja.objects.filter(pk=loja_id).first()
-                except Exception:
-                    pass
-            if not loja and request.user and request.user.is_authenticated:
-                loja = getattr(request.user, "loja", None) or getattr(request.user, "loja_parceiro", None)
-                if not loja and hasattr(request.user, "lojas_geridas"):
-                    loja = request.user.lojas_geridas.first()
-            if not loja:
-                loja = ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first() or ParceiroLoja.objects.first()
-
             if loja:
                 # 1. Guarda na tabela dedicada MidiaLoja (backup binário apenas para ficheiros <= 8MB para proteger o worker)
                 conteudo_binario = None
@@ -1844,35 +1839,36 @@ class PartnerMediaUploadView(APIView):
                     content_type=content_type,
                     tamanho_bytes=tamanho_real,
                     url=url_absoluta,
-                    legenda=nome_original[:250],
+                    legenda=f"[{destino_midia}] {nome_original}"[:250],
                     dados_binarios=conteudo_binario,
                 )
 
-                # 2. Atualiza a Vitrine CMS da loja de forma atômica
+                # 2. Atualiza a Vitrine CMS da loja conforme o destino explícito
                 dados = dict(loja.dados_bancarios or {})
                 vitrine = obter_ou_inicializar_vitrine_loja(loja)
                 vitrine.setdefault("identidade_home", {})
                 vitrine.setdefault("sobre_nos", {})
-                galeria = list(vitrine["sobre_nos"].get("galeria_midia") or [])
 
-                if tipo_midia == "video":
-                    vitrine["identidade_home"]["hero_video_url"] = url_absoluta
+                if destino_midia == "galeria":
+                    galeria = list(vitrine["sobre_nos"].get("galeria_midia") or [])
                     galeria.insert(0, {
-                        "tipo": "video",
+                        "tipo": tipo_midia,
                         "url": url_absoluta,
-                        "legenda": f"Vídeo: {nome_original[:30]}",
+                        "legenda": f"{'Vídeo' if tipo_midia == 'video' else 'Foto'}: {nome_original[:30]}",
                     })
-                else:
-                    if not vitrine["identidade_home"].get("hero_imagem_url"):
+                    vitrine["sobre_nos"]["galeria_midia"] = galeria[:20]
+                    dados["vitrine_cms"] = vitrine
+                elif destino_midia == "banner":
+                    if tipo_midia == "video":
+                        vitrine["identidade_home"]["hero_video_url"] = url_absoluta
+                    else:
                         vitrine["identidade_home"]["hero_imagem_url"] = url_absoluta
-                    galeria.insert(0, {
-                        "tipo": "imagem",
-                        "url": url_absoluta,
-                        "legenda": f"Foto: {nome_original[:30]}",
-                    })
-
-                vitrine["sobre_nos"]["galeria_midia"] = galeria[:20]
-                dados["vitrine_cms"] = vitrine
+                    dados["vitrine_cms"] = vitrine
+                elif destino_midia == "logo":
+                    vitrine["identidade_home"]["logo_url"] = url_absoluta
+                    dados["vitrine_cms"] = vitrine
+                elif destino_midia == "alvara":
+                    dados["alvara_url"] = url_absoluta
 
                 # Desincha dados_bancarios removendo dumps binários antigos para prevenir OOM no Render
                 dados.pop("arquivos_binarios", None)
@@ -2040,57 +2036,41 @@ class PartnerStoreFinancesView(PartnerCatalogBaseMixin, APIView):
     com base nas transações e pedidos gravados na base de dados PostgreSQL.
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsActivePartner]
 
     def get(self, request: Request) -> Response:
-        loja = self.obter_loja_parceiro(exigir_loja=False)
-        if not loja and request.user.is_authenticated:
-            from apps.accounts.views import garantir_loja_parceiro_ativa
-            garantir_loja_parceiro_ativa(request.user)
-            loja = getattr(request.user, "lojas_geridas", None)
-            loja = loja.first() if loja is not None else None
-
-        if not loja:
-            loja = ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first()
-
-        if not loja:
-            return Response(
-                {
-                    "faturacao_bruta_hoje_centimos": 0,
-                    "pedidos_concluidos_hoje": 0,
-                    "pedidos_totais_hoje": 0,
-                    "ticket_medio_centimos": 0,
-                    "comissao_percentagem": 15.0,
-                    "comissao_valor_centimos": 0,
-                    "valor_liquido_repassar_centimos": 0,
-                    "total_historico_faturado_centimos": 0,
-                    "total_pedidos_historico": 0,
-                },
-                status=status.HTTP_200_OK,
-            )
+        loja = self.obter_loja_parceiro(exigir_loja=True)
 
         from apps.orders.models import Pedido
 
         agora = timezone.now()
         inicio_hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
+        estados_excluidos = [
+            Pedido.EstadoPedido.CANCELADO,
+            Pedido.EstadoPedido.REJEITADO,
+            Pedido.EstadoPedido.FALHA_ENTREGA,
+            Pedido.EstadoPedido.REEMBOLSADO,
+        ]
 
-        # Pedidos criados/ativos hoje
+        # Pedidos válidos/ativos hoje
         pedidos_hoje = Pedido.objects.filter(
             loja=loja,
             data_criacao__gte=inicio_hoje,
-        ).exclude(estado=Pedido.EstadoPedido.CANCELADO)
+        ).exclude(estado__in=estados_excluidos)
 
-        pedidos_concluidos_hoje = pedidos_hoje.filter(estado=Pedido.EstadoPedido.ENTREGUE).count()
+        pedidos_concluidos_hoje = pedidos_hoje.filter(
+            estado__in=[Pedido.EstadoPedido.ENTREGUE, Pedido.EstadoPedido.CONCLUIDO]
+        ).count()
         total_cobrado_hoje = pedidos_hoje.aggregate(total=Sum("total_cobrado"))["total"] or 0
         total_pedidos_hoje = pedidos_hoje.count()
 
         ticket_medio = int(total_cobrado_hoje / total_pedidos_hoje) if total_pedidos_hoje > 0 else 0
-        comissao_pct = float(loja.comissao_percentagem or Decimal("15.00"))
+        comissao_pct = float(loja.comissao_percentagem or Decimal("20.00"))
         comissao_valor = int(total_cobrado_hoje * (comissao_pct / 100.0))
         valor_liquido = total_cobrado_hoje - comissao_valor
 
-        # Histórico geral de pedidos da loja
-        pedidos_historico = Pedido.objects.filter(loja=loja).exclude(estado=Pedido.EstadoPedido.CANCELADO)
+        # Histórico geral de pedidos válidos da loja
+        pedidos_historico = Pedido.objects.filter(loja=loja).exclude(estado__in=estados_excluidos)
         total_historico = pedidos_historico.aggregate(total=Sum("total_cobrado"))["total"] or 0
         total_pedidos_historico = pedidos_historico.count()
 
@@ -2115,82 +2095,98 @@ class PartnerStoreFinancesView(PartnerCatalogBaseMixin, APIView):
 class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
     """
     Endpoint: GET / PATCH /api/v1/partner/store/settings/
-    Permite consultar e atualizar as definições operacionais da loja:
-    - tempo_preparacao_padrao_minutos (salvo em loja.dados_bancarios['tempo_preparacao_minutos'])
-    - raio_entrega_km (salvo em loja.raio_entrega_km)
-    - dados_bancarios (salvo em loja.dados_bancarios: {iban, banco_nome, titular_conta})
+    Permite consultar e atualizar as definições operacionais, fiscais e bancárias da loja.
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsActivePartner]
+
+    def _serialize_settings(self, loja: ParceiroLoja) -> dict[str, Any]:
+        dados_bancarios = loja.dados_bancarios if isinstance(loja.dados_bancarios, dict) else {}
+        tempo_prep = dados_bancarios.get("tempo_preparacao_minutos", 25)
+        alvara_url = dados_bancarios.get("alvara_url") or ""
+        return {
+            "loja_id": str(loja.id),
+            "loja_nome": loja.nome,
+            "nome": loja.nome,
+            "nif": loja.nif,
+            "morada_texto": loja.morada_texto,
+            "contacto": loja.contacto,
+            "licenca_sanitaria": loja.licenca_sanitaria,
+            "alvara": loja.alvara,
+            "alvara_url": alvara_url,
+            "is_entrega_gratis": bool(loja.is_entrega_gratis),
+            "estado": loja.estado,
+            "score_reputacao": str(loja.score_reputacao),
+            "comissao_percentagem": float(loja.comissao_percentagem or Decimal("20.00")),
+            "tempo_preparacao_padrao_minutos": int(tempo_prep),
+            "raio_entrega_km": float(loja.raio_entrega_km or Decimal("7.00")),
+            "dados_bancarios": {
+                "iban": dados_bancarios.get("iban", "AO06.0040.0000.0000.0000.0000.0"),
+                "banco_nome": dados_bancarios.get("banco_nome", "Banco Angolano de Investimentos (BAI)"),
+                "titular_conta": dados_bancarios.get("titular_conta", loja.nome),
+            },
+        }
 
     def get(self, request: Request) -> Response:
-        loja = self.obter_loja_parceiro(exigir_loja=False)
-        if not loja and request.user.is_authenticated:
-            from apps.accounts.views import garantir_loja_parceiro_ativa
-            garantir_loja_parceiro_ativa(request.user)
-            loja = getattr(request.user, "lojas_geridas", None)
-            loja = loja.first() if loja is not None else None
-
-        if not loja:
-            loja = ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first()
-
-        if not loja:
-            return Response(
-                {
-                    "tempo_preparacao_padrao_minutos": 25,
-                    "raio_entrega_km": 7.0,
-                    "dados_bancarios": {
-                        "iban": "AO06.0040.0000.0000.0000.0000.0",
-                        "banco_nome": "Banco Angolano de Investimentos (BAI)",
-                        "titular_conta": "Restaurante Parceiro",
-                    },
-                },
-                status=status.HTTP_200_OK,
-            )
-
-        dados_bancarios = loja.dados_bancarios or {}
-        tempo_prep = dados_bancarios.get("tempo_preparacao_minutos", 30)
-
-        return Response(
-            {
-                "loja_id": str(loja.id),
-                "loja_nome": loja.nome,
-                "tempo_preparacao_padrao_minutos": int(tempo_prep),
-                "raio_entrega_km": float(loja.raio_entrega_km or 7.0),
-                "dados_bancarios": {
-                    "iban": dados_bancarios.get("iban", "AO06.0040.0000.0000.0000.0000.0"),
-                    "banco_nome": dados_bancarios.get("banco_nome", "Banco Angolano de Investimentos (BAI)"),
-                    "titular_conta": dados_bancarios.get("titular_conta", loja.nome),
-                },
-            },
-            status=status.HTTP_200_OK,
-        )
+        loja = self.obter_loja_parceiro(exigir_loja=True)
+        return Response(self._serialize_settings(loja), status=status.HTTP_200_OK)
 
     @transaction.atomic
     def patch(self, request: Request) -> Response:
-        loja = self.obter_loja_parceiro(exigir_loja=False)
-        if not loja:
-            loja = ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first()
-
-        if not loja:
-            return Response({"erro": "Loja não encontrada"}, status=status.HTTP_404_NOT_FOUND)
-
-        dados = request.data
+        loja = self.obter_loja_parceiro(exigir_loja=True)
+        dados = request.data if isinstance(request.data, dict) else {}
         dados_bancarios = dict(loja.dados_bancarios or {})
+        update_fields = ["dados_bancarios"]
 
         if "tempo_preparacao_padrao_minutos" in dados:
             try:
-                dados_bancarios["tempo_preparacao_minutos"] = int(dados["tempo_preparacao_padrao_minutos"])
-            except (ValueError, TypeError):
-                pass
+                tempo_val = int(dados["tempo_preparacao_padrao_minutos"])
+            except (ValueError, TypeError) as exc:
+                raise ValidationError(
+                    {"tempo_preparacao_padrao_minutos": _("Informe um número inteiro válido para o tempo de preparação.")}
+                ) from exc
+            if tempo_val < 5 or tempo_val > 180:
+                raise ValidationError(
+                    {"tempo_preparacao_padrao_minutos": _("O tempo de preparação deve estar entre 5 e 180 minutos.")}
+                )
+            dados_bancarios["tempo_preparacao_minutos"] = tempo_val
 
         if "raio_entrega_km" in dados:
             try:
                 novo_raio = Decimal(str(dados["raio_entrega_km"]))
-                if Decimal("0.5") <= novo_raio <= Decimal("50.0"):
-                    loja.raio_entrega_km = novo_raio
-            except Exception:
-                pass
+            except Exception as exc:
+                raise ValidationError(
+                    {"raio_entrega_km": _("Informe um valor numérico válido para o raio de entrega.")}
+                ) from exc
+            if novo_raio < Decimal("0.5") or novo_raio > Decimal("50.0"):
+                raise ValidationError(
+                    {"raio_entrega_km": _("O raio de entrega deve estar entre 0.5 km e 50.0 km.")}
+                )
+            loja.raio_entrega_km = novo_raio
+            update_fields.append("raio_entrega_km")
+
+        for field_name in ("nome", "licenca_sanitaria", "alvara", "morada_texto", "contacto"):
+            if field_name in dados and isinstance(dados[field_name], str) and dados[field_name].strip():
+                setattr(loja, field_name, dados[field_name].strip())
+                update_fields.append(field_name)
+
+        if "nif" in dados and isinstance(dados["nif"], str) and dados["nif"].strip():
+            novo_nif = dados["nif"].strip()
+            if ParceiroLoja.objects.filter(nif=novo_nif).exclude(pk=loja.pk).exists():
+                raise ValidationError({"nif": _("Já existe outro estabelecimento registado com este NIF.")})
+            loja.nif = novo_nif
+            update_fields.append("nif")
+
+        if "is_entrega_gratis" in dados:
+            val_gratis = dados["is_entrega_gratis"]
+            if isinstance(val_gratis, str):
+                loja.is_entrega_gratis = val_gratis.lower() in ("true", "1", "yes")
+            else:
+                loja.is_entrega_gratis = bool(val_gratis)
+            update_fields.append("is_entrega_gratis")
+
+        if "alvara_url" in dados and isinstance(dados["alvara_url"], str):
+            dados_bancarios["alvara_url"] = dados["alvara_url"].strip()
 
         if "dados_bancarios" in dados and isinstance(dados["dados_bancarios"], dict):
             banco_in = dados["dados_bancarios"]
@@ -2202,7 +2198,7 @@ class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
                 dados_bancarios["titular_conta"] = str(banco_in["titular_conta"]).strip()
 
         loja.dados_bancarios = dados_bancarios
-        loja.save(update_fields=["raio_entrega_km", "dados_bancarios"])
+        loja.save(update_fields=list(dict.fromkeys(update_fields)))
 
         invalidar_cache_catalogo_imediato(loja_id=str(loja.id), motivo="partner_settings_updated")
 
@@ -2210,13 +2206,7 @@ class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
             {
                 "sucesso": True,
                 "mensagem": _("Definições da loja atualizadas com sucesso."),
-                "tempo_preparacao_padrao_minutos": dados_bancarios.get("tempo_preparacao_minutos", 30),
-                "raio_entrega_km": float(loja.raio_entrega_km),
-                "dados_bancarios": {
-                    "iban": dados_bancarios.get("iban", ""),
-                    "banco_nome": dados_bancarios.get("banco_nome", ""),
-                    "titular_conta": dados_bancarios.get("titular_conta", ""),
-                },
+                **self._serialize_settings(loja),
             },
             status=status.HTTP_200_OK,
         )

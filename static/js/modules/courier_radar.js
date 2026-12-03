@@ -7,6 +7,8 @@
   let dismissedOffers = new Set();
   let offerModalOpen = false;
   let offerCountdownTimer = null;
+  let pollTimer = null;
+  let notApprovedNotified = false;
 
   function renderProfileState() {
     const online = Boolean(profile?.is_online);
@@ -53,6 +55,7 @@
       }
 
       if (availRes.status === 'fulfilled') {
+        notApprovedNotified = false;
         const list = Array.isArray(availRes.value) ? availRes.value : (availRes.value?.results || []);
         availableTrips = list;
         renderTrips();
@@ -60,6 +63,24 @@
         if (profile?.is_online && !offerModalOpen && list.length > 0) {
           const fresh = list.find((t) => !dismissedOffers.has(String(t.entrega_id)));
           if (fresh) openFlashOfferModal(fresh);
+        }
+      } else if (availRes.status === 'rejected') {
+        const err = availRes.reason || {};
+        if (err.status === 403) {
+          availableTrips = [];
+          const host = document.getElementById('radar-trips-list');
+          if (host) {
+            host.innerHTML = `<div class="card empty-state" style="grid-column:1/-1;">
+              <div class="empty-state-icon">🪪</div>
+              <div class="font-bold">Perfil de Estafeta Pendente ou Suspenso</div>
+              <div class="text-sm text-muted">${window.UI.escapeHtml(err.message || 'Complete ou regularize o seu onboarding para receber corridas.')}</div>
+              <a href="/estafeta/onboarding/" class="btn btn-primary mt-2">Verificar Onboarding</a>
+            </div>`;
+          }
+          if (!notApprovedNotified) {
+            notApprovedNotified = true;
+            window.UI.toast(err.message || 'Perfil não aprovado para receber corridas.', 'warning');
+          }
         }
       }
     } catch {}
@@ -78,12 +99,17 @@
     }
 
     host.innerHTML = availableTrips.map((t) => {
-      const earnTotal = Number(t.remuneracao_centimos || 0) + Number(t.gorjeta_centimos || 0);
+      const earnTotal = Number(t.remuneracao_centimos || 0);
+      const gorjeta = Number(t.gorjeta_centimos || 0);
+      const itensTexto = Array.isArray(t.itens_resumo) ? t.itens_resumo.join(', ') : String(t.itens_resumo || '');
       return `
         <article class="card">
           <div class="flex justify-between items-center mb-2">
             <span class="badge badge-primary">#${window.UI.escapeHtml(t.numero_exibicao || String(t.pedido_id).slice(0, 8))}</span>
-            <strong class="text-lg text-primary">${window.UI.formatKwanza(earnTotal)}</strong>
+            <div class="text-right">
+              <strong class="text-lg text-primary">${window.UI.formatKwanza(earnTotal)}</strong>
+              ${gorjeta > 0 ? `<div class="text-xs text-success">Inclui ${window.UI.formatKwanza(gorjeta)} de gorjeta</div>` : ''}
+            </div>
           </div>
           <div class="text-xs text-muted mb-2">
             📏 ${t.distancia_estimada_km ?? '—'} km • ⏱ ~${t.tempo_estimado_minutos ?? '—'} min • ${window.UI.escapeHtml(t.metodo_pagamento || 'Pagamento')} (${t.quantidade_artigos || 1} itens)
@@ -92,7 +118,7 @@
           <div style="background:var(--surface-alt);border-radius:10px;padding:10px;" class="mb-3 text-xs flex-col gap-1">
             <div><strong class="text-warning">🏪 RECOLHA:</strong> ${window.UI.escapeHtml(t.loja_nome)} (${window.UI.escapeHtml(t.loja_morada || 'Luanda')})</div>
             <div><strong class="text-success">🏠 CLIENTE:</strong> ${window.UI.escapeHtml(t.cliente_nome)} — ${window.UI.escapeHtml(t.cliente_morada || 'Luanda')}</div>
-            ${t.itens_resumo ? `<div class="text-muted">📦 ${window.UI.escapeHtml(t.itens_resumo)}</div>` : ''}
+            ${itensTexto ? `<div class="text-muted">📦 ${window.UI.escapeHtml(itensTexto)}</div>` : ''}
           </div>
 
           <div class="flex gap-2">
@@ -116,7 +142,8 @@
     window.AudioAlert.ensureContext();
     window.AudioAlert.playOfferAlert();
 
-    const total = Number(trip.remuneracao_centimos || 0) + Number(trip.gorjeta_centimos || 0);
+    const total = Number(trip.remuneracao_centimos || 0);
+    const gorjeta = Number(trip.gorjeta_centimos || 0);
     let secsLeft = 30;
     const radius = 32;
     const circ = 2 * Math.PI * radius;
@@ -128,6 +155,7 @@
           <div>
             <div class="text-xs text-muted font-bold">GANHO ESTIMADO</div>
             <div class="text-2xl font-extrabold text-primary">${window.UI.formatKwanza(total)}</div>
+            ${gorjeta > 0 ? `<div class="text-xs text-success">Inclui gorjeta: ${window.UI.formatKwanza(gorjeta)}</div>` : ''}
           </div>
           <svg width="80" height="80" viewBox="0 0 80 80">
             <circle cx="40" cy="40" r="${radius}" fill="none" stroke="var(--border)" stroke-width="6"></circle>
@@ -230,6 +258,11 @@
     document.body.addEventListener('click', () => window.AudioAlert.ensureContext(), { once: true });
 
     pollRadar();
-    setInterval(pollRadar, 4000);
+    pollTimer = setInterval(pollRadar, 4000);
+  });
+
+  window.addEventListener('beforeunload', () => {
+    clearInterval(pollTimer);
+    clearInterval(offerCountdownTimer);
   });
 })();

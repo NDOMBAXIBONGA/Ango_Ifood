@@ -14,6 +14,13 @@ window.CourierGPS = (() => {
     try {
       const data = await window.API.get('/api/v1/logistics/couriers/me/');
       profile = data;
+      if (data.ultima_posicao && data.ultima_posicao.latitude != null && data.ultima_posicao.longitude != null) {
+        const lat = Number(data.ultima_posicao.latitude);
+        const lng = Number(data.ultima_posicao.longitude);
+        if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+          coords = { lat, lng };
+        }
+      }
       updateHeaderBadge();
       window.dispatchEvent(new CustomEvent('courier:profile', { detail: data }));
       if (data.is_online) {
@@ -148,6 +155,12 @@ window.CourierGPS = (() => {
       reason: 'Autentique-se como Estafeta para aceder ao radar e entregas.',
     })) return;
     loadProfile();
+  });
+
+  window.addEventListener('beforeunload', () => {
+    stopTracking();
+    activeOrderSockets.forEach((sock) => sock.stop());
+    activeOrderSockets.clear();
   });
 
   return { loadProfile, setAvailability, startTracking, stopTracking, attachOrderIds, getPosition, getProfile };

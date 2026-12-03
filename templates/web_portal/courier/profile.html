@@ -27,7 +27,7 @@
       <div class="grid-2">
         <div class="form-group">
           <label class="form-label">Nome</label>
-          <input id="cp-nome" type="text" class="form-control" readonly />
+          <input id="cp-nome" type="text" class="form-control" required />
         </div>
         <div class="form-group">
           <label class="form-label">Telemóvel</label>
@@ -42,7 +42,6 @@
             <option value="MOTA">Mota / Motociclo</option>
             <option value="BICICLETA">Bicicleta</option>
             <option value="CARRO">Carro Ligeiro</option>
-            <option value="A_PE">A Pé</option>
           </select>
         </div>
         <div class="form-group">
@@ -55,10 +54,22 @@
         </div>
       </div>
 
-      <div class="grid-3">
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Carta de Condução / BI</label>
+          <input id="cp-carta" type="text" class="form-control" placeholder="Número da carta ou BI" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">NIF</label>
+          <input id="cp-nif" type="text" class="form-control" placeholder="Número de Contribuinte" />
+        </div>
+      </div>
+
+      <div class="grid-2">
         <div class="form-group">
           <label class="form-label">Navegador GPS Preferido</label>
           <select id="cp-nav" class="form-control">
+            <option value="OSRM_INTEGRADO">OSRM Integrado (Padrão)</option>
             <option value="GOOGLE_MAPS">Google Maps</option>
             <option value="WAZE">Waze</option>
           </select>
@@ -66,6 +77,13 @@
         <div class="form-group">
           <label class="form-label">Banco</label>
           <input id="cp-banco" type="text" class="form-control" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Número de Conta</label>
+          <input id="cp-conta" type="text" class="form-control" />
         </div>
         <div class="form-group">
           <label class="form-label">IBAN</label>
@@ -103,5 +121,5 @@
 {% endblock %}
 
 {% block courier_js %}
-<script src="{% static 'js/modules/courier_profile.js' %}"></script>
+<script src="{% static 'js/modules/courier_profile.js' %}?v=14"></script>
 {% endblock %}

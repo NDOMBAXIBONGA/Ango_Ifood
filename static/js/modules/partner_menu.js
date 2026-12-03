@@ -31,6 +31,7 @@
       ${categories.map((c) => `
         <span class="chip ${String(selectedCatId) === String(c.id) ? 'active' : ''}" style="display:inline-flex;gap:6px;align-items:center;">
           <span data-cat="${window.UI.escapeHtml(c.id)}" style="cursor:pointer;">${window.UI.escapeHtml(c.nome)} (${c.total_itens || 0})</span>
+          <button type="button" data-edit-cat="${window.UI.escapeHtml(c.id)}" title="Editar categoria" style="border:none;background:none;color:inherit;cursor:pointer;font-size:0.75rem;">✏️</button>
           <button type="button" data-del-cat="${window.UI.escapeHtml(c.id)}" title="Remover categoria" style="border:none;background:none;color:var(--danger);cursor:pointer;font-weight:900;">×</button>
         </span>
       `).join('')}
@@ -40,6 +41,13 @@
         selectedCatId = el.getAttribute('data-cat');
         renderCategories();
         renderItems();
+      };
+    });
+    bar.querySelectorAll('[data-edit-cat]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const cat = categories.find((x) => String(x.id) === btn.getAttribute('data-edit-cat'));
+        if (cat) openCategoryModal(cat);
       };
     });
     bar.querySelectorAll('[data-del-cat]').forEach((btn) => {
@@ -161,32 +169,38 @@
     });
   }
 
-  function openCategoryModal() {
+  function openCategoryModal(existingCat = null) {
     window.UI.openModal({
-      title: 'Nova Categoria do Cardápio',
+      title: existingCat ? 'Editar Categoria do Cardápio' : 'Nova Categoria do Cardápio',
       bodyHtml: `
         <form id="cat-modal-form">
           <div class="form-group">
             <label class="form-label">Nome da Categoria *</label>
-            <input id="cat-nome" type="text" class="form-control" placeholder="Ex: Grelhados, Sobremesas, Bebidas" required />
+            <input id="cat-nome" type="text" class="form-control" value="${window.UI.escapeHtml(existingCat?.nome || '')}" placeholder="Ex: Grelhados, Sobremesas, Bebidas" required />
           </div>
           <div class="form-group">
             <label class="form-label">Ordem de Exibição</label>
-            <input id="cat-ordem" type="number" min="0" value="${categories.length + 1}" class="form-control" />
+            <input id="cat-ordem" type="number" min="0" value="${existingCat ? (existingCat.ordem_exibicao ?? 0) : (categories.length + 1)}" class="form-control" />
           </div>
-          <button type="submit" class="btn btn-primary w-full">Criar Categoria</button>
+          <button type="submit" class="btn btn-primary w-full">${existingCat ? 'Guardar Categoria' : 'Criar Categoria'}</button>
         </form>
       `,
       onMount: () => {
         document.getElementById('cat-modal-form').onsubmit = async (e) => {
           e.preventDefault();
+          const body = {
+            nome: document.getElementById('cat-nome').value.trim(),
+            ordem_exibicao: Number(document.getElementById('cat-ordem').value || 0),
+          };
           try {
-            await window.API.post('/api/v1/partner/catalog/categories/', {
-              nome: document.getElementById('cat-nome').value.trim(),
-              ordem_exibicao: Number(document.getElementById('cat-ordem').value || 0),
-            });
+            if (existingCat) {
+              await window.API.patch(`/api/v1/partner/catalog/categories/${existingCat.id}/`, body);
+              window.UI.toast('Categoria atualizada!', 'success');
+            } else {
+              await window.API.post('/api/v1/partner/catalog/categories/', body);
+              window.UI.toast('Categoria criada!', 'success');
+            }
             window.UI.closeModal();
-            window.UI.toast('Categoria criada!', 'success');
             loadCatalog();
           } catch (err) {
             window.UI.toast(err.message, 'error');
@@ -199,10 +213,28 @@
   function openItemModal(existing = null) {
     if (!categories.length) {
       window.UI.toast('Crie primeiro uma categoria de cardápio.', 'warning');
-      openCategoryModal();
+      openCategoryModal(null);
       return;
     }
     const selAllergens = new Set(Array.isArray(existing?.alergenos) ? existing.alergenos : []);
+    const gruposOpcoes = Array.isArray(existing?.grupos_opcoes)
+      ? existing.grupos_opcoes.map((g) => ({
+          ...(g.id ? { id: g.id } : {}),
+          nome: g.nome || '',
+          is_obrigatorio: Boolean(g.is_obrigatorio),
+          minimo_escolhas: Number(g.minimo_escolhas || 0),
+          maximo_escolhas: Math.max(1, Number(g.maximo_escolhas || 1)),
+          opcoes: Array.isArray(g.opcoes)
+            ? g.opcoes.map((op) => ({
+                ...(op.id ? { id: op.id } : {}),
+                nome: op.nome || '',
+                preco_adicional_kz: Number(op.preco_adicional || 0) / 100,
+                is_disponivel: op.is_disponivel !== false,
+              }))
+            : [],
+        }))
+      : [];
+
     window.UI.openModal({
       title: existing ? 'Editar Produto' : 'Novo Produto no Cardápio',
       large: true,
@@ -241,10 +273,125 @@
               ${ALLERGENS.map((a) => `<button type="button" class="allergen-pill ${selAllergens.has(a) ? 'selected' : ''}" data-allergen="${a}">${a}</button>`).join('')}
             </div>
           </div>
+
+          <div class="form-group">
+            <div class="flex justify-between items-center mb-2">
+              <label class="form-label" style="margin:0;">Personalizações &amp; Extras (RN-014)</label>
+              <button type="button" id="btn-add-opt-group" class="btn btn-secondary btn-sm">+ Adicionar Grupo de Opções</button>
+            </div>
+            <div id="item-option-groups-list" class="flex-col gap-2"></div>
+          </div>
+
           <button type="submit" class="btn btn-primary btn-lg w-full">${existing ? 'Guardar Alterações' : 'Adicionar ao Cardápio'}</button>
         </form>
       `,
       onMount: (root) => {
+        const renderOptionGroups = () => {
+          const listHost = root.querySelector('#item-option-groups-list');
+          if (!listHost) return;
+          if (!gruposOpcoes.length) {
+            listHost.innerHTML = '<div class="text-xs text-muted">Sem grupos de personalização (opcional — ex.: Acompanhamentos, Molhos, Extras).</div>';
+            return;
+          }
+          listHost.innerHTML = gruposOpcoes.map((g, gi) => `
+            <div class="card" style="padding:12px;background:var(--surface-alt);" data-grp-idx="${gi}">
+              <div class="flex justify-between items-center gap-2 mb-2" style="flex-wrap:wrap;">
+                <input type="text" class="form-control" style="flex:1;min-width:160px;" placeholder="Nome do Grupo (ex.: Extras)" value="${window.UI.escapeHtml(g.nome)}" data-grp-field="nome" data-gi="${gi}" />
+                <label class="flex items-center gap-1 text-xs font-bold" style="cursor:pointer;">
+                  <input type="checkbox" ${g.is_obrigatorio ? 'checked' : ''} data-grp-field="is_obrigatorio" data-gi="${gi}" />
+                  Obrigatório
+                </label>
+                <div class="flex items-center gap-1 text-xs">
+                  <span>Mín:</span>
+                  <input type="number" min="0" max="20" class="form-control" style="width:60px;padding:4px 6px;" value="${g.minimo_escolhas}" data-grp-field="minimo_escolhas" data-gi="${gi}" />
+                  <span>Máx:</span>
+                  <input type="number" min="1" max="20" class="form-control" style="width:60px;padding:4px 6px;" value="${g.maximo_escolhas}" data-grp-field="maximo_escolhas" data-gi="${gi}" />
+                </div>
+                <button type="button" class="btn btn-danger btn-sm" data-del-grp="${gi}" title="Remover grupo">🗑️</button>
+              </div>
+              <div class="flex-col gap-1">
+                ${(g.opcoes || []).map((op, oi) => `
+                  <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+                    <input type="text" class="form-control" style="flex:1;min-width:140px;padding:6px 8px;" placeholder="Nome da opção (ex.: Queijo Extra)" value="${window.UI.escapeHtml(op.nome)}" data-op-field="nome" data-gi="${gi}" data-oi="${oi}" />
+                    <input type="number" min="0" step="0.01" class="form-control" style="width:110px;padding:6px 8px;" placeholder="+ Kz" value="${op.preco_adicional_kz}" data-op-field="preco_adicional_kz" data-gi="${gi}" data-oi="${oi}" />
+                    <label class="flex items-center gap-1 text-xs" style="cursor:pointer;">
+                      <input type="checkbox" ${op.is_disponivel !== false ? 'checked' : ''} data-op-field="is_disponivel" data-gi="${gi}" data-oi="${oi}" />
+                      Disp.
+                    </label>
+                    <button type="button" class="btn btn-secondary btn-sm" data-del-op="${gi}:${oi}" title="Remover opção">✕</button>
+                  </div>
+                `).join('')}
+                <div>
+                  <button type="button" class="btn btn-secondary btn-sm mt-1" data-add-op="${gi}">+ Adicionar Opção</button>
+                </div>
+              </div>
+            </div>
+          `).join('');
+
+          listHost.querySelectorAll('[data-grp-field]').forEach((el) => {
+            el.oninput = el.onchange = () => {
+              const gi = Number(el.getAttribute('data-gi'));
+              const field = el.getAttribute('data-grp-field');
+              if (field === 'is_obrigatorio') {
+                gruposOpcoes[gi][field] = el.checked;
+                if (el.checked && gruposOpcoes[gi].minimo_escolhas < 1) {
+                  gruposOpcoes[gi].minimo_escolhas = 1;
+                }
+              } else if (field === 'minimo_escolhas' || field === 'maximo_escolhas') {
+                gruposOpcoes[gi][field] = Number(el.value || 0);
+              } else {
+                gruposOpcoes[gi][field] = el.value;
+              }
+            };
+          });
+          listHost.querySelectorAll('[data-op-field]').forEach((el) => {
+            el.oninput = el.onchange = () => {
+              const gi = Number(el.getAttribute('data-gi'));
+              const oi = Number(el.getAttribute('data-oi'));
+              const field = el.getAttribute('data-op-field');
+              if (field === 'is_disponivel') {
+                gruposOpcoes[gi].opcoes[oi][field] = el.checked;
+              } else if (field === 'preco_adicional_kz') {
+                gruposOpcoes[gi].opcoes[oi][field] = Number(el.value || 0);
+              } else {
+                gruposOpcoes[gi].opcoes[oi][field] = el.value;
+              }
+            };
+          });
+          listHost.querySelectorAll('[data-del-grp]').forEach((btn) => {
+            btn.onclick = () => {
+              gruposOpcoes.splice(Number(btn.getAttribute('data-del-grp')), 1);
+              renderOptionGroups();
+            };
+          });
+          listHost.querySelectorAll('[data-add-op]').forEach((btn) => {
+            btn.onclick = () => {
+              const gi = Number(btn.getAttribute('data-add-op'));
+              gruposOpcoes[gi].opcoes.push({ nome: '', preco_adicional_kz: 0, is_disponivel: true });
+              renderOptionGroups();
+            };
+          });
+          listHost.querySelectorAll('[data-del-op]').forEach((btn) => {
+            btn.onclick = () => {
+              const [gi, oi] = btn.getAttribute('data-del-op').split(':').map(Number);
+              gruposOpcoes[gi].opcoes.splice(oi, 1);
+              renderOptionGroups();
+            };
+          });
+        };
+
+        renderOptionGroups();
+        root.querySelector('#btn-add-opt-group').onclick = () => {
+          gruposOpcoes.push({
+            nome: '',
+            is_obrigatorio: false,
+            minimo_escolhas: 0,
+            maximo_escolhas: 1,
+            opcoes: [{ nome: '', preco_adicional_kz: 0, is_disponivel: true }],
+          });
+          renderOptionGroups();
+        };
+
         root.querySelectorAll('[data-allergen]').forEach((pill) => {
           pill.onclick = () => {
             const a = pill.getAttribute('data-allergen');
@@ -261,6 +408,7 @@
             const compressed = await window.API.compressImageFile(f);
             const fd = new FormData();
             fd.append('arquivo', compressed);
+            fd.append('destino', 'catalogo');
             const res = await window.API.post('/api/v1/partner/store/upload/', fd, { isMultipart: true });
             document.getElementById('item-img-url').value = res.url || '';
             window.UI.toast('Imagem carregada!', 'success');
@@ -271,6 +419,24 @@
 
         document.getElementById('item-modal-form').onsubmit = async (e) => {
           e.preventDefault();
+          const serializedGroups = gruposOpcoes
+            .filter((g) => String(g.nome || '').trim())
+            .map((g) => ({
+              ...(g.id ? { id: g.id } : {}),
+              nome: String(g.nome).trim(),
+              is_obrigatorio: Boolean(g.is_obrigatorio),
+              minimo_escolhas: Math.max(0, Number(g.minimo_escolhas || 0)),
+              maximo_escolhas: Math.max(1, Number(g.maximo_escolhas || 1)),
+              opcoes: (g.opcoes || [])
+                .filter((op) => String(op.nome || '').trim())
+                .map((op) => ({
+                  ...(op.id ? { id: op.id } : {}),
+                  nome: String(op.nome).trim(),
+                  preco_adicional: Math.max(0, Math.round(Number(op.preco_adicional_kz || 0) * 100)),
+                  is_disponivel: op.is_disponivel !== false,
+                })),
+            }));
+
           const payload = {
             categoria: document.getElementById('item-cat').value,
             nome: document.getElementById('item-nome').value.trim(),
@@ -279,6 +445,7 @@
             imagem_url: document.getElementById('item-img-url').value.trim(),
             alergenos: Array.from(selAllergens),
             is_disponivel: existing ? existing.is_disponivel : true,
+            grupos_opcoes: serializedGroups,
           };
           try {
             if (existing) {
@@ -300,7 +467,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     loadCatalog();
-    document.getElementById('btn-new-category').onclick = openCategoryModal;
+    document.getElementById('btn-new-category').onclick = () => openCategoryModal(null);
     document.getElementById('btn-new-item').onclick = () => openItemModal(null);
     document.getElementById('menu-search').oninput = renderItems;
     document.getElementById('menu-avail-filter').onchange = renderItems;

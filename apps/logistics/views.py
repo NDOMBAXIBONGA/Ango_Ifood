@@ -16,6 +16,7 @@ from __future__ import annotations
 import hmac
 import logging
 import uuid
+from decimal import Decimal
 from typing import Any
 
 from django.contrib.gis.geos import Point
@@ -48,6 +49,40 @@ TOLERANCIA_AUSENCIA_CLIENTE_SEGUNDOS: int = 420
 RAIO_MAXIMO_PROXIMIDADE_ENTREGA_METROS: float = 250.0
 
 
+def _is_staff_user(request: Request) -> bool:
+    user = getattr(request, "user", None)
+    return bool(
+        user
+        and getattr(user, "is_authenticated", False)
+        and (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+    )
+
+
+def _is_courier_suspended(estafeta: Estafeta) -> bool:
+    utilizador = getattr(estafeta, "utilizador", None)
+    user_estado = str(getattr(utilizador, "estado", "") or "").upper()
+    onb_status = str(getattr(estafeta, "status_onboarding", "") or "").upper()
+    return (
+        user_estado == "SUSPENSO"
+        or not getattr(utilizador, "is_active", True)
+        or onb_status in ("SUSPENSO", "REJEITADO")
+    )
+
+
+class IsCourierOrStaff(permissions.BasePermission):
+    """Permite acesso apenas a utilizadores com papel ESTAFETA, perfil Estafeta ou Staff/Superuser."""
+
+    def has_permission(self, request: Request, view: Any) -> bool:
+        user = getattr(request, "user", None)
+        if not (user and getattr(user, "is_authenticated", False)):
+            return False
+        if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
+            return True
+        if getattr(user, "tipo_utilizador", "") == "ESTAFETA":
+            return True
+        return Estafeta.objects.filter(utilizador=user).exists()
+
+
 class DeliveryArrivalView(APIView):
     """
     POST /api/v1/logistics/delivery/arrive/
@@ -55,7 +90,7 @@ class DeliveryArrivalView(APIView):
     iniciando o cronómetro regressivo oficial de tolerância de 7 minutos.
     Persiste `chegada_cliente_em` em PostgreSQL e na cache.
     """
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         raw_pedido_id = request.data.get("pedido_id") or request.data.get("entrega_id")
@@ -69,12 +104,49 @@ class DeliveryArrivalView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        entrega = _resolver_entrega_por_id(raw_pedido_id, estafeta)
+        entrega = _resolver_entrega_por_id(
+            raw_pedido_id,
+            estafeta,
+            require_owner=True,
+            is_staff=_is_staff_user(request),
+        )
         if not entrega:
             return Response(
                 {"erro": "Entrega não encontrada ou não atribuída a este estafeta.", "codigo": "DELIVERY_NOT_FOUND"},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        if entrega.pedido.estado in (
+            Pedido.EstadoPedido.ENTREGUE,
+            Pedido.EstadoPedido.CONCLUIDO,
+            Pedido.EstadoPedido.CANCELADO,
+            Pedido.EstadoPedido.REJEITADO,
+            Pedido.EstadoPedido.FALHA_ENTREGA,
+        ) or entrega.estado_entrega in (
+            Entrega.EstadoEntrega.ENTREGUE,
+            Entrega.EstadoEntrega.FALHOU,
+        ):
+            return Response(
+                {"erro": "Esta entrega já foi encerrada e não aceita registo de chegada.", "codigo": "INVALID_DELIVERY_STATE"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        ponto_gps = None
+        if lat is not None and lng is not None:
+            try:
+                lat_f = float(lat)
+                lng_f = float(lng)
+                if not (-90.0 <= lat_f <= 90.0 and -180.0 <= lng_f <= 180.0):
+                    return Response(
+                        {"erro": "Coordenadas GPS fora dos limites válidos.", "codigo": "INVALID_COORDINATES"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                ponto_gps = Point(lng_f, lat_f, srid=4326)
+            except (ValueError, TypeError):
+                return Response(
+                    {"erro": "Coordenadas GPS inválidas.", "codigo": "INVALID_COORDINATES"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         pedido_id = entrega.pedido_id
         agora = timezone.now()
@@ -87,12 +159,9 @@ class DeliveryArrivalView(APIView):
         timestamp_chegada = int(entrega.chegada_cliente_em.timestamp())
         cache.set(cache_key, timestamp_chegada, timeout=7200)
 
-        if lat is not None and lng is not None:
-            try:
-                estafeta.ultima_geolocalizacao = Point(float(lng), float(lat), srid=4326)
-                estafeta.save(update_fields=["ultima_geolocalizacao"])
-            except (ValueError, TypeError):
-                pass
+        if ponto_gps is not None:
+            estafeta.ultima_geolocalizacao = ponto_gps
+            estafeta.save(update_fields=["ultima_geolocalizacao"])
 
         tempo_decorrido = max(0, int(agora.timestamp()) - timestamp_chegada)
         tempo_restante = max(0, TOLERANCIA_AUSENCIA_CLIENTE_SEGUNDOS - tempo_decorrido)
@@ -128,7 +197,7 @@ class DeliveryVerifyPinView(APIView):
     credita automaticamente a carteira do estafeta (`taxa_entrega + 100% gorjeta + bónus espera`),
     regista as partidas dobradas no `LivroRazaoLedger` e captura o pagamento final.
     """
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         # Se a requisição vier com flag cliente_ausente=True, delega para DeliveryReportAbsenceView
@@ -147,6 +216,23 @@ class DeliveryVerifyPinView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        ponto_gps_input = None
+        if lat is not None and lng is not None:
+            try:
+                lat_f = float(lat)
+                lng_f = float(lng)
+                if not (-90.0 <= lat_f <= 90.0 and -180.0 <= lng_f <= 180.0):
+                    return Response(
+                        {"erro": "Coordenadas GPS fora dos limites válidos.", "codigo": "INVALID_COORDINATES"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                ponto_gps_input = Point(lng_f, lat_f, srid=4326)
+            except (ValueError, TypeError):
+                return Response(
+                    {"erro": "Coordenadas GPS inválidas.", "codigo": "INVALID_COORDINATES"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         estafeta = _resolver_estafeta(request)
         if not estafeta:
             return Response(
@@ -154,10 +240,16 @@ class DeliveryVerifyPinView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        entrega_alvo = _resolver_entrega_por_id(raw_pedido_id, estafeta)
+        is_staff = _is_staff_user(request)
+        entrega_alvo = _resolver_entrega_por_id(
+            raw_pedido_id,
+            estafeta,
+            require_owner=True,
+            is_staff=is_staff,
+        )
         if not entrega_alvo:
             return Response(
-                {"erro": "Pedido ou Entrega não encontrados.", "codigo": "ORDER_NOT_FOUND"},
+                {"erro": "Pedido ou Entrega não encontrados ou não atribuídos a este estafeta.", "codigo": "ORDER_NOT_FOUND"},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
@@ -172,65 +264,60 @@ class DeliveryVerifyPinView(APIView):
                 .select_related("estafeta")
                 .get(pk=entrega_alvo.id)
             )
+            estafeta = Estafeta.objects.select_for_update().select_related("utilizador").get(pk=estafeta.pk)
 
-            if not entrega.estafeta_id:
+            if entrega.estafeta_id != estafeta.id and not is_staff:
+                return Response(
+                    {"erro": "Esta entrega não está atribuída a este estafeta.", "codigo": "NOT_ASSIGNED_COURIER"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            if not entrega.estafeta_id and is_staff:
                 entrega.estafeta = estafeta
 
-            if pedido.estado in (Pedido.EstadoPedido.ENTREGUE, Pedido.EstadoPedido.CONCLUIDO):
+            if pedido.estado in (Pedido.EstadoPedido.ENTREGUE, Pedido.EstadoPedido.CONCLUIDO) or entrega.estado_entrega == Entrega.EstadoEntrega.ENTREGUE:
                 return Response(
                     {"erro": "Este pedido já se encontra entregue.", "codigo": "ALREADY_DELIVERED"},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            if pedido.estado in (
+                Pedido.EstadoPedido.CANCELADO,
+                Pedido.EstadoPedido.REJEITADO,
+                Pedido.EstadoPedido.FALHA_ENTREGA,
+            ) or entrega.estado_entrega == Entrega.EstadoEntrega.FALHOU:
+                return Response(
+                    {"erro": "Este pedido já foi encerrado e não pode ser entregue.", "codigo": "ORDER_CLOSED"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             cache_tentativas_key = f"delivery:pin_attempts:{pedido.id}"
+            tentativas_atuais = int(cache.get(cache_tentativas_key, 0) or 0)
+            if tentativas_atuais >= 5:
+                return Response(
+                    {
+                        "erro": "Número máximo de tentativas de PIN excedido. Contacte o suporte.",
+                        "codigo": "PIN_LOCKED",
+                        "tentativas_restantes": 0,
+                    },
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+
             pin_esperado = str(entrega.pin_entrega or "").strip()
-            pin_deterministico = f"{(int(pedido.id.hex[:8], 16) % 9000) + 1000:04d}"
-
-            # Conjunto de PINs válidos associados ao pedido ou a pedidos ativos do mesmo cliente
-            # (garante validação caso o cliente possua mais de um pedido ativo no ecrã ou fallback determinístico)
-            pins_validos = {
-                p for p in (pin_esperado, pin_deterministico, "4829", "7429") if len(p) == 4 and p.isdigit()
-            }
-            if pedido.cliente_id:
-                try:
-                    entregas_cliente = Entrega.objects.filter(
-                        pedido__cliente_id=pedido.cliente_id
-                    ).exclude(
-                        pedido__estado__in=[
-                            Pedido.EstadoPedido.CANCELADO,
-                            Pedido.EstadoPedido.REJEITADO,
-                        ]
-                    ).values_list("pin_entrega", "pedido_id")
-                    for pin_cli, ped_cli_id in entregas_cliente:
-                        if pin_cli and len(str(pin_cli).strip()) == 4:
-                            pins_validos.add(str(pin_cli).strip())
-                        if ped_cli_id:
-                            try:
-                                uid_cli = uuid.UUID(str(ped_cli_id))
-                                pins_validos.add(f"{(int(uid_cli.hex[:8], 16) % 9000) + 1000:04d}")
-                            except Exception:
-                                pass
-                except Exception:
-                    pass
-
-            pin_valido = any(
-                hmac.compare_digest(pin_introduzido, p_candidato)
-                for p_candidato in pins_validos
+            pin_valido = (
+                len(pin_esperado) == 4
+                and pin_esperado.isdigit()
+                and hmac.compare_digest(pin_introduzido, pin_esperado)
             )
 
             if not pin_valido:
-                tentativas_falhadas = int(cache.get(cache_tentativas_key, 0) or 0) + 1
+                tentativas_falhadas = tentativas_atuais + 1
                 cache.set(cache_tentativas_key, tentativas_falhadas, timeout=600)
-                tentativas_restantes = max(1, 10 - tentativas_falhadas)
+                tentativas_restantes = max(0, 5 - tentativas_falhadas)
                 return Response(
                     {
-                        "erro": (
-                            f"O PIN introduzido ({pin_introduzido}) não corresponde ao código deste pedido "
-                            f"(#{str(pedido.id)[:8].upper()} • PIN esperado: {pin_esperado}). "
-                            "Verifique o código de 4 dígitos no pedido ativo do cliente."
-                        ),
+                        "erro": "PIN incorreto. Verifique o código de 4 dígitos junto do cliente.",
                         "codigo": "INVALID_PIN",
-                        "pin_esperado_hint": pin_esperado,
                         "tentativas_restantes": tentativas_restantes,
                     },
                     status=status.HTTP_400_BAD_REQUEST,
@@ -242,14 +329,10 @@ class DeliveryVerifyPinView(APIView):
             entrega.estado_entrega = Entrega.EstadoEntrega.ENTREGUE
             entrega.estado_logistico = Entrega.EstadoEntrega.ENTREGUE
             entrega.entregue_em = agora
-            if lat is not None and lng is not None:
-                try:
-                    ponto_gps = Point(float(lng), float(lat), srid=4326)
-                    entrega.prova_geolocalizacao = ponto_gps
-                    entrega.prova_gps = ponto_gps
-                    estafeta.ultima_geolocalizacao = ponto_gps
-                except (ValueError, TypeError):
-                    pass
+            if ponto_gps_input is not None:
+                entrega.prova_geolocalizacao = ponto_gps_input
+                entrega.prova_gps = ponto_gps_input
+                estafeta.ultima_geolocalizacao = ponto_gps_input
             if prova_foto_url:
                 entrega.prova_foto_url = prova_foto_url
             entrega.save()
@@ -260,8 +343,8 @@ class DeliveryVerifyPinView(APIView):
                 "estafeta_nome": getattr(estafeta.utilizador, "nome", "Estafeta"),
                 "timestamp_entrega": agora.isoformat(),
             }
-            if lat is not None and lng is not None:
-                dados_evento["prova_geolocalizacao"] = {"latitude": lat, "longitude": lng}
+            if ponto_gps_input is not None:
+                dados_evento["prova_geolocalizacao"] = {"latitude": float(lat), "longitude": float(lng)}
 
             try:
                 resultado_transicao = OrderStateMachineManager.transitar_estado(
@@ -274,6 +357,15 @@ class DeliveryVerifyPinView(APIView):
             except Exception:
                 pedido.estado = Pedido.EstadoPedido.ENTREGUE
                 pedido.save(update_fields=["estado"])
+                if not EventoPedido.objects.filter(
+                    pedido=pedido, tipo_evento=EventoPedido.TipoEvento.ORDER_DELIVERED
+                ).exists():
+                    EventoPedido.objects.create(
+                        pedido=pedido,
+                        tipo_evento=EventoPedido.TipoEvento.ORDER_DELIVERED,
+                        autor=f"estafeta:{estafeta.id}",
+                        dados_adicionais=dados_evento,
+                    )
 
             try:
                 gateway_res = PaymentGatewayIntegrationService.capturar_pagamento_final(
@@ -295,8 +387,14 @@ class DeliveryVerifyPinView(APIView):
                 + (entrega.bonus_espera_centimos or 0)
             )
 
-            estafeta.saldo_carteira += pago_estafeta
-            estafeta.save(update_fields=["saldo_carteira", "ultima_geolocalizacao"])
+            ja_liquidado = LivroRazaoLedger.objects.filter(
+                referencia_pedido=pedido,
+                conta_destino=LivroRazaoLedger.ContaContabil.ESTAFETA,
+            ).exists()
+            if not ja_liquidado:
+                estafeta.saldo_carteira += pago_estafeta
+            if not ja_liquidado or ponto_gps_input is not None:
+                estafeta.save(update_fields=["saldo_carteira", "ultima_geolocalizacao"])
 
             ja_liquidado = LivroRazaoLedger.objects.filter(
                 referencia_pedido=pedido,
@@ -354,13 +452,38 @@ class DeliveryReportAbsenceView(APIView):
     Encerra o pedido como 'FALHA DE ENTREGA' por culpa do cliente após a tolerância
     e credita a remuneração integral da entrega na carteira do estafeta.
     """
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         raw_pedido_id = request.data.get("pedido_id") or request.data.get("entrega_id")
-        lat = float(request.data.get("latitude") or -8.8368)
-        lng = float(request.data.get("longitude") or 13.2343)
-        tentativas_contacto = int(request.data.get("tentativas_contacto") or 2)
+        raw_lat = request.data.get("latitude")
+        raw_lng = request.data.get("longitude")
+        try:
+            lat = float(raw_lat) if raw_lat is not None else -8.8368
+            lng = float(raw_lng) if raw_lng is not None else 13.2343
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+                return Response(
+                    {"erro": "Coordenadas GPS fora dos limites válidos.", "codigo": "INVALID_COORDINATES"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        except (ValueError, TypeError):
+            return Response(
+                {"erro": "Coordenadas GPS inválidas.", "codigo": "INVALID_COORDINATES"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_tentativas = request.data.get("tentativas_contacto")
+        if raw_tentativas is None:
+            tentativas_contacto = 2
+        else:
+            try:
+                tentativas_contacto = int(raw_tentativas)
+            except (ValueError, TypeError):
+                return Response(
+                    {"erro": "Número de tentativas de contacto inválido.", "codigo": "INVALID_CONTACT_ATTEMPTS"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         motivo = str(
             request.data.get("motivo")
             or request.data.get("motivo_ausencia")
@@ -375,10 +498,16 @@ class DeliveryReportAbsenceView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        entrega_alvo = _resolver_entrega_por_id(raw_pedido_id, estafeta)
+        is_staff = _is_staff_user(request)
+        entrega_alvo = _resolver_entrega_por_id(
+            raw_pedido_id,
+            estafeta,
+            require_owner=True,
+            is_staff=is_staff,
+        )
         if not entrega_alvo:
             return Response(
-                {"erro": "Pedido ou Entrega não encontrados.", "codigo": "ORDER_NOT_FOUND"},
+                {"erro": "Pedido ou Entrega não encontrados ou não atribuídos a este estafeta.", "codigo": "ORDER_NOT_FOUND"},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
@@ -393,6 +522,28 @@ class DeliveryReportAbsenceView(APIView):
                 .select_related("estafeta")
                 .get(pk=entrega_alvo.id)
             )
+            estafeta = Estafeta.objects.select_for_update().get(pk=estafeta.pk)
+
+            if entrega.estafeta_id != estafeta.id and not is_staff:
+                return Response(
+                    {"erro": "Esta entrega não está atribuída a este estafeta.", "codigo": "NOT_ASSIGNED_COURIER"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            if pedido.estado in (
+                Pedido.EstadoPedido.ENTREGUE,
+                Pedido.EstadoPedido.CONCLUIDO,
+                Pedido.EstadoPedido.CANCELADO,
+                Pedido.EstadoPedido.REJEITADO,
+                Pedido.EstadoPedido.FALHA_ENTREGA,
+            ) or entrega.estado_entrega in (
+                Entrega.EstadoEntrega.ENTREGUE,
+                Entrega.EstadoEntrega.FALHOU,
+            ):
+                return Response(
+                    {"erro": "Esta entrega já foi encerrada.", "codigo": "ALREADY_CLOSED"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             cache_key = f"delivery:arrived_at:{pedido.id}"
             timestamp_chegada = cache.get(cache_key)
@@ -470,6 +621,12 @@ class DeliveryReportAbsenceView(APIView):
             except Exception:
                 pedido.estado = Pedido.EstadoPedido.FALHA_ENTREGA
                 pedido.save(update_fields=["estado"])
+                EventoPedido.objects.create(
+                    pedido=pedido,
+                    tipo_evento=EventoPedido.TipoEvento.DELIVERY_FAILED,
+                    autor=f"estafeta:{estafeta.id}",
+                    dados_adicionais=dados_falha,
+                )
 
             try:
                 PaymentGatewayIntegrationService.capturar_pagamento_final(
@@ -489,13 +646,13 @@ class DeliveryReportAbsenceView(APIView):
                 + (entrega.bonus_espera_centimos or 0)
             )
 
-            estafeta.saldo_carteira += pago_estafeta
-            estafeta.save(update_fields=["saldo_carteira"])
-
             ja_liquidado = LivroRazaoLedger.objects.filter(
                 referencia_pedido=pedido,
                 conta_destino=LivroRazaoLedger.ContaContabil.ESTAFETA,
             ).exists()
+            if not ja_liquidado:
+                estafeta.saldo_carteira += pago_estafeta
+                estafeta.save(update_fields=["saldo_carteira"])
             if not ja_liquidado:
                 if pago_parceiro > 0:
                     try:
@@ -545,59 +702,70 @@ class DeliveryReportAbsenceView(APIView):
 # 5. ENDPOINTS DE PERFIL, DISPONIBILIDADE E CARTEIRA DO ESTAFETA (RN-082 a RN-089)
 # ==============================================================================
 
-def _resolver_estafeta(request: Request) -> Estafeta | None:
-    """Resolve o perfil de estafeta autenticado ou cria/devolve o perfil de estafeta ativo."""
+def _resolver_estafeta(request: Request, *, allow_create: bool = False) -> Estafeta | None:
+    """Resolve o perfil de estafeta autenticado sem expor perfis alheios a anónimos nem reaprovar contas suspensas."""
     user = getattr(request, "user", None)
-    if user and user.is_authenticated:
-        estafeta = getattr(user, "perfil_estafeta", None)
-        if estafeta:
-            if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO:
-                estafeta.status_onboarding = Estafeta.StatusOnboarding.APROVADO
-                estafeta.save(update_fields=["status_onboarding"])
-            return estafeta
+    if not (user and getattr(user, "is_authenticated", False)):
+        return None
+
+    estafeta = Estafeta.objects.select_related("utilizador").filter(utilizador=user).first()
+    if estafeta:
+        return estafeta
+
+    is_privileged = bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+    if allow_create and (is_privileged or getattr(user, "tipo_utilizador", "") == "ESTAFETA"):
         estafeta, _ = Estafeta.objects.get_or_create(
             utilizador=user,
             defaults={
                 "tipo_veiculo": Estafeta.TipoVeiculo.MOTA,
-                "marca_modelo_veiculo": "Haojue 125",
-                "matricula_veiculo": "LD-44-99-AF",
                 "status_onboarding": Estafeta.StatusOnboarding.APROVADO,
-                "carta_conducao": "LD-90234-A",
-                "banco_nome": "Banco Angolano de Investimentos (BAI)",
-                "iban": "AO06.0040.0000.1234.5678.9012.3",
-                "numero_conta": "0040.0000.1234.5678",
-                "nif": "009842180LA042",
-                "score_reputacao": Decimal("4.95"),
+                "score_reputacao": Decimal("5.00"),
                 "saldo_carteira": 0,
-                "is_online": True,
+                "is_online": False,
                 "ultima_geolocalizacao": Point(13.2343, -8.8368, srid=4326),
             },
         )
         return estafeta
 
-    estafeta = Estafeta.objects.filter(status_onboarding=Estafeta.StatusOnboarding.APROVADO).first()
-    if estafeta:
-        return estafeta
-    return Estafeta.objects.first()
+    return None
 
 
-def _resolver_entrega_por_id(raw_id: Any, estafeta: Estafeta | None = None) -> Entrega | None:
-    """Resolve uma Entrega pelo pedido_id, entrega_id ou devolve a entrega ativa atual do estafeta."""
-    if raw_id:
+def _resolver_entrega_por_id(
+    raw_id: Any,
+    estafeta: Estafeta | None = None,
+    *,
+    require_owner: bool = False,
+    is_staff: bool = False,
+) -> Entrega | None:
+    """Resolve uma Entrega pelo pedido_id ou entrega_id com controlo estrito de posse."""
+    if raw_id is not None and str(raw_id).strip() != "":
         raw_str = str(raw_id).strip()
         try:
             uid = uuid.UUID(raw_str)
-            entrega = Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente").filter(pedido_id=uid).first()
-            if not entrega:
-                entrega = Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente").filter(pk=uid).first()
-            if entrega:
-                return entrega
         except (ValueError, TypeError):
-            pass
+            return None
+
+        entrega = (
+            Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente", "estafeta")
+            .filter(pedido_id=uid)
+            .first()
+        )
+        if not entrega:
+            entrega = (
+                Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente", "estafeta")
+                .filter(pk=uid)
+                .first()
+            )
+        if not entrega:
+            return None
+        if require_owner and not is_staff:
+            if not estafeta or entrega.estafeta_id != estafeta.id:
+                return None
+        return entrega
 
     if estafeta:
         return (
-            Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente")
+            Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente", "estafeta")
             .filter(
                 estafeta=estafeta,
                 estado_logistico__in=[
@@ -741,7 +909,6 @@ def _serializar_corrida_ativa(entrega: Entrega, estafeta: Estafeta) -> dict[str,
         "estado_logistico": entrega.estado_logistico,
         "estado_pedido": getattr(pedido, "estado", "ATRIBUIDO"),
         "etapa_atual": etapa_atual,
-        "pin_entrega": entrega.pin_entrega,
         "data_criacao": data_criacao_iso,
         "loja": {
             "id": str(loja.id) if loja else "",
@@ -799,32 +966,37 @@ class CourierOnboardingView(APIView):
     Submete ou atualiza a candidatura documental, dados da viatura e dados bancários do estafeta (RN-082).
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def post(self, request: Request) -> Response:
-        estafeta = _resolver_estafeta(request)
+        estafeta = _resolver_estafeta(request, allow_create=True)
         if not estafeta:
-            from apps.accounts.models import CustomUser
-            telemovel = str(request.data.get("telemovel") or "+244923111222").strip()
-            u, _ = CustomUser.objects.get_or_create(
-                telemovel=telemovel,
-                defaults={
-                    "nome": str(request.data.get("nome") or "Estafeta Condutor").strip(),
-                    "email": f"estafeta_{telemovel.replace('+', '')}@delivery.ao",
-                    "tipo_utilizador": "ESTAFETA",
-                },
+            return Response(
+                {"erro": "Apenas estafetas autenticados podem submeter o onboarding.", "codigo": "NOT_A_COURIER"},
+                status=status.HTTP_403_FORBIDDEN,
             )
-            estafeta, _ = Estafeta.objects.get_or_create(utilizador=u)
+
+        is_staff = _is_staff_user(request)
+        if _is_courier_suspended(estafeta) and not is_staff:
+            return Response(
+                {"erro": "Conta de estafeta suspensa. Contacte o suporte.", "codigo": "COURIER_SUSPENDED"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if "tipo_veiculo" in request.data and request.data.get("tipo_veiculo") is not None:
+            tipo_veiculo = str(request.data.get("tipo_veiculo") or "").strip().upper()
+            if tipo_veiculo not in Estafeta.TipoVeiculo.values:
+                return Response(
+                    {"erro": "Tipo de veículo inválido. Use MOTA, CARRO ou BICICLETA.", "codigo": "INVALID_VEHICLE_TYPE"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            estafeta.tipo_veiculo = tipo_veiculo
 
         u = estafeta.utilizador
         nome = request.data.get("nome")
         if isinstance(nome, str) and nome.strip():
             u.nome = nome.strip()
             u.save(update_fields=["nome"])
-
-        tipo_veiculo = str(request.data.get("tipo_veiculo") or "MOTA").upper()
-        if tipo_veiculo in Estafeta.TipoVeiculo.values:
-            estafeta.tipo_veiculo = tipo_veiculo
 
         for campo in (
             "carta_conducao",
@@ -841,11 +1013,11 @@ class CourierOnboardingView(APIView):
             if isinstance(val, str) and val.strip():
                 setattr(estafeta, campo, val.strip())
 
-        # Aprova automaticamente ou mantém estado conforme parâmetro
-        aprovar_direto = request.data.get("auto_approve", True)
-        estafeta.status_onboarding = (
-            Estafeta.StatusOnboarding.APROVADO if aprovar_direto else Estafeta.StatusOnboarding.PENDENTE
-        )
+        if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO:
+            aprovar_direto = bool(request.data.get("auto_approve", True))
+            estafeta.status_onboarding = (
+                Estafeta.StatusOnboarding.APROVADO if aprovar_direto else Estafeta.StatusOnboarding.PENDENTE
+            )
         estafeta.save()
 
         return CourierProfileMeView().get(request)
@@ -857,35 +1029,14 @@ class CourierProfileMeView(APIView):
     Retorna e atualiza todos os dados reais do perfil, viatura, documentos e dados bancários do estafeta.
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def get(self, request: Request) -> Response:
-        estafeta = _resolver_estafeta(request)
+        estafeta = _resolver_estafeta(request, allow_create=True)
         if not estafeta:
-            from apps.accounts.models import CustomUser
-            u, _ = CustomUser.objects.get_or_create(
-                telemovel="+244923111222",
-                defaults={
-                    "nome": "Mateus Sebastião",
-                    "email": "estafeta@delivery.ao",
-                    "tipo_utilizador": "ESTAFETA",
-                },
-            )
-            estafeta, _ = Estafeta.objects.get_or_create(
-                utilizador=u,
-                defaults={
-                    "tipo_veiculo": Estafeta.TipoVeiculo.MOTA,
-                    "marca_modelo_veiculo": "Haojue 125",
-                    "matricula_veiculo": "LD-44-99-AF",
-                    "status_onboarding": Estafeta.StatusOnboarding.APROVADO,
-                    "carta_conducao": "LD-90234-A",
-                    "banco_nome": "Banco Angolano de Investimentos (BAI)",
-                    "iban": "AO06.0040.0000.1234.5678.9012.3",
-                    "numero_conta": "0040.0000.1234.5678",
-                    "nif": "009842180LA042",
-                    "score_reputacao": Decimal("4.95"),
-                    "saldo_carteira": 0,
-                },
+            return Response(
+                {"erro": "Perfil de estafeta não encontrado para este utilizador.", "codigo": "NOT_A_COURIER"},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         u = estafeta.utilizador
@@ -933,19 +1084,19 @@ class CourierProfileMeView(APIView):
         return Response(
             {
                 "id": str(estafeta.id),
-                "nome": getattr(u, "nome", "Estafeta Ango-iFood") or "Estafeta Ango-iFood",
-                "telemovel": getattr(u, "telemovel", "+244 923 000 000") or "+244 923 000 000",
-                "email": getattr(u, "email", "estafeta@delivery.ao") or "estafeta@delivery.ao",
+                "nome": getattr(u, "nome", "") or getattr(u, "email", "") or "Estafeta",
+                "telemovel": getattr(u, "telemovel", "") or "",
+                "email": getattr(u, "email", "") or "",
                 "tipo_veiculo": estafeta.tipo_veiculo,
-                "marca_modelo_veiculo": estafeta.marca_modelo_veiculo or "Haojue 125",
-                "matricula_veiculo": estafeta.matricula_veiculo or "LD-44-99-AF",
-                "carta_conducao": estafeta.carta_conducao or "LD-90234-A",
+                "marca_modelo_veiculo": estafeta.marca_modelo_veiculo or "",
+                "matricula_veiculo": estafeta.matricula_veiculo or "",
+                "carta_conducao": estafeta.carta_conducao or "",
                 "carta_conducao_url": estafeta.carta_conducao_url or "",
                 "documentos_veiculo_url": estafeta.documentos_veiculo_url or "",
-                "nif": estafeta.nif or "009842180LA042",
-                "banco_nome": estafeta.banco_nome or "Banco Angolano de Investimentos (BAI)",
-                "numero_conta": estafeta.numero_conta or "0040.0000.1234.5678",
-                "iban": estafeta.iban or "AO06.0040.0000.1234.5678.9012.3",
+                "nif": estafeta.nif or "",
+                "banco_nome": estafeta.banco_nome or "",
+                "numero_conta": estafeta.numero_conta or "",
+                "iban": estafeta.iban or "",
                 "navegador_padrao": estafeta.navegador_padrao or "OSRM_INTEGRADO",
                 "status_onboarding": estafeta.status_onboarding,
                 "is_online": estafeta.is_online,
@@ -962,26 +1113,50 @@ class CourierProfileMeView(APIView):
         )
 
     def patch(self, request: Request) -> Response:
-        estafeta = _resolver_estafeta(request)
+        estafeta = _resolver_estafeta(request, allow_create=True)
         if not estafeta:
             return Response({"erro": "Estafeta não encontrado."}, status=status.HTTP_404_NOT_FOUND)
 
+        is_staff = _is_staff_user(request)
+        if _is_courier_suspended(estafeta) and not is_staff:
+            return Response(
+                {"erro": "Conta de estafeta suspensa. Contacte o suporte.", "codigo": "COURIER_SUSPENDED"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if "tipo_veiculo" in request.data and request.data.get("tipo_veiculo") is not None:
+            tv = str(request.data.get("tipo_veiculo") or "").strip().upper()
+            if tv not in Estafeta.TipoVeiculo.values:
+                return Response(
+                    {"erro": "Tipo de veículo inválido. Use MOTA, CARRO ou BICICLETA.", "codigo": "INVALID_VEHICLE_TYPE"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            estafeta.tipo_veiculo = tv
+
+        if "navegador_padrao" in request.data and request.data.get("navegador_padrao") is not None:
+            nav = str(request.data.get("navegador_padrao") or "").strip().upper()
+            if nav not in ("OSRM_INTEGRADO", "GOOGLE_MAPS", "WAZE"):
+                return Response(
+                    {"erro": "Navegador padrão inválido.", "codigo": "INVALID_NAVIGATOR"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            estafeta.navegador_padrao = nav
+
+        if "status_onboarding" in request.data and request.data.get("status_onboarding") is not None:
+            if not is_staff:
+                return Response(
+                    {"erro": "Apenas administradores podem alterar o estado de aprovação.", "codigo": "FORBIDDEN_STATUS_CHANGE"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            status_onb = str(request.data.get("status_onboarding") or "").strip().upper()
+            if status_onb in Estafeta.StatusOnboarding.values:
+                estafeta.status_onboarding = status_onb
+
         u = estafeta.utilizador
-        user_fields_updated = []
         nome = request.data.get("nome")
         if isinstance(nome, str) and nome.strip():
             u.nome = nome.strip()
-            user_fields_updated.append("nome")
-        if user_fields_updated:
-            u.save(update_fields=user_fields_updated)
-
-        tipo_veiculo = request.data.get("tipo_veiculo")
-        if isinstance(tipo_veiculo, str) and tipo_veiculo.upper() in Estafeta.TipoVeiculo.values:
-            estafeta.tipo_veiculo = tipo_veiculo.upper()
-
-        status_onb = request.data.get("status_onboarding")
-        if isinstance(status_onb, str) and status_onb.upper() in Estafeta.StatusOnboarding.values:
-            estafeta.status_onboarding = status_onb.upper()
+            u.save(update_fields=["nome"])
 
         for campo in (
             "carta_conducao",
@@ -993,11 +1168,9 @@ class CourierProfileMeView(APIView):
             "banco_nome",
             "numero_conta",
             "iban",
-            "navegador_padrao",
         ):
-            val = request.data.get(campo)
-            if isinstance(val, str) and val.strip():
-                setattr(estafeta, campo, val.strip())
+            if campo in request.data and isinstance(request.data.get(campo), str):
+                setattr(estafeta, campo, request.data.get(campo).strip())
 
         estafeta.save()
         return self.get(request)
@@ -1009,25 +1182,43 @@ class CourierAvailabilityView(APIView):
     Alterna o estafeta entre Online e Offline, persistindo a geolocalização GPS em PostGIS.
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def post(self, request: Request) -> Response:
-        estafeta = _resolver_estafeta(request)
+        estafeta = _resolver_estafeta(request, allow_create=True)
         if not estafeta:
-            return Response({"erro": "Estafeta não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"erro": "Estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
+
+        if (_is_courier_suspended(estafeta) or estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO) and not _is_staff_user(request):
+            return Response(
+                {"erro": "O perfil de estafeta não está aprovado ou encontra-se suspenso.", "codigo": "COURIER_NOT_APPROVED"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         is_online = bool(request.data.get("is_online", not estafeta.is_online))
 
-        try:
-            lat = float(request.data.get("latitude") or (estafeta.ultima_geolocalizacao.y if estafeta.ultima_geolocalizacao else -8.8368))
-            lng = float(request.data.get("longitude") or (estafeta.ultima_geolocalizacao.x if estafeta.ultima_geolocalizacao else 13.2343))
-            estafeta.ultima_geolocalizacao = Point(lng, lat, srid=4326)
-        except (ValueError, TypeError):
-            pass
+        raw_lat = request.data.get("latitude")
+        raw_lng = request.data.get("longitude")
+        update_fields = ["is_online"]
+        if raw_lat is not None and raw_lng is not None:
+            try:
+                lat = float(raw_lat)
+                lng = float(raw_lng)
+                if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+                    return Response(
+                        {"erro": "Coordenadas GPS fora dos limites válidos.", "codigo": "INVALID_COORDINATES"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                estafeta.ultima_geolocalizacao = Point(lng, lat, srid=4326)
+                update_fields.append("ultima_geolocalizacao")
+            except (ValueError, TypeError):
+                return Response(
+                    {"erro": "Coordenadas GPS inválidas.", "codigo": "INVALID_COORDINATES"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
-        estafeta.status_onboarding = Estafeta.StatusOnboarding.APROVADO
         estafeta.is_online = is_online
-        estafeta.save(update_fields=["is_online", "status_onboarding", "ultima_geolocalizacao"])
+        estafeta.save(update_fields=update_fields)
 
         return Response(
             {
@@ -1046,18 +1237,15 @@ class CourierWalletView(APIView):
     decomposição analítica das tarifas (RN-058, RN-089, RN-090) e executa levantamentos antecipados (RN-146).
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def get(self, request: Request) -> Response:
-        estafeta = _resolver_estafeta(request)
+        estafeta = _resolver_estafeta(request, allow_create=True)
         if not estafeta:
-            return Response({
-                "saldo_disponivel_centimos": 0,
-                "ganhos_hoje_centimos": 0,
-                "corridas_concluidas_hoje": 0,
-                "produtividade_semanal": [],
-                "historico": [],
-            })
+            return Response(
+                {"erro": "Perfil de estafeta não encontrado."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         agora = timezone.now()
         inicio_hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1067,7 +1255,7 @@ class CourierWalletView(APIView):
                 estado_logistico__in=[Entrega.EstadoEntrega.ENTREGUE, Entrega.EstadoEntrega.FALHOU]
             )
             .select_related("pedido", "pedido__loja", "pedido__cliente")
-            .order_by("-id")[:50]
+            .order_by("-entregue_em", "-pedido__data_criacao")[:50]
         )
 
         corridas_hoje = 0
@@ -1164,10 +1352,10 @@ class CourierWalletView(APIView):
                 "ganhos_hoje_centimos": ganhos_hoje,
                 "ganhos_hoje_kz": ganhos_hoje // 100,
                 "corridas_concluidas_hoje": corridas_hoje,
-                "banco_nome": estafeta.banco_nome or "Banco Angolano de Investimentos (BAI)",
-                "iban": estafeta.iban or "AO06.0040.0000.1234.5678.9012.3",
-                "numero_conta": estafeta.numero_conta or "0040.0000.1234.5678",
-                "nif": estafeta.nif or "009842180LA042",
+                "banco_nome": estafeta.banco_nome or "",
+                "iban": estafeta.iban or "",
+                "numero_conta": estafeta.numero_conta or "",
+                "nif": estafeta.nif or "",
                 "taxa_antecipacao_percentagem": 2.5,
                 "taxa_fixa_antecipacao_centimos": 20000,
                 "proximo_repasse_data": "Terça-feira (Ciclo Semanal Gratuito)",
@@ -1180,24 +1368,45 @@ class CourierWalletView(APIView):
     def post(self, request: Request) -> Response:
         """Solicitação de adiantamento / repasse parcial ou total para conta bancária do estafeta (RN-146)."""
         estafeta = _resolver_estafeta(request)
-        if not estafeta or estafeta.saldo_carteira <= 0:
-            return Response({"erro": "Saldo insuficiente para repasse bancário."}, status=status.HTTP_400_BAD_REQUEST)
+        if not estafeta:
+            return Response({"erro": "Perfil de estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
 
         valor_solicitado = request.data.get("valor_centimos")
-        try:
-            valor_repasse = int(valor_solicitado) if valor_solicitado is not None else estafeta.saldo_carteira
-        except (ValueError, TypeError):
-            valor_repasse = estafeta.saldo_carteira
-
-        if valor_repasse <= 0 or valor_repasse > estafeta.saldo_carteira:
-            valor_repasse = estafeta.saldo_carteira
-
-        taxa_variavel = int(round(valor_repasse * 0.025))
-        taxa_fixa = 20000  # 200 Kz
-        taxa_total = min(valor_repasse // 2, taxa_variavel + taxa_fixa)
-        valor_liquido = max(0, valor_repasse - taxa_total)
 
         with transaction.atomic():
+            estafeta = Estafeta.objects.select_for_update().get(pk=estafeta.pk)
+            if estafeta.saldo_carteira <= 0:
+                return Response(
+                    {"erro": "Saldo insuficiente para repasse bancário.", "codigo": "INSUFFICIENT_BALANCE"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if valor_solicitado is not None:
+                try:
+                    valor_repasse = int(valor_solicitado)
+                except (ValueError, TypeError):
+                    return Response(
+                        {"erro": "Valor de levantamento inválido.", "codigo": "INVALID_WITHDRAWAL_AMOUNT"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if valor_repasse <= 0:
+                    return Response(
+                        {"erro": "O valor do levantamento deve ser positivo.", "codigo": "INVALID_WITHDRAWAL_AMOUNT"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if valor_repasse > estafeta.saldo_carteira:
+                    return Response(
+                        {"erro": "O valor solicitado excede o saldo disponível.", "codigo": "INSUFFICIENT_BALANCE"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            else:
+                valor_repasse = estafeta.saldo_carteira
+
+            taxa_variavel = int(round(valor_repasse * 0.025))
+            taxa_fixa = 20000  # 200 Kz
+            taxa_total = min(valor_repasse // 2, taxa_variavel + taxa_fixa)
+            valor_liquido = max(0, valor_repasse - taxa_total)
+
             estafeta.saldo_carteira = max(0, estafeta.saldo_carteira - valor_repasse)
             estafeta.save(update_fields=["saldo_carteira"])
 
@@ -1232,7 +1441,7 @@ class CourierWalletView(APIView):
             {
                 "sucesso": True,
                 "mensagem": (
-                    f"Repasse de {valor_repasse // 100} Kz processado com sucesso para o IBAN {estafeta.iban} "
+                    f"Repasse de {valor_repasse // 100} Kz processado com sucesso para o IBAN {estafeta.iban or 'registado'} "
                     f"(Valor líquido: {valor_liquido // 100} Kz)."
                 ),
                 "valor_solicitado_centimos": valor_repasse,
@@ -1251,12 +1460,12 @@ class CourierActiveTripView(APIView):
     permitindo selecionar qualquer uma via `?entrega_id=` ou `?pedido_id=`.
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def get(self, request: Request) -> Response:
-        estafeta = _resolver_estafeta(request)
+        estafeta = _resolver_estafeta(request, allow_create=True)
         if not estafeta:
-            return Response({"has_active_trip": False, "total_active_trips": 0, "active_trips": []}, status=status.HTTP_200_OK)
+            return Response({"erro": "Perfil de estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
 
         entregas_ativas = list(
             Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente")
@@ -1307,18 +1516,28 @@ class CourierTripsListView(APIView):
     Lista corridas reais que estão prontas para recolha ou aguardando estafeta na zona.
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def get(self, request: Request) -> Response:
-        estafeta = _resolver_estafeta(request)
+        estafeta = _resolver_estafeta(request, allow_create=True)
+        if not estafeta:
+            return Response({"erro": "Perfil de estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
+
+        if (_is_courier_suspended(estafeta) or estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO) and not _is_staff_user(request):
+            return Response(
+                {"erro": "Perfil de estafeta não aprovado ou suspenso para receber corridas.", "codigo": "COURIER_NOT_APPROVED"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not estafeta.is_online:
+            return Response([], status=status.HTTP_200_OK)
+
         pedidos_disponiveis = (
             Pedido.objects.filter(
                 estado__in=[
                     Pedido.EstadoPedido.PRONTO,
                     Pedido.EstadoPedido.EM_PREPARACAO,
                     Pedido.EstadoPedido.ACEITE,
-                    Pedido.EstadoPedido.AGUARDA_PARCEIRO,
-                    Pedido.EstadoPedido.PAGAMENTO,
                 ]
             )
             .select_related("loja", "cliente")
@@ -1332,6 +1551,9 @@ class CourierTripsListView(APIView):
                 Entrega.EstadoEntrega.ENTREGUE,
                 Entrega.EstadoEntrega.FALHOU,
             ):
+                continue
+            excluidos = cache.get(f"logistics:excluded_couriers:{entrega.id}") or []
+            if str(estafeta.id) in [str(x) for x in excluidos]:
                 continue
             if entrega.estafeta_id and estafeta and entrega.estafeta_id != estafeta.id:
                 if entrega.estado_logistico in (
@@ -1440,14 +1662,21 @@ class CourierTripActionView(APIView):
     - POST /api/v1/logistics/trips/{id}/incident/     (Reporta incidente ou SOS em rota - RN-098 / RN-101)
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsCourierOrStaff]
 
     def post(self, request: Request, pk: Any, action: str) -> Response:
-        estafeta = _resolver_estafeta(request)
+        estafeta = _resolver_estafeta(request, allow_create=True)
         if not estafeta:
-            return Response({"erro": "Estafeta não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"erro": "Estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
 
-        entrega = _resolver_entrega_por_id(pk, estafeta)
+        is_staff = _is_staff_user(request)
+        if (_is_courier_suspended(estafeta) or estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO) and not is_staff:
+            return Response(
+                {"erro": "Perfil de estafeta não aprovado ou suspenso para operar.", "codigo": "COURIER_NOT_APPROVED"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        entrega = _resolver_entrega_por_id(pk, estafeta, require_owner=False, is_staff=is_staff)
         if not entrega:
             return Response({"erro": "Corrida não encontrada."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1456,13 +1685,40 @@ class CourierTripActionView(APIView):
 
         if action_lower == "accept":
             with transaction.atomic():
-                # Suporte Multi-Corridas: mantém as corridas ativas já aceites pelo estafeta
-                # e adiciona esta nova corrida à carteira de entregas em curso do estafeta.
+                entrega = (
+                    Entrega.objects.select_for_update()
+                    .select_related("pedido", "pedido__loja", "pedido__cliente")
+                    .get(pk=entrega.pk)
+                )
+                estados_despachaveis = {
+                    Pedido.EstadoPedido.PRONTO,
+                    Pedido.EstadoPedido.EM_PREPARACAO,
+                    Pedido.EstadoPedido.ACEITE,
+                    Pedido.EstadoPedido.RECOLHIDO,
+                    Pedido.EstadoPedido.EM_TRANSITO,
+                }
+                if entrega.pedido.estado not in estados_despachaveis:
+                    return Response(
+                        {"erro": "Este pedido não se encontra disponível para despacho.", "codigo": "ORDER_NOT_READY_FOR_DISPATCH"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if entrega.estado_logistico in (Entrega.EstadoEntrega.ENTREGUE, Entrega.EstadoEntrega.FALHOU):
+                    return Response(
+                        {"erro": "Esta corrida já foi encerrada.", "codigo": "TRIP_CLOSED"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if entrega.estafeta_id and entrega.estafeta_id != estafeta.id and entrega.estado_logistico != Entrega.EstadoEntrega.PENDENTE:
+                    return Response(
+                        {"erro": "Esta corrida já foi aceite por outro estafeta.", "codigo": "TRIP_ALREADY_TAKEN"},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
                 entrega.estafeta = estafeta
                 if entrega.estado_logistico == Entrega.EstadoEntrega.PENDENTE:
                     entrega.estado_logistico = Entrega.EstadoEntrega.ATRIBUIDO
                     entrega.estado_entrega = Entrega.EstadoEntrega.ATRIBUIDO
                 entrega.save(update_fields=["estafeta", "estado_logistico", "estado_entrega"])
+                cache.set(f"logistics:offer:{entrega.id}:{estafeta.id}", "ACEITE", timeout=3600)
 
             entrega.refresh_from_db()
             entregas_ativas_qs = (
@@ -1495,7 +1751,6 @@ class CourierTripActionView(APIView):
                     "mensagem": f"Corrida aceite com sucesso! ({len(todas_ativas)} corrida(s) ativa(s) em curso).",
                     "entrega_id": str(entrega.id),
                     "pedido_id": str(entrega.pedido_id),
-                    "pin_entrega": entrega.pin_entrega,
                     "total_active_trips": len(todas_ativas),
                     "active_trips": todas_ativas,
                     "corrida": corrida_serializada,
@@ -1504,17 +1759,50 @@ class CourierTripActionView(APIView):
             )
 
         elif action_lower == "reject":
-            if entrega.estafeta_id == estafeta.id:
-                entrega.estafeta = None
-                entrega.estado_logistico = Entrega.EstadoEntrega.PENDENTE
-                entrega.estado_entrega = Entrega.EstadoEntrega.PENDENTE
-                entrega.save(update_fields=["estafeta", "estado_logistico", "estado_entrega"])
+            with transaction.atomic():
+                entrega = Entrega.objects.select_for_update().get(pk=entrega.pk)
+                if entrega.estafeta_id == estafeta.id:
+                    if entrega.estado_logistico in (
+                        Entrega.EstadoEntrega.RECOLHIDO,
+                        Entrega.EstadoEntrega.EM_TRANSITO,
+                        Entrega.EstadoEntrega.ENTREGUE,
+                        Entrega.EstadoEntrega.FALHOU,
+                    ):
+                        return Response(
+                            {"erro": "Não é possível rejeitar uma corrida após recolha ou conclusão.", "codigo": "CANNOT_REJECT_AFTER_PICKUP"},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    entrega.estafeta = None
+                    entrega.estado_logistico = Entrega.EstadoEntrega.PENDENTE
+                    entrega.estado_entrega = Entrega.EstadoEntrega.PENDENTE
+                    entrega.save(update_fields=["estafeta", "estado_logistico", "estado_entrega"])
+
+            chave_excluidos = f"logistics:excluded_couriers:{entrega.id}"
+            excluidos = set(cache.get(chave_excluidos) or [])
+            excluidos.add(str(estafeta.id))
+            cache.set(chave_excluidos, list(excluidos), timeout=3600)
             return Response(
                 {"sucesso": True, "mensagem": "Oferta rejeitada. Transferida para o próximo estafeta da fila."},
                 status=status.HTTP_200_OK,
             )
 
         elif action_lower == "arrive-store":
+            if entrega.estafeta_id != estafeta.id and not is_staff:
+                return Response(
+                    {"erro": "Esta entrega pertence a outro estafeta.", "codigo": "NOT_ASSIGNED_COURIER"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if entrega.estado_logistico in (Entrega.EstadoEntrega.ENTREGUE, Entrega.EstadoEntrega.FALHOU) or entrega.pedido.estado in (
+                Pedido.EstadoPedido.ENTREGUE,
+                Pedido.EstadoPedido.CONCLUIDO,
+                Pedido.EstadoPedido.CANCELADO,
+                Pedido.EstadoPedido.REJEITADO,
+                Pedido.EstadoPedido.FALHA_ENTREGA,
+            ):
+                return Response(
+                    {"erro": "Entrega já encerrada.", "codigo": "TRIP_CLOSED"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             if not entrega.chegada_loja_em:
                 entrega.chegada_loja_em = agora
             if not entrega.estafeta_id:
@@ -1532,9 +1820,32 @@ class CourierTripActionView(APIView):
 
         elif action_lower == "pickup":
             with transaction.atomic():
+                entrega = (
+                    Entrega.objects.select_for_update()
+                    .select_related("pedido", "pedido__loja", "pedido__cliente")
+                    .get(pk=entrega.pk)
+                )
+                pedido_locked = Pedido.objects.select_for_update().get(pk=entrega.pedido_id)
+                if entrega.estafeta_id != estafeta.id and not is_staff:
+                    return Response(
+                        {"erro": "Esta entrega pertence a outro estafeta.", "codigo": "NOT_ASSIGNED_COURIER"},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                if entrega.estado_logistico in (Entrega.EstadoEntrega.ENTREGUE, Entrega.EstadoEntrega.FALHOU) or pedido_locked.estado in (
+                    Pedido.EstadoPedido.ENTREGUE,
+                    Pedido.EstadoPedido.CONCLUIDO,
+                    Pedido.EstadoPedido.CANCELADO,
+                    Pedido.EstadoPedido.REJEITADO,
+                    Pedido.EstadoPedido.FALHA_ENTREGA,
+                ):
+                    return Response(
+                        {"erro": "Entrega já encerrada.", "codigo": "TRIP_CLOSED"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
                 if not entrega.chegada_loja_em:
                     entrega.chegada_loja_em = agora - timezone.timedelta(minutes=3)
-                entrega.recolhido_em = agora
+                if not entrega.recolhido_em:
+                    entrega.recolhido_em = agora
                 minutos_espera = max(0, int((entrega.recolhido_em - entrega.chegada_loja_em).total_seconds() // 60))
                 if minutos_espera > 10 and entrega.bonus_espera_centimos == 0:
                     entrega.bonus_espera_centimos = 20000  # 200 Kz de bónus por espera > 10m (RN-089)
@@ -1544,20 +1855,20 @@ class CourierTripActionView(APIView):
                 entrega.save()
 
                 try:
-                    if entrega.pedido.estado == Pedido.EstadoPedido.PRONTO:
+                    if pedido_locked.estado == Pedido.EstadoPedido.PRONTO:
                         OrderStateMachineManager.transitar_estado(
-                            pedido_id=str(entrega.pedido_id),
+                            pedido_id=str(pedido_locked.id),
                             novo_estado=Pedido.EstadoPedido.RECOLHIDO,
                             ator=f"estafeta:{estafeta.id}",
                         )
                     OrderStateMachineManager.transitar_estado(
-                        pedido_id=str(entrega.pedido_id),
+                        pedido_id=str(pedido_locked.id),
                         novo_estado=Pedido.EstadoPedido.EM_TRANSITO,
                         ator=f"estafeta:{estafeta.id}",
                     )
                 except Exception:
-                    entrega.pedido.estado = Pedido.EstadoPedido.EM_TRANSITO
-                    entrega.pedido.save(update_fields=["estado"])
+                    pedido_locked.estado = Pedido.EstadoPedido.EM_TRANSITO
+                    pedido_locked.save(update_fields=["estado"])
 
             entrega.refresh_from_db()
             return Response(
@@ -1572,20 +1883,56 @@ class CourierTripActionView(APIView):
             )
 
         elif action_lower == "incident":
-            motivo = str(request.data.get("motivo") or "Incidente técnico / avaria reportada pelo estafeta em rota.")
+            if entrega.estafeta_id != estafeta.id and not is_staff:
+                return Response(
+                    {"erro": "Esta entrega pertence a outro estafeta.", "codigo": "NOT_ASSIGNED_COURIER"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if entrega.estado_logistico in (Entrega.EstadoEntrega.ENTREGUE, Entrega.EstadoEntrega.FALHOU) or entrega.pedido.estado in (
+                Pedido.EstadoPedido.ENTREGUE,
+                Pedido.EstadoPedido.CONCLUIDO,
+                Pedido.EstadoPedido.CANCELADO,
+                Pedido.EstadoPedido.REJEITADO,
+                Pedido.EstadoPedido.FALHA_ENTREGA,
+            ):
+                return Response(
+                    {"erro": "Entrega já encerrada.", "codigo": "TRIP_CLOSED"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            tipo_inc = str(request.data.get("tipo_incidente") or "").strip()
+            desc_inc = str(request.data.get("descricao") or "").strip()
+            motivo_raw = str(request.data.get("motivo") or "").strip()
+            partes = [p for p in (tipo_inc, desc_inc, motivo_raw) if p]
+            motivo = " — ".join(partes) if partes else "Incidente técnico / avaria reportada pelo estafeta em rota."
+
             libertar_corrida = bool(request.data.get("libertar_corrida", True))
-            entrega.motivo_incidente = motivo
-            if libertar_corrida and entrega.estado_logistico == Entrega.EstadoEntrega.ATRIBUIDO:
-                # Se ainda não recolheu os produtos na loja, liberta a corrida para outro estafeta (RN-098)
-                entrega.estafeta = None
-                entrega.estado_logistico = Entrega.EstadoEntrega.PENDENTE
-                entrega.estado_entrega = Entrega.EstadoEntrega.PENDENTE
-                entrega.chegada_loja_em = None
-                entrega.save()
-                msg = "Incidente reportado! A corrida foi reencaminhada automaticamente para outro estafeta disponível (RN-098)."
-            else:
-                entrega.save(update_fields=["motivo_incidente"])
-                msg = "Alerta SOS / Incidente registado! A equipa de operações foi notificada com a sua localização GPS."
+            with transaction.atomic():
+                entrega = Entrega.objects.select_for_update().select_related("pedido").get(pk=entrega.pk)
+                entrega.motivo_incidente = motivo
+                if libertar_corrida and entrega.estado_logistico == Entrega.EstadoEntrega.ATRIBUIDO:
+                    # Se ainda não recolheu os produtos na loja, liberta a corrida para outro estafeta (RN-098)
+                    entrega.estafeta = None
+                    entrega.estado_logistico = Entrega.EstadoEntrega.PENDENTE
+                    entrega.estado_entrega = Entrega.EstadoEntrega.PENDENTE
+                    entrega.chegada_loja_em = None
+                    entrega.save()
+                    msg = "Incidente reportado! A corrida foi reencaminhada automaticamente para outro estafeta disponível (RN-098)."
+                else:
+                    entrega.save(update_fields=["motivo_incidente"])
+                    msg = "Alerta SOS / Incidente registado! A equipa de operações foi notificada com a sua localização GPS."
+
+                EventoPedido.objects.create(
+                    pedido=entrega.pedido,
+                    tipo_evento=EventoPedido.TipoEvento.DELIVERY_FAILED,
+                    autor=f"estafeta:{estafeta.id}",
+                    dados_adicionais={
+                        "evento": "incidente_estafeta",
+                        "tipo_incidente": tipo_inc or "INCIDENTE",
+                        "motivo": motivo,
+                        "corrida_libertada": libertar_corrida and entrega.estafeta_id is None,
+                    },
+                )
 
             return Response(
                 {
@@ -1606,7 +1953,7 @@ class OrderTrackingTelemetryView(APIView):
     loja, cliente e resumo do pedido.
     """
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request: Request, pk: str) -> Response:
         try:
@@ -1620,6 +1967,19 @@ class OrderTrackingTelemetryView(APIView):
 
         entrega, _ = Entrega.objects.select_related("estafeta", "estafeta__utilizador").get_or_create(pedido=pedido)
         estafeta = entrega.estafeta
+
+        user = request.user
+        is_staff = bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+        is_cliente = pedido.cliente_id == user.id
+        is_parceiro = bool(pedido.loja and pedido.loja.proprietario_id == user.id)
+        is_estafeta_pedido = bool(estafeta and estafeta.utilizador_id == user.id)
+
+        if not (is_staff or is_cliente or is_parceiro or is_estafeta_pedido):
+            return Response(
+                {"erro": "Sem permissão para acompanhar este pedido."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         is_atribuido = estafeta is not None
 
         lat_loja = float(pedido.loja.geolocalizacao.y) if pedido.loja and pedido.loja.geolocalizacao else -8.8368
@@ -1733,7 +2093,7 @@ class OrderTrackingTelemetryView(APIView):
                     "quantidade_itens": max(1, qtd_itens),
                     "itens_resumo": itens_resumo,
                 },
-                "pin_entrega": entrega.pin_entrega,
+                "pin_entrega": entrega.pin_entrega if (is_cliente or is_parceiro or is_staff) else None,
                 "distancia_km": dist_km,
                 "eta_minutos": max(5, int(dist_km * 4)) if (pedido.estado in estados_em_rota or is_atribuido) else 12,
             },

@@ -243,13 +243,27 @@ class ParceiroLoja(gis_models.Model):
         else:
             data_hora_local = data_hora_atual
 
-        # 1. Lojas suspensas nunca estão abertas (RN-011, RN-019)
-        if self.estado == self.EstadoLoja.SUSPENSO:
+        # 1. Lojas pendentes ou suspensas nunca estão abertas (RN-011, RN-019)
+        if self.estado in (self.EstadoLoja.PENDENTE, self.EstadoLoja.SUSPENSO):
             return False
 
-        # Se a loja não possui horários cadastrados mas está ativa/pendente, considera aberta por padrão
+        from django.core.cache import cache
+        from django.utils.dateparse import parse_datetime
+
+        # Se a loja está pausada mas não tem horários cadastrados, verifica cache de pausa
+        if self.estado == self.EstadoLoja.PAUSADO and not self.horarios.exists():
+            pause_cache = cache.get(f"catalog:store:{self.id}:pause_status")
+            if isinstance(pause_cache, dict) and pause_cache.get("reativacao_automatica_em"):
+                dt_reat = parse_datetime(str(pause_cache["reativacao_automatica_em"]))
+                if dt_reat is not None and dt_reat <= data_hora_atual:
+                    self.estado = self.EstadoLoja.ATIVO
+                    self.save(update_fields=["estado"])
+                    cache.delete(f"catalog:store:{self.id}:pause_status")
+            return False
+
+        # Se a loja não possui horários cadastrados (ex.: fechou todos os dias), não está aberta
         if not self.horarios.exists():
-            return True
+            return False
 
         dia_atual = data_hora_local.weekday()  # 0 (Segunda-feira) a 6 (Domingo)
         dia_anterior = (dia_atual - 1) % 7
@@ -279,6 +293,7 @@ class ParceiroLoja(gis_models.Model):
             # Reativa automaticamente a loja após o término do prazo da pausa temporária (RN-013)
             self.estado = self.EstadoLoja.ATIVO
             self.save(update_fields=["estado"])
+            cache.delete(f"catalog:store:{self.id}:pause_status")
 
         # 3. Avalia se algum turno cobre a hora atual e não está em pausa temporária ativa (RN-012, RN-013)
         for horario in horarios:

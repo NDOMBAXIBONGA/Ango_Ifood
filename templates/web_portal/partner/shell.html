@@ -1,7 +1,7 @@
 {% extends "web_portal/base.html" %}
 {% load static %}
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/partner.css' %}" />
+<link rel="stylesheet" href="{% static 'css/partner.css' %}?v=13" />
 {% endblock %}
 
 {% block shell_header %}
@@ -62,6 +62,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/modules/partner_shell.js' %}"></script>
+<script src="{% static 'js/modules/partner_shell.js' %}?v=13"></script>
 {% block partner_js %}{% endblock %}
 {% endblock %}

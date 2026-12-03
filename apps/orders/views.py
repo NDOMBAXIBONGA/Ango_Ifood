@@ -24,11 +24,13 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from apps.catalog.models import ParceiroLoja
+from apps.catalog.permissions import IsActivePartner
 from apps.orders.models import EventoPedido, LinhaPedido, LinhaPedidoOpcao, Pedido
 from apps.orders.serializers import (
     CheckoutConfirmInputSerializer,
@@ -626,33 +628,50 @@ class PartnerOrderViewSet(viewsets.ViewSet):
     - `POST /api/v1/partner/store/orders/<id>/accept/`: Aceita o pedido com estimativa de tempo (RN-077)
     - `POST /api/v1/partner/store/orders/<id>/ready/`: Sinaliza que o pedido está pronto para recolha (RN-078)
     - `POST /api/v1/partner/store/orders/<id>/reject/`: Rejeita o pedido com motivo obrigatório (RN-076)
+    - `POST /api/v1/partner/store/orders/<id>/cancel/`: Cancela pedido ativo com motivo obrigatório
     """
 
-    authentication_classes = [OptionalJWTAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsActivePartner]
 
-    def _resolver_loja(self, request: Request) -> ParceiroLoja | None:
+    def _resolver_loja(self, request: Request) -> ParceiroLoja:
+        user = getattr(request, "user", None)
+        if not user or not getattr(user, "is_authenticated", False):
+            raise PermissionDenied(_("RN-011: Autenticação de parceiro obrigatória."))
+
         loja_id = request.headers.get("X-Store-ID") or request.query_params.get("loja_id")
-        if loja_id:
-            try:
-                loja = ParceiroLoja.objects.filter(pk=loja_id).first()
-                if loja:
-                    return loja
-            except Exception:
-                pass
-        if request.user and request.user.is_authenticated:
-            try:
-                loja = request.user.lojas_geridas.first()
-                if loja:
-                    return loja
-            except Exception:
-                pass
-        return ParceiroLoja.objects.first()
+        loja_req = getattr(request, "parceiro_loja", None)
+        if loja_req is not None and (not loja_id or str(loja_req.pk) == str(loja_id)):
+            return loja_req
+
+        is_staff = bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+        if is_staff:
+            qs = ParceiroLoja.objects.all()
+            if loja_id:
+                try:
+                    loja = qs.filter(pk=loja_id).first()
+                    if loja:
+                        return loja
+                except Exception:
+                    pass
+            loja = qs.filter(proprietario=user).first() or qs.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).first()
+            if loja:
+                return loja
+        else:
+            qs = ParceiroLoja.objects.filter(proprietario=user)
+            if loja_id:
+                try:
+                    loja = qs.filter(pk=loja_id).first()
+                except Exception:
+                    loja = None
+            else:
+                loja = qs.first()
+            if loja:
+                return loja
+
+        raise PermissionDenied(_("RN-011: Nenhuma loja parceira vinculada a este utilizador."))
 
     def list(self, request: Request) -> Response:
         loja = self._resolver_loja(request)
-        if not loja:
-            return Response([])
 
         is_historico = request.query_params.get("historico") == "true"
         if is_historico:
@@ -680,6 +699,10 @@ class PartnerOrderViewSet(viewsets.ViewSet):
             .prefetch_related("linhas__item", "linhas__opcoes_selecionadas__opcao")
             .order_by("-data_criacao")[:50]
         )
+
+        dados_banco = loja.dados_bancarios if isinstance(loja.dados_bancarios, dict) else {}
+        tempo_prep_padrao = int(dados_banco.get("tempo_preparacao_minutos") or 25)
+        sla_total_segundos = 180
 
         dados_pedidos = []
         for p in pedidos_qs:
@@ -711,7 +734,7 @@ class PartnerOrderViewSet(viewsets.ViewSet):
 
             num_exibicao = str(p.id).replace("-", "")[:4].upper()
             data_cri = getattr(p, "data_criacao", None) or getattr(p, "criado_em", None) or timezone.now()
-            expira_em = data_cri + timezone.timedelta(minutes=3)
+            expira_em = data_cri + timezone.timedelta(seconds=sla_total_segundos)
 
             dados_pedidos.append({
                 "pedido_id": str(p.id),
@@ -719,42 +742,82 @@ class PartnerOrderViewSet(viewsets.ViewSet):
                 "nome_cliente": nome_cli,
                 "estado": p.estado,
                 "subtotal_centimos": p.subtotal,
+                "taxa_entrega_centimos": p.taxa_entrega,
                 "total_cobrado_centimos": p.total_cobrado,
-                "tempo_preparacao_padrao_minutos": 20,
+                "tempo_preparacao_padrao_minutos": tempo_prep_padrao,
+                "sla_total_segundos": sla_total_segundos,
                 "recebido_em": data_cri.isoformat(),
                 "expira_em": expira_em.isoformat(),
                 "is_aguardando": p.estado in (Pedido.EstadoPedido.PAGAMENTO, Pedido.EstadoPedido.AGUARDA_PARCEIRO),
                 "is_em_preparacao": p.estado in (Pedido.EstadoPedido.ACEITE, Pedido.EstadoPedido.EM_PREPARACAO),
                 "is_pronto": p.estado == Pedido.EstadoPedido.PRONTO,
-                "is_entregue": p.estado == Pedido.EstadoPedido.ENTREGUE,
-                "is_cancelado": p.estado == Pedido.EstadoPedido.CANCELADO,
+                "is_entregue": p.estado in (Pedido.EstadoPedido.ENTREGUE, Pedido.EstadoPedido.CONCLUIDO),
+                "is_cancelado": p.estado in (Pedido.EstadoPedido.CANCELADO, Pedido.EstadoPedido.REJEITADO),
                 "itens": itens_lista,
             })
 
         return Response(dados_pedidos, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="accept")
+    @transaction.atomic
     def accept_order(self, request: Request, pk: str | None = None) -> Response:
-        pedido = get_object_or_404(Pedido, pk=pk)
-        tempo_min = int(request.data.get("tempo_preparacao_minutos") or 20)
+        loja = self._resolver_loja(request)
+        pedido = get_object_or_404(Pedido, pk=pk, loja=loja)
+
+        raw_tempo = request.data.get("tempo_preparacao_minutos", 25)
         try:
-            if pedido.estado in (Pedido.EstadoPedido.PAGAMENTO, Pedido.EstadoPedido.AGUARDA_PARCEIRO):
-                pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
-                    pedido_id=pedido.id,
-                    novo_estado=Pedido.EstadoPedido.ACEITE,
-                    ator="parceiro:kds",
-                    dados_adicionais={"tempo_preparacao_minutos": tempo_min},
-                )
-            if pedido.estado == Pedido.EstadoPedido.ACEITE:
-                pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
-                    pedido_id=pedido.id,
-                    novo_estado=Pedido.EstadoPedido.EM_PREPARACAO,
-                    ator="parceiro:kds",
-                    dados_adicionais={"tempo_preparacao_minutos": tempo_min},
-                )
-        except Exception:
-            pedido.estado = Pedido.EstadoPedido.EM_PREPARACAO
-            pedido.save(update_fields=["estado"])
+            tempo_min = int(raw_tempo)
+        except (ValueError, TypeError) as exc:
+            raise ValidationError(
+                {"tempo_preparacao_minutos": _("Informe um tempo de preparação válido em minutos.")}
+            ) from exc
+        if tempo_min < 5 or tempo_min > 180:
+            raise ValidationError(
+                {"tempo_preparacao_minutos": _("O tempo de preparação deve estar entre 5 e 180 minutos.")}
+            )
+
+        estados_aceitaveis = {
+            Pedido.EstadoPedido.CRIADO,
+            Pedido.EstadoPedido.PAGAMENTO,
+            Pedido.EstadoPedido.AGUARDA_PARCEIRO,
+            Pedido.EstadoPedido.ACEITE,
+            Pedido.EstadoPedido.EM_PREPARACAO,
+        }
+        if pedido.estado not in estados_aceitaveis:
+            return Response(
+                {
+                    "erro": "transicao_invalida",
+                    "detalhe": _(f"Não é possível aceitar o pedido no estado '{pedido.estado}'."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if pedido.estado == Pedido.EstadoPedido.CRIADO:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
+                pedido_id=pedido.id,
+                novo_estado=Pedido.EstadoPedido.PAGAMENTO,
+                ator="parceiro:kds",
+            )
+        if pedido.estado == Pedido.EstadoPedido.PAGAMENTO:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
+                pedido_id=pedido.id,
+                novo_estado=Pedido.EstadoPedido.AGUARDA_PARCEIRO,
+                ator="parceiro:kds",
+            )
+        if pedido.estado == Pedido.EstadoPedido.AGUARDA_PARCEIRO:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
+                pedido_id=pedido.id,
+                novo_estado=Pedido.EstadoPedido.ACEITE,
+                ator="parceiro:kds",
+                dados_adicionais={"tempo_preparacao_minutos": tempo_min},
+            )
+        if pedido.estado == Pedido.EstadoPedido.ACEITE:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
+                pedido_id=pedido.id,
+                novo_estado=Pedido.EstadoPedido.EM_PREPARACAO,
+                ator="parceiro:kds",
+                dados_adicionais={"tempo_preparacao_minutos": tempo_min},
+            )
 
         return Response({
             "mensagem": f"Pedido #{str(pedido.id)[:8]} aceite! Em preparação ({tempo_min} min).",
@@ -763,23 +826,39 @@ class PartnerOrderViewSet(viewsets.ViewSet):
         }, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="ready")
+    @transaction.atomic
     def mark_ready(self, request: Request, pk: str | None = None) -> Response:
-        pedido = get_object_or_404(Pedido, pk=pk)
-        try:
-            pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
+        loja = self._resolver_loja(request)
+        pedido = get_object_or_404(Pedido, pk=pk, loja=loja)
+
+        if pedido.estado not in (
+            Pedido.EstadoPedido.ACEITE,
+            Pedido.EstadoPedido.EM_PREPARACAO,
+            Pedido.EstadoPedido.PRONTO,
+        ):
+            return Response(
+                {
+                    "erro": "transicao_invalida",
+                    "detalhe": _(f"Só é possível marcar como pronto pedidos em preparação (estado atual: '{pedido.estado}')."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if pedido.estado == Pedido.EstadoPedido.ACEITE:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
+                pedido_id=pedido.id,
+                novo_estado=Pedido.EstadoPedido.EM_PREPARACAO,
+                ator="parceiro:kds",
+            )
+        if pedido.estado == Pedido.EstadoPedido.EM_PREPARACAO:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
                 pedido_id=pedido.id,
                 novo_estado=Pedido.EstadoPedido.PRONTO,
                 ator="parceiro:kds",
             )
-        except Exception:
-            pedido.estado = Pedido.EstadoPedido.PRONTO
-            pedido.save(update_fields=["estado"])
 
-        try:
-            from apps.logistics.models import Entrega
-            Entrega.objects.get_or_create(pedido=pedido, defaults={"distancia_metros": 2600})
-        except Exception:
-            pass
+        from apps.logistics.models import Entrega
+        Entrega.objects.get_or_create(pedido=pedido, defaults={"distancia_metros": 2600})
 
         return Response({
             "mensagem": f"Pedido #{str(pedido.id)[:8]} marcado como pronto para recolha pelo estafeta!",
@@ -788,19 +867,49 @@ class PartnerOrderViewSet(viewsets.ViewSet):
         }, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="reject")
+    @transaction.atomic
     def reject_order(self, request: Request, pk: str | None = None) -> Response:
-        pedido = get_object_or_404(Pedido, pk=pk)
-        motivo = request.data.get("motivo") or "Rejeitado pelo parceiro"
-        try:
-            pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
+        loja = self._resolver_loja(request)
+        pedido = get_object_or_404(Pedido, pk=pk, loja=loja)
+
+        motivo = str(request.data.get("motivo") or "").strip()
+        if not motivo:
+            raise ValidationError(
+                {"motivo": _("RN-076: É obrigatório indicar o motivo para recusar o pedido.")}
+            )
+
+        if pedido.estado not in (
+            Pedido.EstadoPedido.CRIADO,
+            Pedido.EstadoPedido.PAGAMENTO,
+            Pedido.EstadoPedido.AGUARDA_PARCEIRO,
+        ):
+            return Response(
+                {
+                    "erro": "transicao_invalida",
+                    "detalhe": _(f"Não é possível recusar o pedido no estado '{pedido.estado}'."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if pedido.estado == Pedido.EstadoPedido.CRIADO:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
+                pedido_id=pedido.id,
+                novo_estado=Pedido.EstadoPedido.PAGAMENTO,
+                ator="parceiro:kds",
+            )
+        if pedido.estado == Pedido.EstadoPedido.PAGAMENTO:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
+                pedido_id=pedido.id,
+                novo_estado=Pedido.EstadoPedido.AGUARDA_PARCEIRO,
+                ator="parceiro:kds",
+            )
+        if pedido.estado == Pedido.EstadoPedido.AGUARDA_PARCEIRO:
+            pedido, _ev, _tr = OrderStateMachine.transitar_estado(
                 pedido_id=pedido.id,
                 novo_estado=Pedido.EstadoPedido.REJEITADO,
                 ator="parceiro:kds",
                 dados_adicionais={"motivo": motivo},
             )
-        except Exception:
-            pedido.estado = Pedido.EstadoPedido.REJEITADO
-            pedido.save(update_fields=["estado"])
 
         return Response({
             "mensagem": f"Pedido #{str(pedido.id)[:8]} rejeitado. Motivo: {motivo}.",
@@ -809,26 +918,41 @@ class PartnerOrderViewSet(viewsets.ViewSet):
         }, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="cancel")
+    @transaction.atomic
     def cancel_order(self, request: Request, pk: str | None = None) -> Response:
         """Permite ao parceiro cancelar o pedido ativamente com registo do motivo."""
-        pedido = get_object_or_404(Pedido, pk=pk)
-        motivo = request.data.get("motivo") or "Cancelado pelo parceiro"
-        try:
-            pedido, _ev_canc, _tr_canc = OrderStateMachine.transitar_estado(
-                pedido_id=pedido.id,
-                novo_estado=Pedido.EstadoPedido.CANCELADO,
-                ator="parceiro:kds",
-                dados_adicionais={"motivo_cancelamento": motivo, "origem": "parceiro_kds"},
+        loja = self._resolver_loja(request)
+        pedido = get_object_or_404(Pedido, pk=pk, loja=loja)
+
+        motivo = str(request.data.get("motivo") or "").strip()
+        if not motivo:
+            raise ValidationError(
+                {"motivo": _("É obrigatório indicar o motivo do cancelamento do pedido.")}
             )
-        except Exception:
-            pedido.estado = Pedido.EstadoPedido.CANCELADO
-            pedido.save(update_fields=["estado"])
-            EventoPedido.objects.create(
-                pedido=pedido,
-                tipo_evento=EventoPedido.TipoEvento.ORDER_CANCELLED,
-                autor="parceiro:kds",
-                dados_adicionais={"motivo_cancelamento": motivo, "origem": "parceiro_kds"},
+
+        estados_terminais = {
+            Pedido.EstadoPedido.ENTREGUE,
+            Pedido.EstadoPedido.CONCLUIDO,
+            Pedido.EstadoPedido.REEMBOLSADO,
+            Pedido.EstadoPedido.CANCELADO,
+            Pedido.EstadoPedido.REJEITADO,
+            Pedido.EstadoPedido.FALHA_ENTREGA,
+        }
+        if pedido.estado in estados_terminais:
+            return Response(
+                {
+                    "erro": "transicao_invalida",
+                    "detalhe": _(f"Não é possível cancelar um pedido no estado terminal '{pedido.estado}'."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
+
+        pedido, _ev, _tr = OrderStateMachine.transitar_estado(
+            pedido_id=pedido.id,
+            novo_estado=Pedido.EstadoPedido.CANCELADO,
+            ator="parceiro:kds",
+            dados_adicionais={"motivo_cancelamento": motivo, "origem": "parceiro_kds"},
+        )
 
         return Response({
             "mensagem": f"Pedido #{str(pedido.id)[:8]} cancelado pelo parceiro. Motivo: {motivo}.",

@@ -51,8 +51,12 @@ window.MapHelper = (() => {
   }
 
   function decodeRoutePoints(routeResp, fallbackPoints) {
-    // Suporta coordenadas GeoJSON [lng, lat] caso o backend devolva geometria OSRM
-    const coords = routeResp?.geometria?.coordinates || routeResp?.rota_coordenadas;
+    // Suporta coordenadas GeoJSON [lng, lat] em geometria_rota.coordinates ou geometria[][]
+    const coords =
+      routeResp?.geometria_rota?.coordinates
+      || (Array.isArray(routeResp?.geometria) ? routeResp.geometria : null)
+      || routeResp?.geometria?.coordinates
+      || routeResp?.rota_coordenadas;
     if (Array.isArray(coords) && coords.length > 1) {
       return coords.map((pt) => (Array.isArray(pt) ? [pt[1], pt[0]] : [pt.lat, pt.lng]));
     }

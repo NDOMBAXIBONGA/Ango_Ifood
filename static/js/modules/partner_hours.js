@@ -42,7 +42,7 @@
   }
 
   function isOvernight(openStr, closeStr) {
-    return Boolean(openStr && closeStr && closeStr <= openStr);
+    return Boolean(openStr && closeStr && closeStr < openStr);
   }
 
   function renderMatrix() {
@@ -93,13 +93,17 @@
   }
 
   async function saveHours() {
-    const horarios = schedule
-      .filter((r) => r.aberto)
-      .map((r) => ({
-        dia_semana: r.dia_semana,
-        hora_abertura: r.hora_abertura,
-        hora_fecho: r.hora_fecho,
-      }));
+    const abertos = schedule.filter((r) => r.aberto);
+    const invalidSameTime = abertos.find((r) => !r.hora_abertura || !r.hora_fecho || r.hora_abertura === r.hora_fecho);
+    if (invalidSameTime) {
+      window.UI.toast(`Defina horários distintos de abertura e fecho para ${DAYS[invalidSameTime.dia_semana]}.`, 'error');
+      return;
+    }
+    const horarios = abertos.map((r) => ({
+      dia_semana: r.dia_semana,
+      hora_abertura: r.hora_abertura,
+      hora_fecho: r.hora_fecho,
+    }));
     try {
       await window.API.put('/api/v1/partner/store/hours/', { horarios });
       window.UI.toast('Horários guardados com sucesso!', 'success');

@@ -223,24 +223,56 @@ def executar_algoritmo_despacho_logistico(
             Entrega.EstadoEntrega.EM_TRANSITO,
         ]
 
-        qs_candidatos = (
+        from django.db import connection
+        is_postgis = connection.vendor == "postgresql"
+
+        qs_base = (
             Estafeta.objects.filter(
                 status_onboarding=Estafeta.StatusOnboarding.APROVADO,
                 is_online=True,
                 ultima_geolocalizacao__isnull=False,
-                ultima_geolocalizacao__distance_lte=(ponto_loja, D(m=raio_atual)),
             )
             .exclude(id__in=estafetas_excluidos)
-            .annotate(
-                distancia_calculada=Distance("ultima_geolocalizacao", ponto_loja),
-                corridas_ativas=Count(
-                    "entregas",
-                    filter=Q(entregas__estado_entrega__in=estados_ativos_corrida),
-                ),
-            )
-            .filter(corridas_ativas__lt=1)  # RN-084: Sem exceder capacidade simultânea
-            .select_related("utilizador")
         )
+
+        if is_postgis:
+            qs_candidatos = (
+                qs_base.filter(ultima_geolocalizacao__distance_lte=(ponto_loja, D(m=raio_atual)))
+                .annotate(
+                    distancia_calculada=Distance("ultima_geolocalizacao", ponto_loja),
+                    corridas_ativas=Count(
+                        "entregas",
+                        filter=Q(entregas__estado_entrega__in=estados_ativos_corrida),
+                    ),
+                )
+                .filter(corridas_ativas__lt=1)  # RN-084: Sem exceder capacidade simultânea
+                .select_related("utilizador")
+            )
+        else:
+            from apps.logistics.services.routing import calcular_distancia_haversine
+
+            candidatos_sqlite = (
+                qs_base.annotate(
+                    corridas_ativas=Count(
+                        "entregas",
+                        filter=Q(entregas__estado_entrega__in=estados_ativos_corrida),
+                    ),
+                )
+                .filter(corridas_ativas__lt=1)
+                .select_related("utilizador")
+            )
+            qs_candidatos = []
+            for est_cand in candidatos_sqlite:
+                km_cand = calcular_distancia_haversine(
+                    float(ponto_loja.y),
+                    float(ponto_loja.x),
+                    float(est_cand.ultima_geolocalizacao.y),
+                    float(est_cand.ultima_geolocalizacao.x),
+                )
+                dist_m_cand = km_cand * 1000.0
+                if dist_m_cand <= float(raio_atual):
+                    est_cand._distancia_m_fallback = dist_m_cand
+                    qs_candidatos.append(est_cand)
 
         # RN-044 / RN-084: Conformidade com restrição de idade para bebidas alcoólicas
         pedido_tem_alcool = _pedido_contem_artigos_restritos(pedido)
@@ -261,6 +293,8 @@ def executar_algoritmo_despacho_logistico(
             dist_obj = getattr(estafeta, "distancia_calculada", None)
             if dist_obj is not None and hasattr(dist_obj, "m"):
                 distancia_metros = float(dist_obj.m)
+            elif hasattr(estafeta, "_distancia_m_fallback"):
+                distancia_metros = float(estafeta._distancia_m_fallback)
             else:
                 distancia_metros = float(raio_atual)
 

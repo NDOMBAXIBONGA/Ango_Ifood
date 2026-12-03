@@ -38,19 +38,17 @@ class DiscoveryQueryParamsSerializer(serializers.Serializer):
     lat = serializers.FloatField(
         min_value=-90.0,
         max_value=90.0,
-        required=False,
-        default=-8.8368,
+        required=True,
         help_text=_("RN-025: Latitude da morada do cliente em graus decimais (WGS84 / SRID 4326)."),
     )
     lng = serializers.FloatField(
         min_value=-180.0,
         max_value=180.0,
-        required=False,
-        default=13.2343,
+        required=True,
         help_text=_("RN-025: Longitude da morada do cliente em graus decimais (WGS84 / SRID 4326)."),
     )
     show_closed = serializers.BooleanField(
-        default=True,
+        default=False,
         required=False,
         help_text=_(
             "RN-026: Se True, inclui lojas fechadas enviando-as para o fim da ordenação. "
@@ -122,7 +120,7 @@ class DiscoveryQueryParamsSerializer(serializers.Serializer):
             else:
                 attrs["show_closed"] = bool(val)
         else:
-            attrs["show_closed"] = True
+            attrs["show_closed"] = False
 
         if "score_min" in attrs and "avaliacao_min" not in attrs:
             attrs["avaliacao_min"] = attrs["score_min"]
@@ -137,15 +135,20 @@ class DiscoveryQueryParamsSerializer(serializers.Serializer):
         return attrs
 
 
-def sanitizar_url_midia_absoluta(url: str | None) -> str:
-    """Garante que qualquer caminho de mídia relativo ou HTTP seja transformado em URI absoluta HTTPS."""
+def sanitizar_url_midia_absoluta(url: str | None, request: Any = None) -> str:
+    """Garante que URLs de mídia funcionem em qualquer domínio e promove HTTP legado para HTTPS no Render."""
     if not url:
         return ""
     u = str(url).strip()
     if not u:
         return ""
     if u.startswith("/media/"):
-        return f"https://ango-ifood.onrender.com{u}"
+        if request is not None:
+            abs_u = request.build_absolute_uri(u)
+            if "onrender.com" in abs_u and abs_u.startswith("http://"):
+                return abs_u.replace("http://", "https://", 1)
+            return abs_u
+        return u
     if u.startswith("http://ango-ifood.onrender.com"):
         return u.replace("http://", "https://", 1)
     return u
@@ -756,8 +759,9 @@ class PartnerStorePauseStatusSerializer(serializers.Serializer):
     )
     duracao_minutos = serializers.IntegerField(
         required=False,
+        allow_null=True,
         default=30,
-        min_value=1,
+        min_value=0,
         max_value=1440,  # Máximo de 24 horas (1 dia) para pausa temporária
         help_text=_("RN-013: Duração da pausa em minutos (1 a 1440 minutos). Obrigatório se is_pausa_temporaria=True."),
     )

@@ -24,24 +24,33 @@ document.addEventListener('DOMContentLoaded', () => {
     const resCfg = v.config_reservas || {};
     const loc = v.localizacao_contacto || {};
     const heroImg = window.UI.resolveMediaUrl(home.hero_imagem_url) || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1200';
+    const logoImg = window.UI.resolveMediaUrl(home.logo_url);
+    const acceptsReservations = home.aceita_reservas !== false && resCfg.aceita_reservas !== false;
     const horarios = storeData.horarios || [];
+
+    if (activeTab === 'reservas' && !acceptsReservations) {
+      activeTab = 'home';
+    }
 
     root.innerHTML = `
       <div class="hero-banner-card mb-3">
         <img src="${window.UI.escapeHtml(heroImg)}" alt="${window.UI.escapeHtml(storeData.nome_loja)}" />
         <div class="hero-banner-overlay">
           <div class="flex items-center justify-between flex-wrap gap-2">
-            <div>
-              <div class="flex items-center gap-2 mb-1">
-                <span class="badge ${storeData.is_aberta ? 'badge-success' : 'badge-danger'}">${storeData.is_aberta ? '🟢 Aberta Agora' : '🔴 Fechada'}</span>
-                <span class="badge badge-warning">★ ${window.UI.escapeHtml(storeData.score_reputacao || '5.00')}</span>
+            <div class="flex items-center gap-3">
+              ${logoImg ? `<img src="${window.UI.escapeHtml(logoImg)}" alt="Logo ${window.UI.escapeHtml(storeData.nome_loja)}" style="width:54px;height:54px;border-radius:12px;object-fit:cover;border:2px solid #fff;flex-shrink:0;" />` : ''}
+              <div>
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="badge ${storeData.is_aberta ? 'badge-success' : 'badge-danger'}">${storeData.is_aberta ? '🟢 Aberta Agora' : '🔴 Fechada'}</span>
+                  <span class="badge badge-warning">★ ${window.UI.escapeHtml(storeData.score_reputacao || '5.00')}</span>
+                </div>
+                <h1 style="margin:0;font-size:1.65rem;font-weight:900;">${window.UI.escapeHtml(storeData.nome_loja)}</h1>
+                <p style="margin:4px 0 0;opacity:0.9;font-size:0.9rem;">${window.UI.escapeHtml(home.slogan || storeData.morada_texto || '')}</p>
               </div>
-              <h1 style="margin:0;font-size:1.65rem;font-weight:900;">${window.UI.escapeHtml(storeData.nome_loja)}</h1>
-              <p style="margin:4px 0 0;opacity:0.9;font-size:0.9rem;">${window.UI.escapeHtml(home.slogan || storeData.morada_texto || '')}</p>
             </div>
             <div class="flex gap-2">
               <button type="button" class="btn btn-primary" onclick="window.__switchStoreTab('menu')">🍽️ Ver Cardápio</button>
-              ${home.aceita_reservas !== false ? `<button type="button" class="btn btn-secondary" onclick="window.__switchStoreTab('reservas')">🪑 Reservar Mesa</button>` : ''}
+              ${acceptsReservations ? `<button type="button" class="btn btn-secondary" onclick="window.__switchStoreTab('reservas')">🪑 Reservar Mesa</button>` : ''}
             </div>
           </div>
         </div>
@@ -51,7 +60,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <button type="button" class="tab-btn ${activeTab === 'home' ? 'active' : ''}" data-tab="home">🏠 Início & Destaques</button>
         <button type="button" class="tab-btn ${activeTab === 'menu' ? 'active' : ''}" data-tab="menu">🍽️ Cardápio</button>
         <button type="button" class="tab-btn ${activeTab === 'sobre' ? 'active' : ''}" data-tab="sobre">👨‍🍳 Sobre Nós & Galeria</button>
-        <button type="button" class="tab-btn ${activeTab === 'reservas' ? 'active' : ''}" data-tab="reservas">📅 Reservar Mesa</button>
+        ${acceptsReservations ? `<button type="button" class="tab-btn ${activeTab === 'reservas' ? 'active' : ''}" data-tab="reservas">📅 Reservar Mesa</button>` : ''}
         <button type="button" class="tab-btn ${activeTab === 'contacto' ? 'active' : ''}" data-tab="contacto">📍 Localização & Contacto</button>
       </div>
 
@@ -80,15 +89,17 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderHomeTab(container, home) {
     const destaques = home.pratos_destaque || [];
     const videoUrl = window.UI.resolveMediaUrl(home.hero_video_url);
+    const acceptsRes = home.aceita_reservas !== false && (storeData.vitrine?.config_reservas?.aceita_reservas !== false);
 
     container.innerHTML = `
+      ${home.aviso_destaque ? `<div class="card mb-3" style="background:var(--warning-bg);border-left:4px solid var(--warning);padding:12px 16px;"><strong>📢 Aviso:</strong> ${window.UI.escapeHtml(home.aviso_destaque)}</div>` : ''}
       <div class="grid-2">
         <div class="card">
           <h3 style="margin:0 0 8px;font-weight:800;">O Nosso Conceito</h3>
           <p class="text-sm text-muted" style="line-height:1.65;">${window.UI.escapeHtml(home.resumo_conceito || '')}</p>
           <div class="flex gap-2 mt-3 flex-wrap">
             <button type="button" class="btn btn-primary" onclick="window.__switchStoreTab('menu')">Fazer Pedido Online</button>
-            <button type="button" class="btn btn-secondary" onclick="window.__switchStoreTab('reservas')">Agendar Mesa</button>
+            ${acceptsRes ? `<button type="button" class="btn btn-secondary" onclick="window.__switchStoreTab('reservas')">Agendar Mesa</button>` : ''}
           </div>
         </div>
         ${videoUrl ? `
@@ -323,7 +334,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <div class="grid-2">
         <div class="card">
           <h3 style="margin:0 0 8px;font-weight:900;">${window.UI.escapeHtml(sobre.titulo_historia || 'A Nossa História')}</h3>
-          <p class="text-sm text-muted">${window.UI.escapeHtml(sobre.historia_restaurante || '')}</p>
+          <p class="text-sm text-muted">${window.UI.escapeHtml(sobre.historia_restaurante || sobre.historia || '')}</p>
           <h4 class="mt-3 mb-1">🌾 Origem dos Ingredientes</h4>
           <p class="text-sm text-muted">${window.UI.escapeHtml(sobre.origem_pratos || '')}</p>
           <h4 class="mt-3 mb-1">✨ Filosofia da Equipa</h4>

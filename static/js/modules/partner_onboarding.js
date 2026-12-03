@@ -54,6 +54,7 @@
       const compressed = await window.API.compressImageFile(file);
       const fd = new FormData();
       fd.append('arquivo', compressed);
+      fd.append('destino', targetKey);
       const res = await window.API.post('/api/v1/partner/store/upload/', fd, { isMultipart: true });
       uploadedDocs[targetKey] = res.url || '';
       if (preview) preview.innerHTML = `<span class="text-success font-bold">✓ Carregado:</span> ${window.UI.escapeHtml(res.url)}`;
@@ -104,6 +105,12 @@
 
       if (settings.status === 'fulfilled' && settings.value) {
         const st = settings.value;
+        document.getElementById('onb-nif').value = st.nif || '';
+        if (st.alvara_url) {
+          uploadedDocs.alvara = st.alvara_url;
+          const alvPrev = document.getElementById('onb-alvara-preview');
+          if (alvPrev) alvPrev.innerHTML = `<span class="text-success font-bold">✓ Guardado:</span> ${window.UI.escapeHtml(st.alvara_url)}`;
+        }
         document.getElementById('onb-tempo-preparo').value = st.tempo_preparacao_padrao_minutos || 25;
         document.getElementById('onb-raio-km').value = st.raio_entrega_km || 8;
         const db = st.dados_bancarios || {};
@@ -112,6 +119,17 @@
         document.getElementById('onb-iban').value = db.iban || '';
       }
     } catch {}
+  }
+
+  function validateStep1() {
+    const nome = document.getElementById('onb-nome-loja').value.trim();
+    const tel = document.getElementById('onb-telemovel').value.trim();
+    const morada = document.getElementById('onb-morada').value.trim();
+    if (!nome || !tel || !morada) {
+      window.UI.toast('Preencha Nome Comercial, Telemóvel e Morada Completa.', 'error');
+      return false;
+    }
+    return true;
   }
 
   async function saveStorefrontStep() {
@@ -136,13 +154,6 @@
       latitude: coords.lat,
       longitude: coords.lng,
     };
-    if (uploadedDocs.alvara || document.getElementById('onb-nif').value.trim()) {
-      vitrine.sobre_nos = {
-        ...(vitrine.sobre_nos || {}),
-        nif: document.getElementById('onb-nif').value.trim(),
-        alvara_url: uploadedDocs.alvara || vitrine.sobre_nos?.alvara_url || '',
-      };
-    }
     const res = await window.API.put('/api/v1/partner/store/storefront/', {
       nome_loja: document.getElementById('onb-nome-loja').value.trim(),
       vitrine,
@@ -150,21 +161,47 @@
     currentStorefront = res;
   }
 
+  async function saveLegalDocsStep() {
+    const nifVal = document.getElementById('onb-nif').value.trim();
+    const payload = {};
+    if (nifVal) payload.nif = nifVal;
+    if (uploadedDocs.alvara) payload.alvara_url = uploadedDocs.alvara;
+    if (Object.keys(payload).length > 0) {
+      await window.API.patch('/api/v1/partner/store/settings/', payload);
+    }
+  }
+
   async function finishOnboarding() {
+    if (!validateStep1()) {
+      goToStep(1);
+      return;
+    }
+    const banco = document.getElementById('onb-banco').value.trim();
+    const titular = document.getElementById('onb-titular').value.trim();
+    const iban = document.getElementById('onb-iban').value.trim();
+    if (!banco || !titular || !iban) {
+      window.UI.toast('Preencha Banco, Titular e IBAN para liquidações.', 'error');
+      return;
+    }
+
     const btn = document.getElementById('btn-onb-finish');
     btn.disabled = true;
     btn.textContent = 'A guardar...';
     try {
       await saveStorefrontStep();
-      await window.API.patch('/api/v1/partner/store/settings/', {
+      const nifVal = document.getElementById('onb-nif').value.trim();
+      const settingsPayload = {
         tempo_preparacao_padrao_minutos: Number(document.getElementById('onb-tempo-preparo').value || 25),
         raio_entrega_km: Number(document.getElementById('onb-raio-km').value || 8),
         dados_bancarios: {
-          banco_nome: document.getElementById('onb-banco').value.trim(),
-          titular_conta: document.getElementById('onb-titular').value.trim(),
-          iban: document.getElementById('onb-iban').value.trim(),
+          banco_nome: banco,
+          titular_conta: titular,
+          iban,
         },
-      });
+      };
+      if (nifVal) settingsPayload.nif = nifVal;
+      if (uploadedDocs.alvara) settingsPayload.alvara_url = uploadedDocs.alvara;
+      await window.API.patch('/api/v1/partner/store/settings/', settingsPayload);
       window.UI.toast('Loja configurada com sucesso!', 'success');
       setTimeout(() => {
         window.location.href = '/parceiro/terminal/';
@@ -197,13 +234,23 @@
     document.getElementById('onb-file-alvara').onchange = () => uploadDoc('onb-file-alvara', 'onb-alvara-preview', 'alvara');
 
     document.getElementById('btn-onb-next-1').onclick = async () => {
-      try { await saveStorefrontStep(); } catch {}
-      goToStep(2);
+      if (!validateStep1()) return;
+      try {
+        await saveStorefrontStep();
+        goToStep(2);
+      } catch (err) {
+        window.UI.toast(err.message, 'error');
+      }
     };
     document.getElementById('btn-onb-prev-2').onclick = () => goToStep(1);
     document.getElementById('btn-onb-next-2').onclick = async () => {
-      try { await saveStorefrontStep(); } catch {}
-      goToStep(3);
+      try {
+        await saveStorefrontStep();
+        await saveLegalDocsStep();
+        goToStep(3);
+      } catch (err) {
+        window.UI.toast(err.message, 'error');
+      }
     };
     document.getElementById('btn-onb-prev-3').onclick = () => goToStep(2);
     document.getElementById('btn-onb-finish').onclick = finishOnboarding;

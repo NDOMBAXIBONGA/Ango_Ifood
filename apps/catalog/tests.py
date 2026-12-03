@@ -388,3 +388,450 @@ class StoreDiscoveryViewSetTests(TestCase):
         self.assertIn(str(self.loja_proxima.id), ids_reputacao)
         self.assertNotIn(str(self.loja_patrocinada.id), ids_reputacao)
 
+
+class PartnerStoreComprehensiveFeatureTests(TestCase):
+    """
+    Cobertura completa e ponta a ponta de todas as funcionalidades do Portal do Parceiro / Loja:
+    - Isolamento multi-tenant e RBAC em todos os endpoints
+    - Isolamento do cardápio público e destaques por loja
+    - Pausa temporária / retoma com duracao_minutos=0 / proteção de garantir_loja_parceiro_ativa
+    - Itens + grupos de opções aninhados + ProtectedError + reset-all isolado
+    - Vitrine CMS, Reservas de Mesa, Mensagens e ocultação pública de PII
+    - Upload de mídia com destino isolado e stream
+    - Finanças reais e Definições operacionais/fiscais
+    - Terminal KDS (listar, aceitar, pronto, rejeitar, cancelar e histórico)
+    - Autorização WebSocket do parceiro (loja__proprietario)
+    """
+
+    def setUp(self) -> None:
+        self.client_a = APIClient()
+        self.client_b = APIClient()
+        self.client_cust = APIClient()
+        self.client_anon = APIClient()
+
+        self.partner_a = CustomUser.objects.create_user(
+            telemovel="+244923111001",
+            email="parceiro.a@test.com",
+            nome="Parceiro Alfa",
+            tipo_utilizador=CustomUser.TipoUtilizador.PARCEIRO,
+            estado=CustomUser.EstadoConta.ATIVO,
+        )
+        self.loja_a = ParceiroLoja.objects.create(
+            nome="Restaurante Alfa",
+            proprietario=self.partner_a,
+            nif="5400000001",
+            morada_texto="Ingombota, Luanda",
+            contacto="+244923111001",
+            licenca_sanitaria="LIC-A-01",
+            alvara="ALV-A-01",
+            geolocalizacao=Point(13.2343, -8.8368, srid=4326),
+            raio_entrega_km=Decimal("8.00"),
+            estado=ParceiroLoja.EstadoLoja.ATIVO,
+        )
+        for dia in range(7):
+            HorarioFuncionamento.objects.create(
+                loja=self.loja_a,
+                dia_semana=dia,
+                hora_abertura=time(0, 0),
+                hora_fecho=time(23, 59, 59),
+            )
+
+        self.partner_b = CustomUser.objects.create_user(
+            telemovel="+244923111002",
+            email="parceiro.b@test.com",
+            nome="Parceiro Beta",
+            tipo_utilizador=CustomUser.TipoUtilizador.PARCEIRO,
+            estado=CustomUser.EstadoConta.ATIVO,
+        )
+        self.loja_b = ParceiroLoja.objects.create(
+            nome="Restaurante Beta",
+            proprietario=self.partner_b,
+            nif="5400000002",
+            morada_texto="Talatona, Luanda",
+            contacto="+244923111002",
+            licenca_sanitaria="LIC-B-01",
+            alvara="ALV-B-01",
+            geolocalizacao=Point(13.1900, -8.9200, srid=4326),
+            raio_entrega_km=Decimal("8.00"),
+            estado=ParceiroLoja.EstadoLoja.ATIVO,
+        )
+
+        self.customer = CustomUser.objects.create_user(
+            telemovel="+244923111003",
+            email="cliente.c@test.com",
+            nome="Cliente Gama",
+            tipo_utilizador=CustomUser.TipoUtilizador.CLIENTE,
+            estado=CustomUser.EstadoConta.ATIVO,
+        )
+
+        self.cat_a = CategoriaItem.objects.create(loja=self.loja_a, nome="Grelhados Alfa", ordem_exibicao=1)
+        self.item_a = ItemMenu.objects.create(
+            loja=self.loja_a,
+            categoria=self.cat_a,
+            nome="Churrasco Alfa",
+            preco=350000,
+            is_disponivel=True,
+            is_destaque=True,
+        )
+        self.cat_b = CategoriaItem.objects.create(loja=self.loja_b, nome="Sobremesas Beta", ordem_exibicao=1)
+        self.item_b = ItemMenu.objects.create(
+            loja=self.loja_b,
+            categoria=self.cat_b,
+            nome="Bolo Beta",
+            preco=150000,
+            is_disponivel=True,
+            is_destaque=True,
+        )
+
+        self.client_a.force_authenticate(user=self.partner_a)
+        self.client_b.force_authenticate(user=self.partner_b)
+        self.client_cust.force_authenticate(user=self.customer)
+
+    def test_multi_tenant_isolation_and_rbac_on_all_partner_endpoints(self) -> None:
+        endpoints_get = [
+            "/api/v1/partner/catalog/categories/",
+            "/api/v1/partner/catalog/items/",
+            "/api/v1/partner/store/hours/",
+            "/api/v1/partner/store/storefront/",
+            "/api/v1/partner/store/finances/",
+            "/api/v1/partner/store/settings/",
+            "/api/v1/partner/store/orders/",
+        ]
+        for url in endpoints_get:
+            self.assertEqual(self.client_anon.get(url).status_code, status.HTTP_401_UNAUTHORIZED, msg=url)
+            self.assertEqual(self.client_cust.get(url).status_code, status.HTTP_403_FORBIDDEN, msg=url)
+
+        # Parceiro B só vê categorias da Loja B e recebe 403 ao tentar forjar X-Store-ID da Loja A
+        res_cats_b = self.client_b.get("/api/v1/partner/catalog/categories/")
+        self.assertEqual(res_cats_b.status_code, status.HTTP_200_OK)
+        cat_ids_b = [c["id"] for c in (res_cats_b.data if isinstance(res_cats_b.data, list) else res_cats_b.data["results"])]
+        self.assertIn(str(self.cat_b.id), cat_ids_b)
+        self.assertNotIn(str(self.cat_a.id), cat_ids_b)
+
+        hdr = {"HTTP_X_STORE_ID": str(self.loja_a.id)}
+        self.assertEqual(
+            self.client_b.get("/api/v1/partner/catalog/categories/", **hdr).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        res_item_patch_forged = self.client_b.patch(
+            f"/api/v1/partner/catalog/items/{self.item_a.id}/availability/",
+            {"is_disponivel": False},
+            format="json",
+            **hdr,
+        )
+        self.assertEqual(res_item_patch_forged.status_code, status.HTTP_403_FORBIDDEN)
+
+        res_item_patch = self.client_b.patch(
+            f"/api/v1/partner/catalog/items/{self.item_a.id}/availability/",
+            {"is_disponivel": False},
+            format="json",
+        )
+        self.assertEqual(res_item_patch.status_code, status.HTTP_404_NOT_FOUND)
+        self.item_a.refresh_from_db()
+        self.assertTrue(self.item_a.is_disponivel)
+
+        res_hl = self.client_b.patch(
+            f"/api/v1/partner/catalog/items/{self.item_a.id}/highlight/",
+            {"is_destaque": False},
+            format="json",
+        )
+        self.assertEqual(res_hl.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_public_store_menu_strict_isolation_and_suspended_store(self) -> None:
+        res = self.client_anon.get(f"/api/v1/catalog/stores/{self.loja_a.id}/menu/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        cat_nomes = [c["nome"] for c in res.data["categorias"]]
+        self.assertIn("Grelhados Alfa", cat_nomes)
+        self.assertNotIn("Sobremesas Beta", cat_nomes)
+
+        destaques_titulos = [d["titulo"] for d in res.data["vitrine"]["identidade_home"]["pratos_destaque"]]
+        self.assertIn("Churrasco Alfa", destaques_titulos)
+        self.assertNotIn("Bolo Beta", destaques_titulos)
+
+        # Loja suspensa devolve 404 na montra pública
+        self.loja_b.estado = ParceiroLoja.EstadoLoja.SUSPENSO
+        self.loja_b.save(update_fields=["estado"])
+        res_susp = self.client_anon.get(f"/api/v1/catalog/stores/{self.loja_b.id}/menu/")
+        self.assertEqual(res_susp.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_emergency_pause_resume_and_garantir_loja_safety(self) -> None:
+        from apps.accounts.views import garantir_loja_parceiro_ativa
+
+        self.loja_a.raio_entrega_km = Decimal("12.00")
+        self.loja_a.save(update_fields=["raio_entrega_km"])
+
+        res_pause = self.client_a.patch(
+            "/api/v1/partner/store/status/",
+            {"is_pausa_temporaria": True, "duracao_minutos": 30},
+            format="json",
+        )
+        self.assertEqual(res_pause.status_code, status.HTTP_200_OK)
+        self.loja_a.refresh_from_db()
+        self.assertFalse(self.loja_a.is_loja_aberta())
+
+        res_get = self.client_a.get("/api/v1/partner/store/status/")
+        self.assertEqual(res_get.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_get.data["is_pausa_temporaria"])
+        self.assertIsNotNone(res_get.data["reativacao_automatica_em"])
+
+        # garantir_loja_parceiro_ativa NÃO pode sobrescrever PAUSADO nem raio_entrega_km
+        garantir_loja_parceiro_ativa(self.partner_a)
+        self.loja_a.refresh_from_db()
+        self.assertEqual(self.loja_a.estado, ParceiroLoja.EstadoLoja.PAUSADO)
+        self.assertEqual(self.loja_a.raio_entrega_km, Decimal("12.00"))
+
+        # Retoma enviando duracao_minutos=0 (payload do partner_shell.js)
+        res_resume = self.client_a.patch(
+            "/api/v1/partner/store/status/",
+            {"is_pausa_temporaria": False, "duracao_minutos": 0},
+            format="json",
+        )
+        self.assertEqual(res_resume.status_code, status.HTTP_200_OK)
+        self.loja_a.refresh_from_db()
+        self.assertEqual(self.loja_a.estado, ParceiroLoja.EstadoLoja.ATIVO)
+        self.assertTrue(self.loja_a.is_loja_aberta())
+
+        # Sem horários cadastrados, a loja fica fechada
+        self.loja_a.horarios.all().delete()
+        self.assertFalse(self.loja_a.is_loja_aberta())
+
+    def test_menu_item_nested_options_protected_error_and_scoped_reset(self) -> None:
+        from apps.orders.models import LinhaPedido, Pedido
+
+        # Lista de itens funciona sem erro de models.Q
+        res_list = self.client_a.get("/api/v1/partner/catalog/items/")
+        self.assertEqual(res_list.status_code, status.HTTP_200_OK)
+
+        # Cria item com grupos_opcoes e opcoes aninhadas (RN-014)
+        res_create = self.client_a.post(
+            "/api/v1/partner/catalog/items/",
+            {
+                "categoria": str(self.cat_a.id),
+                "nome": "Hambúrguer Completo",
+                "preco": 280000,
+                "is_disponivel": True,
+                "grupos_opcoes": [
+                    {
+                        "nome": "Ponto da Carne",
+                        "is_obrigatorio": True,
+                        "minimo_escolhas": 1,
+                        "maximo_escolhas": 1,
+                        "opcoes": [
+                            {"nome": "Bem Passado", "preco_adicional": 0, "is_disponivel": True},
+                            {"nome": "Queijo Extra", "preco_adicional": 50000, "is_disponivel": True},
+                        ],
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res_create.status_code, status.HTTP_201_CREATED, msg=res_create.data)
+        self.assertEqual(len(res_create.data["grupos_opcoes"]), 1)
+        self.assertEqual(len(res_create.data["grupos_opcoes"][0]["opcoes"]), 2)
+
+        # Item vinculado a um pedido histórico não gera 500 no DELETE (retorna 400 amigável)
+        pedido = Pedido.objects.create(
+            cliente=self.customer,
+            loja=self.loja_a,
+            estado=Pedido.EstadoPedido.ENTREGUE,
+            subtotal=350000,
+            taxa_entrega=50000,
+            taxa_servico=15000,
+            total_cobrado=415000,
+        )
+        LinhaPedido.objects.create(
+            pedido=pedido,
+            item=self.item_a,
+            quantidade=1,
+            preco_unitario_no_momento=350000,
+        )
+        res_del = self.client_a.delete(f"/api/v1/partner/catalog/items/{self.item_a.id}/")
+        self.assertEqual(res_del.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # reset-all limpa apenas os itens da Loja A, preservando os da Loja B
+        res_reset = self.client_a.post("/api/v1/partner/catalog/items/reset-all/", {}, format="json")
+        self.assertEqual(res_reset.status_code, status.HTTP_200_OK)
+        self.item_a.refresh_from_db()
+        self.assertFalse(self.item_a.is_disponivel)
+        self.assertTrue(ItemMenu.objects.filter(pk=self.item_b.id).exists())
+
+    def test_storefront_cms_reservations_messages_and_privacy(self) -> None:
+        res_put = self.client_a.put(
+            "/api/v1/partner/store/storefront/",
+            {
+                "nome_loja": "Restaurante Alfa Premium",
+                "vitrine": {
+                    "identidade_home": {"slogan": "Grelha de Luanda", "aceita_reservas": True},
+                    "sobre_nos": {"historia_restaurante": "Desde 2015 em Luanda."},
+                    "localizacao_contacto": {
+                        "morada_completa": "Marginal, Luanda",
+                        "telefone_principal": "+244923999000",
+                        "latitude": -8.8100,
+                        "longitude": 13.2300,
+                    },
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_put.status_code, status.HTTP_200_OK)
+        self.loja_a.refresh_from_db()
+        self.assertEqual(self.loja_a.nome, "Restaurante Alfa Premium")
+        self.assertEqual(self.loja_a.dados_bancarios["vitrine_cms"]["sobre_nos"]["historia"], "Desde 2015 em Luanda.")
+
+        # Cliente envia reserva e mensagem
+        r_res = self.client_anon.post(
+            f"/api/v1/catalog/stores/{self.loja_a.id}/reservations/",
+            {"nome_cliente": "João Mesa", "telefone_cliente": "+244923000111", "numero_pessoas": 4},
+            format="json",
+        )
+        self.assertEqual(r_res.status_code, status.HTTP_201_CREATED)
+        res_id = r_res.data["reserva"]["id"]
+
+        r_msg = self.client_anon.post(
+            f"/api/v1/catalog/stores/{self.loja_a.id}/messages/",
+            {"nome": "Maria", "contacto": "maria@test.com", "mensagem": "Tem opção vegetariana?"},
+            format="json",
+        )
+        self.assertEqual(r_msg.status_code, status.HTTP_201_CREATED)
+        msg_id = r_msg.data["registo"]["id"]
+
+        # GET público não vaza PII de clientes
+        self.assertEqual(self.client_anon.get(f"/api/v1/catalog/stores/{self.loja_a.id}/reservations/").data["reservas"], [])
+        self.assertEqual(self.client_anon.get(f"/api/v1/catalog/stores/{self.loja_a.id}/messages/").data["mensagens"], [])
+
+        # Parceiro dono vê e responde
+        sf_a = self.client_a.get("/api/v1/partner/store/storefront/")
+        self.assertEqual(len(sf_a.data["reservas"]), 1)
+        self.assertEqual(len(sf_a.data["mensagens"]), 1)
+
+        r_upd = self.client_a.patch(
+            "/api/v1/partner/store/storefront/",
+            {"acao": "atualizar_reserva", "reserva_id": res_id, "estado": "RECUSADA"},
+            format="json",
+        )
+        self.assertEqual(r_upd.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_upd.data["reservas"][0]["estado"], "RECUSADA")
+
+        r_rep = self.client_a.patch(
+            "/api/v1/partner/store/storefront/",
+            {"acao": "responder_mensagem", "mensagem_id": msg_id, "resposta_parceiro": "Sim, temos várias!"},
+            format="json",
+        )
+        self.assertEqual(r_rep.status_code, status.HTTP_200_OK)
+        self.assertTrue(r_rep.data["mensagens"][0]["lida"])
+
+        # Desativar reservas bloqueia novas reservas públicas
+        self.client_a.patch(
+            "/api/v1/partner/store/storefront/",
+            {"vitrine": {"identidade_home": {"aceita_reservas": False}}},
+            format="json",
+        )
+        r_res_blocked = self.client_anon.post(
+            f"/api/v1/catalog/stores/{self.loja_a.id}/reservations/",
+            {"nome_cliente": "Pedro", "numero_pessoas": 2},
+            format="json",
+        )
+        self.assertEqual(r_res_blocked.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_media_upload_destino_isolation_and_finances_settings_kds_ws(self) -> None:
+        import os
+        from asgiref.sync import async_to_sync
+        from django.conf import settings
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.orders.consumers import OrderTrackingConsumer
+        from apps.orders.models import Pedido
+
+        # 1. Upload para catálogo não polui galeria pública da vitrine
+        img_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        f_cat = SimpleUploadedFile("prato.png", img_bytes, content_type="image/png")
+        r_up = self.client_a.post(
+            "/api/v1/partner/store/upload/",
+            {"arquivo": f_cat, "destino": "catalogo"},
+            format="multipart",
+        )
+        self.assertEqual(r_up.status_code, status.HTTP_201_CREATED)
+        rel_url = r_up.data["relative_url"]
+        uploaded_disk = os.path.join(settings.BASE_DIR, rel_url.lstrip("/"))
+        try:
+            self.loja_a.refresh_from_db()
+            galeria = self.loja_a.dados_bancarios.get("vitrine_cms", {}).get("sobre_nos", {}).get("galeria_midia", [])
+            self.assertFalse(any(rel_url in str(g.get("url", "")) for g in galeria))
+
+            # MediaStreamView serve o ficheiro
+            r_stream = self.client_anon.get(rel_url)
+            self.assertEqual(r_stream.status_code, status.HTTP_200_OK)
+        finally:
+            if os.path.isfile(uploaded_disk):
+                os.remove(uploaded_disk)
+
+        # 2. Settings + Finanças
+        r_set = self.client_a.patch(
+            "/api/v1/partner/store/settings/",
+            {
+                "nome": "Restaurante Alfa Atualizado",
+                "tempo_preparacao_padrao_minutos": 35,
+                "raio_entrega_km": 11.5,
+                "is_entrega_gratis": True,
+                "dados_bancarios": {"banco_nome": "BFA", "titular_conta": "Alfa Lda", "iban": "AO060006000012345"},
+            },
+            format="json",
+        )
+        self.assertEqual(r_set.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_set.data["tempo_preparacao_padrao_minutos"], 35)
+        self.assertTrue(r_set.data["is_entrega_gratis"])
+
+        # Finanças exclui CANCELADO e REJEITADO
+        Pedido.objects.create(
+            cliente=self.customer, loja=self.loja_a, estado=Pedido.EstadoPedido.ENTREGUE,
+            subtotal=100000, taxa_entrega=0, taxa_servico=5000, total_cobrado=105000,
+        )
+        Pedido.objects.create(
+            cliente=self.customer, loja=self.loja_a, estado=Pedido.EstadoPedido.REJEITADO,
+            subtotal=200000, taxa_entrega=0, taxa_servico=10000, total_cobrado=210000,
+        )
+        r_fin = self.client_a.get("/api/v1/partner/store/finances/")
+        self.assertEqual(r_fin.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_fin.data["faturacao_bruta_hoje_centimos"], 105000)
+        self.assertEqual(r_fin.data["pedidos_concluidos_hoje"], 1)
+
+        # 3. KDS Orders + WebSocket autorização
+        p_ativo = Pedido.objects.create(
+            cliente=self.customer, loja=self.loja_a, estado=Pedido.EstadoPedido.AGUARDA_PARCEIRO,
+            subtotal=300000, taxa_entrega=50000, taxa_servico=15000, total_cobrado=365000,
+        )
+        p_b = Pedido.objects.create(
+            cliente=self.customer, loja=self.loja_b, estado=Pedido.EstadoPedido.AGUARDA_PARCEIRO,
+            subtotal=150000, taxa_entrega=50000, taxa_servico=7500, total_cobrado=207500,
+        )
+
+        # KDS rejeição sem motivo -> 400
+        self.assertEqual(
+            self.client_a.post(f"/api/v1/partner/store/orders/{p_ativo.id}/reject/", {"motivo": ""}, format="json").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        # KDS cross-store -> 404
+        self.assertEqual(
+            self.client_a.post(f"/api/v1/partner/store/orders/{p_b.id}/accept/", {"tempo_preparacao_minutos": 20}, format="json").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        # KDS accept -> ready
+        self.assertEqual(
+            self.client_a.post(f"/api/v1/partner/store/orders/{p_ativo.id}/accept/", {"tempo_preparacao_minutos": 25}, format="json").status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            self.client_a.post(f"/api/v1/partner/store/orders/{p_ativo.id}/ready/", {}, format="json").status_code,
+            status.HTTP_200_OK,
+        )
+        r_hist = self.client_a.get("/api/v1/partner/store/orders/?historico=true")
+        self.assertEqual(r_hist.status_code, status.HTTP_200_OK)
+        self.assertTrue(any(o["pedido_id"] == str(p_ativo.id) for o in r_hist.data))
+
+        # WebSocket autorização reconhece parceiro dono da loja (loja__proprietario)
+        consumer = OrderTrackingConsumer()
+        ok, role, _ = async_to_sync(consumer._verificar_autorizacao_pedido)(self.partner_a.id, str(p_ativo.id))
+        self.assertTrue(ok)
+        self.assertEqual(role, "parceiro")
+
+

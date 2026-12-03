@@ -90,8 +90,8 @@ class DespachoLogisticoAlgorithmTests(TestCase):
             pedido=self.pedido,
             item=self.item_pizza,
             quantidade=1,
-            preco_unitario=4500,
-            subtotal=4500,
+            preco_unitario_historico=4500,
+            preco_unitario_no_momento=4500,
         )
 
         # 5. Criação de estafetas em distâncias estratégicas
@@ -173,7 +173,8 @@ class DespachoLogisticoAlgorithmTests(TestCase):
         mock_apply_async.assert_called_once()
         args, kwargs = mock_apply_async.call_args
         self.assertEqual(kwargs.get("countdown"), 30)
-        self.assertEqual(args[0][1], str(self.estafeta_a.id))
+        call_args = kwargs.get("args") or (args[0] if args else [])
+        self.assertEqual(call_args[1], str(self.estafeta_a.id))
 
         # Verifica registo de auditoria imutável
         evento = EventoPedido.objects.filter(
@@ -240,10 +241,12 @@ class DespachoLogisticoAlgorithmTests(TestCase):
         self.assertEqual(res["status"], "escassez_critica_sem_estafetas")
         self.assertTrue(cache.get(f"logistics:shortage_alert:{self.pedido.id}"))
 
+    @patch("apps.logistics.tasks.executar_algoritmo_despacho_logistico.apply_async")
     @patch("apps.logistics.tasks.task_timeout_oferta_estafeta.apply_async")
     def test_despacho_exclusao_estafetas_menores_em_pedidos_com_alcool(
         self,
         mock_apply_async,
+        mock_self_apply_async,
     ) -> None:
         """
         RN-044 / RN-084:
@@ -263,8 +266,8 @@ class DespachoLogisticoAlgorithmTests(TestCase):
             pedido=self.pedido,
             item=item_cerveja,
             quantidade=2,
-            preco_unitario=1200,
-            subtotal=2400,
+            preco_unitario_historico=1200,
+            preco_unitario_no_momento=1200,
         )
 
         # Transforma o Estafeta A em menor de idade (17 anos)

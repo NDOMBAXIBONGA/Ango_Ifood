@@ -7,8 +7,10 @@
   let map = null;
   let markersLayer = null;
   let routeLayer = null;
+  let lastRouteKey = '';
   let waitSecsLeft = 420;
   let waitTimer = null;
+  let pollTimer = null;
 
   async function loadActiveDeliveries() {
     if (!window.Auth.isAuthenticated()) return;
@@ -48,8 +50,9 @@
     if (switcher && trips.length > 0) {
       switcher.innerHTML = trips.map((t) => {
         const isCurrent = String(t.entrega_id) === String(selectedEntregaId);
+        const storeTitle = t.loja?.nome || t.loja_nome || 'Loja';
         return `<button type="button" class="chip ${isCurrent ? 'active' : ''}" data-switch-entrega="${window.UI.escapeHtml(t.entrega_id)}">
-          #${window.UI.escapeHtml(t.numero_exibicao || String(t.pedido_id).slice(0, 6))} • ${window.UI.escapeHtml(t.loja_nome || 'Loja')}
+          #${window.UI.escapeHtml(t.numero_exibicao || String(t.pedido_id).slice(0, 6))} • ${window.UI.escapeHtml(storeTitle)}
         </button>`;
       }).join('');
       switcher.querySelectorAll('[data-switch-entrega]').forEach((b) => {
@@ -85,7 +88,7 @@
 
     document.getElementById('act-client-name').textContent = cli.nome || 'Cliente';
     document.getElementById('act-client-addr').textContent = cli.morada || 'Luanda, Angola';
-    const extras = [cli.andar_porta, cli.referencia, cli.instrucoes].filter(Boolean).join(' • ');
+    const extras = [cli.andar_porta, cli.referencia, cli.instrucoes_estafeta || cli.instrucoes].filter(Boolean).join(' • ');
     document.getElementById('act-client-extra').textContent = extras || 'Sem notas adicionais.';
     const cliTel = document.getElementById('act-client-tel-btn');
     if (cliTel) cliTel.href = cli.telemovel ? `tel:${cli.telemovel}` : '#';
@@ -104,19 +107,34 @@
 
     // Itens & Financeiro
     const itens = Array.isArray(activeData.itens) ? activeData.itens : [];
-    document.getElementById('act-items-list').innerHTML = itens.map((it) => `
-      <div class="flex justify-between text-sm">
-        <span><strong>${it.quantidade || 1}x</strong> ${window.UI.escapeHtml(it.nome || it.nome_item)}</span>
-        <span class="text-muted">${window.UI.formatKwanza(it.subtotal_centimos || 0)}</span>
-      </div>
-    `).join('') || '<span class="text-xs text-muted">Lista indisponível</span>';
+    document.getElementById('act-items-list').innerHTML = itens.map((it) => {
+      const opcoes = Array.isArray(it.opcoes_personalizadas) && it.opcoes_personalizadas.length
+        ? `<div class="text-xs text-muted">Opções: ${it.opcoes_personalizadas.map((op) => window.UI.escapeHtml(op)).join(', ')}</div>`
+        : '';
+      const nota = it.notas
+        ? `<div class="text-xs text-warning">Nota: ${window.UI.escapeHtml(it.notas)}</div>`
+        : '';
+      return `
+        <div class="pb-1" style="border-bottom:1px solid var(--border);">
+          <div class="flex justify-between text-sm">
+            <span><strong>${it.quantidade || 1}x</strong> ${window.UI.escapeHtml(it.nome || it.nome_item)}</span>
+            <span class="text-muted">${window.UI.formatKwanza(it.subtotal_centimos || 0)}</span>
+          </div>
+          ${opcoes}
+          ${nota}
+        </div>
+      `;
+    }).join('') || '<span class="text-xs text-muted">Lista indisponível</span>';
 
     const fin = activeData.financeiro || {};
+    const ganhoEstafeta = fin.ganho_total_centimos ?? fin.remuneracao_estafeta_centimos ?? 0;
+    const bonusEspera = Number(fin.bonus_espera_centimos || 0);
     document.getElementById('act-finance-summary').innerHTML = `
-      <div class="flex justify-between"><span>Método de Pagamento:</span><strong>${window.UI.escapeHtml(fin.metodo_pagamento || '—')}</strong></div>
+      <div class="flex justify-between"><span>Método de Pagamento:</span><strong>${window.UI.escapeHtml(fin.metodo_pagamento_display || fin.metodo_pagamento || '—')}</strong></div>
       <div class="flex justify-between"><span>Total do Pedido:</span><strong>${window.UI.formatKwanza(fin.total_pedido_centimos || 0)}</strong></div>
-      <div class="flex justify-between"><span>Sua Remuneração:</span><strong class="text-primary">${window.UI.formatKwanza(fin.remuneracao_estafeta_centimos || 0)}</strong></div>
-      <div class="flex justify-between"><span>Gorjeta:</span><strong>${window.UI.formatKwanza(fin.gorjeta_centimos || 0)}</strong></div>
+      <div class="flex justify-between"><span>Sua Remuneração:</span><strong class="text-primary">${window.UI.formatKwanza(ganhoEstafeta)}</strong></div>
+      <div class="flex justify-between"><span>Gorjeta (100% sua):</span><strong>${window.UI.formatKwanza(fin.gorjeta_centimos || 0)}</strong></div>
+      ${bonusEspera > 0 ? `<div class="flex justify-between"><span>Bónus Espera (RN-089):</span><strong class="text-success">${window.UI.formatKwanza(bonusEspera)}</strong></div>` : ''}
     `;
 
     // Temporizador RN-096 no cliente
@@ -332,13 +350,21 @@
       `,
       onMount: () => {
         document.getElementById('btn-submit-sos').onclick = async () => {
+          const tipo = document.getElementById('sos-type').value;
+          const desc = document.getElementById('sos-desc').value.trim() || 'Incidente em rota';
           try {
-            await window.API.post(`/api/v1/logistics/trips/${activeData.entrega_id}/incident/`, {
-              tipo_incidente: document.getElementById('sos-type').value,
-              descricao: document.getElementById('sos-desc').value.trim() || 'Incidente em rota',
+            const resp = await window.API.post(`/api/v1/logistics/trips/${activeData.entrega_id}/incident/`, {
+              tipo_incidente: tipo,
+              descricao: desc,
+              motivo: `${tipo} — ${desc}`,
+              libertar_corrida: true,
             });
             window.UI.closeModal();
-            window.UI.toast('Alerta enviado à equipa de Operações!', 'warning');
+            window.UI.toast(resp?.mensagem || 'Alerta enviado à equipa de Operações!', 'warning');
+            if (resp?.corrida_libertada) {
+              selectedEntregaId = '';
+            }
+            await loadActiveDeliveries();
           } catch (err) {
             window.UI.toast(err.message, 'error');
           }
@@ -359,9 +385,9 @@
       if (!map) return;
       markersLayer = L.layerGroup().addTo(map);
       routeLayer = L.layerGroup().addTo(map);
+      lastRouteKey = '';
     }
     markersLayer.clearLayers();
-    routeLayer.clearLayers();
 
     const mStore = L.marker([sLat, sLng], { icon: window.MapHelper.divIcon('🏪', '#F59E0B', 34) }).bindPopup('Recolha');
     const mClient = L.marker([cLat, cLng], { icon: window.MapHelper.divIcon('🏠', '#2563EB', 34) }).bindPopup('Entrega');
@@ -370,15 +396,25 @@
     markersLayer.addLayer(mClient);
     markersLayer.addLayer(mMe);
 
-    const routeResp = await window.MapHelper.fetchOsrmRoute(sLat, sLng, cLat, cLng);
-    const pts = window.MapHelper.decodeRoutePoints(routeResp, [[sLat, sLng], [me.lat, me.lng], [cLat, cLng]]);
-    L.polyline(pts, { color: '#00E676', weight: 4, dashArray: '6 6' }).addTo(routeLayer);
-    map.fitBounds(L.latLngBounds([[sLat, sLng], [cLat, cLng], [me.lat, me.lng]]), { padding: [36, 36] });
+    const routeKey = `${activeData?.entrega_id || ''}:${activeData?.etapa_atual || ''}:${sLat.toFixed(4)},${sLng.toFixed(4)}->${cLat.toFixed(4)},${cLng.toFixed(4)}`;
+    if (routeKey !== lastRouteKey) {
+      lastRouteKey = routeKey;
+      routeLayer.clearLayers();
+      const routeResp = await window.MapHelper.fetchOsrmRoute(sLat, sLng, cLat, cLng);
+      const pts = window.MapHelper.decodeRoutePoints(routeResp, [[sLat, sLng], [me.lat, me.lng], [cLat, cLng]]);
+      L.polyline(pts, { color: '#00E676', weight: 4, dashArray: '6 6' }).addTo(routeLayer);
+      map.fitBounds(L.latLngBounds([[sLat, sLng], [cLat, cLng], [me.lat, me.lng]]), { padding: [36, 36] });
+    }
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     loadActiveDeliveries();
     document.getElementById('btn-sos-incident').onclick = openSosModal;
-    setInterval(loadActiveDeliveries, 6000);
+    pollTimer = setInterval(loadActiveDeliveries, 6000);
+  });
+
+  window.addEventListener('beforeunload', () => {
+    clearInterval(pollTimer);
+    clearInterval(waitTimer);
   });
 })();

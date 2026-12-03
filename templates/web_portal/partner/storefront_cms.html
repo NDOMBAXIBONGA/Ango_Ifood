@@ -22,13 +22,17 @@
   <!-- Tab 1: Identidade -->
   <section id="cms-pane-identidade" class="card">
     <h2 class="text-base font-bold mb-3">Identidade Visual da Vitrine</h2>
-    <div class="grid-2">
+    <div class="grid-3">
+      <div class="form-group">
+        <label class="form-label">Nome Comercial da Loja *</label>
+        <input id="cms-nome-loja" type="text" class="form-control" placeholder="Ex: Sabores de Luanda" />
+      </div>
       <div class="form-group">
         <label class="form-label">Slogan Principal</label>
         <input id="cms-slogan" type="text" class="form-control" placeholder="O melhor sabor da cidade" />
       </div>
       <div class="form-group">
-        <label class="form-label">Especialidade / Tagline</label>
+        <label class="form-label">Especialidade / Conceito</label>
         <input id="cms-tagline" type="text" class="form-control" placeholder="Cozinha Angolana &amp; Grelhados" />
       </div>
     </div>
@@ -52,10 +56,24 @@
 
   <!-- Tab 2: Sobre Nós -->
   <section id="cms-pane-sobre" class="card hidden">
-    <h2 class="text-base font-bold mb-3">História &amp; Diferenciais da Loja</h2>
+    <h2 class="text-base font-bold mb-3">História, Chef &amp; Diferenciais da Loja</h2>
     <div class="form-group">
       <label class="form-label">Nossa História</label>
       <textarea id="cms-historia" rows="4" class="form-control" placeholder="Conte aos clientes a origem e paixão pela gastronomia..."></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Origem dos Ingredientes</label>
+      <textarea id="cms-origem" rows="2" class="form-control" placeholder="Produtores locais, pescadores artesanais, especiarias selecionadas..."></textarea>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">Nome do Chef / Responsável</label>
+        <input id="cms-chef-nome" type="text" class="form-control" placeholder="Ex: Chef Mateus Ndombaxi" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Biografia do Chef</label>
+        <input id="cms-chef-bio" type="text" class="form-control" placeholder="Experiência gastronómica e especialidade" />
+      </div>
     </div>
     <div class="grid-2">
       <div class="form-group">
@@ -63,7 +81,7 @@
         <input id="cms-anos" type="text" class="form-control" placeholder="Ex: Desde 2018" />
       </div>
       <div class="form-group">
-        <label class="form-label">Diferenciais (separados por vírgula)</label>
+        <label class="form-label">Filosofia &amp; Diferenciais (separados por vírgula)</label>
         <input id="cms-diferenciais" type="text" class="form-control" placeholder="Forno a lenha, Ingredientes frescos, Embalagem térmica" />
       </div>
     </div>
@@ -110,8 +128,18 @@
         <input id="cms-morada" type="text" class="form-control" />
       </div>
       <div class="form-group">
-        <label class="form-label">Telemóvel / WhatsApp</label>
+        <label class="form-label">Telemóvel Principal</label>
         <input id="cms-contacto" type="text" class="form-control" />
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label class="form-label">WhatsApp de Atendimento</label>
+        <input id="cms-whatsapp" type="text" class="form-control" placeholder="+244 923 000 000" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">E-mail de Contacto / Reservas</label>
+        <input id="cms-email" type="email" class="form-control" placeholder="reservas@loja.ao" />
       </div>
     </div>
     <div class="form-group">
@@ -124,5 +152,5 @@
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_cms.js' %}"></script>
+<script src="{% static 'js/modules/partner_cms.js' %}?v=13"></script>
 {% endblock %}
