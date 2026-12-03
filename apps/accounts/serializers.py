@@ -17,10 +17,12 @@ import re
 from datetime import date
 from typing import Any
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from apps.accounts.email_validator import validar_email_oficial
 from apps.accounts.models import CustomUser, Morada, PerfilConsentimento, validador_telemovel
 
 
@@ -228,9 +230,14 @@ class CompleteRegistrationSerializer(serializers.Serializer):
 
     def validate_email(self, value: str) -> str:
         """
-        RN-003: Valida a unicidade global do endereço de correio eletrónico.
+        RN-003: Valida que o e-mail pertence a um provedor oficial (bloqueando temporários/falsos)
+        e garante a unicidade global do endereço de correio eletrónico.
         """
-        email_normalizado = value.strip().lower()
+        try:
+            email_normalizado = validar_email_oficial(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0]) from exc
+
         user_atual = self.context.get("user")
         qs = CustomUser.objects.filter(email__iexact=email_normalizado)
         if user_atual is not None:
@@ -343,7 +350,10 @@ class EmailOTPRequestSerializer(serializers.Serializer):
         return tel
 
     def validate_email(self, value: str) -> str:
-        return value.strip().lower()
+        try:
+            return validar_email_oficial(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0]) from exc
 
 
 class EmailOTPVerifySerializer(serializers.Serializer):
@@ -375,7 +385,10 @@ class EmailOTPVerifySerializer(serializers.Serializer):
         return tel
 
     def validate_email(self, value: str) -> str:
-        return value.strip().lower()
+        try:
+            return validar_email_oficial(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0]) from exc
 
     def validate_codigo_otp(self, value: str) -> str:
         return value.strip()
@@ -401,8 +414,8 @@ class EmailRegisterSerializer(serializers.Serializer):
     )
     password = serializers.CharField(
         write_only=True,
-        min_length=8,
-        help_text=_("Senha de acesso à plataforma (mínimo 8 caracteres)."),
+        min_length=6,
+        help_text=_("Senha de acesso à plataforma (mínimo 6 caracteres)."),
     )
     telemovel = serializers.CharField(
         max_length=20,
@@ -441,8 +454,11 @@ class EmailRegisterSerializer(serializers.Serializer):
         return tel
 
     def validate_email(self, value: str) -> str:
-        email_limpo = value.strip().lower()
-        if CustomUser.objects.filter(email=email_limpo).exists():
+        try:
+            email_limpo = validar_email_oficial(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0]) from exc
+        if CustomUser.objects.filter(email__iexact=email_limpo).exists():
             raise serializers.ValidationError(_("Já existe uma conta registada com este endereço de e-mail."))
         return email_limpo
 
@@ -524,7 +540,10 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
     )
 
     def validate_email(self, value: str) -> str:
-        return value.strip().lower()
+        try:
+            return validar_email_oficial(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0]) from exc
 
     def validate_codigo_otp(self, value: str) -> str:
         return value.strip()
@@ -610,6 +629,12 @@ class CustomerProfileUpdateSerializer(serializers.Serializer):
     data_nascimento = serializers.DateField(required=False, allow_null=True)
     marketing = serializers.BooleanField(required=False)
     localizacao_segundo_plano = serializers.BooleanField(required=False)
+
+    def validate_email(self, value: str) -> str:
+        try:
+            return validar_email_oficial(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0]) from exc
 
 
 class ChangePasswordSerializer(serializers.Serializer):

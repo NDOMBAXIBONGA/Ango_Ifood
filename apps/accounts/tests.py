@@ -162,7 +162,7 @@ class PasswordlessOTPAuthTests(TestCase):
         payload = {
             "telemovel": self.telemovel_novo,
             "nome": "Candidato Menor",
-            "email": "menor@test.com",
+            "email": "menor.teste@gmail.com",
             "data_nascimento": str(data_menor),
         }
         response = self.client.post(self.url_complete_reg, payload, format="json")
@@ -179,7 +179,7 @@ class PasswordlessOTPAuthTests(TestCase):
         payload = {
             "telemovel": self.telemovel_novo,
             "nome": "Candidato Adulto",
-            "email": "adulto@test.com",
+            "email": "adulto.teste@gmail.com",
             "data_nascimento": str(data_maior),
         }
         response = self.client.post(self.url_complete_reg, payload, format="json")
@@ -198,4 +198,140 @@ class PasswordlessOTPAuthTests(TestCase):
         consentimento = PerfilConsentimento.objects.get(utilizador=user)
         self.assertTrue(consentimento.termos_utilizacao)
         self.assertTrue(consentimento.politica_privacidade)
+
+
+class OfficialEmailAndThreeStepRegisterTests(TestCase):
+    """Testa bloqueio de e-mails falsos/temporários e o fluxo de registo em 3 passos com OTP por e-mail."""
+
+    def setUp(self) -> None:
+        self.client = APIClient()
+        self.url_email_request = "/api/v1/auth/email/request/"
+        self.url_email_verify = "/api/v1/auth/email/verify/"
+        self.url_email_register = "/api/v1/auth/email/register/"
+
+    def test_bloqueia_emails_temporarios_falsos_e_nao_oficiais(self) -> None:
+        emails_bloqueados = [
+            "teste@tempmail.com",
+            "bot@mailinator.com",
+            "descartavel@10minutemail.com",
+            "fake@yopmail.com",
+            "spam@guerrillamail.com",
+            "alguem@example.com",
+            "conta@test.com",
+            "invalido@dominio-falso-xyz.biz",
+            "temp@meu-tempmail-fake.net",
+        ]
+        for bad_email in emails_bloqueados:
+            resp = self.client.post(
+                self.url_email_request,
+                {"email": bad_email, "purpose": "register"},
+                format="json",
+            )
+            self.assertEqual(
+                resp.status_code,
+                status.HTTP_400_BAD_REQUEST,
+                f"E-mail inválido/temporário '{bad_email}' devia ser bloqueado.",
+            )
+            self.assertIn("email", resp.data)
+
+    def test_aceita_provedores_oficiais_e_bloqueia_registo_sem_otp(self) -> None:
+        from unittest.mock import patch
+        from apps.accounts.models import RegistoOTPEmail
+
+        email_oficial = "joao.luanda@gmail.com"
+        data_adulto = str(timezone.localdate() - timedelta(days=24 * 365))
+
+        # 1. Tentar registar sem verificar OTP por e-mail -> 403 Forbidden
+        resp_sem_otp = self.client.post(
+            self.url_email_register,
+            {
+                "nome": "João Luanda",
+                "email": email_oficial,
+                "data_nascimento": data_adulto,
+                "password": "Password123!",
+                "tipo_utilizador": CustomUser.TipoUtilizador.PARCEIRO,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_sem_otp.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(resp_sem_otp.data["erro"], "email_nao_verificado")
+
+        # 2. Passo 2 -> 3: Solicitar código OTP por e-mail
+        codigo_capturado: dict[str, str] = {}
+
+        def _fake_send(_self, destinatario: str, codigo: str) -> bool:
+            codigo_capturado["email"] = destinatario
+            codigo_capturado["codigo"] = codigo
+            return True
+
+        with patch("apps.accounts.views.BrevoEmailService.enviar_email_otp", _fake_send):
+            resp_req = self.client.post(
+                self.url_email_request,
+                {"email": email_oficial, "purpose": "register"},
+                format="json",
+            )
+            self.assertEqual(resp_req.status_code, status.HTTP_200_OK, resp_req.content)
+            self.assertTrue(resp_req.data["sucesso"])
+
+        # Aguarda brevemente thread de envio em background (ou extrai diretamente do registo OTP se necessário)
+        reg = RegistoOTPEmail.objects.filter(email=email_oficial).order_by("-criado_em").first()
+        self.assertIsNotNone(reg)
+        codigo_valido = codigo_capturado.get("codigo")
+        if not codigo_valido:
+            reg.set_codigo("654321")
+            reg.save()
+            codigo_valido = "654321"
+
+        # 3. Passo 3: Validar código OTP errado -> 400
+        resp_err = self.client.post(
+            self.url_email_verify,
+            {"email": email_oficial, "codigo_otp": "000000" if codigo_valido != "000000" else "999999"},
+            format="json",
+        )
+        self.assertEqual(resp_err.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4. Passo 3: Validar código OTP correto -> 200 is_verificado=True
+        resp_ver = self.client.post(
+            self.url_email_verify,
+            {"email": email_oficial, "codigo_otp": codigo_valido},
+            format="json",
+        )
+        self.assertEqual(resp_ver.status_code, status.HTTP_200_OK, resp_ver.content)
+        self.assertTrue(resp_ver.data["is_verificado"])
+
+        # 5. Concluir registo como PARCEIRO -> 201 Created + redirect_url=/parceiro/terminal/
+        resp_reg = self.client.post(
+            self.url_email_register,
+            {
+                "nome": "João Luanda",
+                "email": email_oficial,
+                "data_nascimento": data_adulto,
+                "password": "Password123!",
+                "tipo_utilizador": CustomUser.TipoUtilizador.PARCEIRO,
+            },
+            format="json",
+        )
+        self.assertEqual(resp_reg.status_code, status.HTTP_201_CREATED, resp_reg.content)
+        self.assertEqual(resp_reg.data["redirect_url"], "/parceiro/terminal/")
+        self.assertEqual(resp_reg.data["perfil"]["tipo_utilizador"], CustomUser.TipoUtilizador.PARCEIRO)
+
+        # 6. Tentar solicitar OTP de registo novamente para e-mail já registado -> 400 conta_ja_registada
+        resp_dup = self.client.post(
+            self.url_email_request,
+            {"email": email_oficial, "purpose": "register"},
+            format="json",
+        )
+        self.assertEqual(resp_dup.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(resp_dup.data["erro"], "conta_ja_registada")
+
+    def test_pagina_registo_renderiza_3_passos_com_otp(self) -> None:
+        resp = self.client.get("/registar/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        html = resp.content.decode("utf-8")
+        self.assertIn("step-pill-1", html)
+        self.assertIn("step-pill-2", html)
+        self.assertIn("step-pill-3", html)
+        self.assertIn("reg-step-3", html)
+        self.assertIn("reg-otp-digits", html)
+
 

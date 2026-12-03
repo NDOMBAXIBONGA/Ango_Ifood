@@ -3,7 +3,7 @@
 {% block title %}{% if initial_auth_mode == 'register' %}Criar Conta{% else %}Entrar{% endif %} — {{ site_brand_name }}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=4" />
+<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=5" />
 {% endblock %}
 
 {% block shell_header %}
@@ -73,8 +73,8 @@
 
       <div class="brand-state {% if initial_auth_mode == 'register' %}is-active{% else %}hidden{% endif %}" data-brand-mode="register">
         <div>
-          <span class="auth-brand-kicker">✨ Registo Rápido em 2 Passos</span>
-          <h2 class="auth-brand-title">Crie a sua conta em menos de 1 minuto.</h2>
+          <span class="auth-brand-kicker">✨ Registo Seguro em 3 Passos</span>
+          <h2 class="auth-brand-title">Crie a sua conta verificada em menos de 1 minuto.</h2>
           <p class="auth-brand-lead">
             Escolha o perfil ideal para si — peça refeições favoritas, gira a sua loja no KDS ou faça entregas no radar em tempo real.
           </p>
@@ -104,8 +104,9 @@
           </div>
         </div>
         <div class="auth-brand-footer">
-          <span>Passo 1: Perfil e Contacto</span>
-          <span>Passo 2: Segurança e Entrada</span>
+          <span>1. Perfil</span>
+          <span>2. Segurança</span>
+          <span>3. E-mail OTP</span>
         </div>
       </div>
     </aside>
@@ -397,11 +398,11 @@
         </div>
 
         <!-- ================================================================
-             PAINEL B: REGISTO EM 2 PASSOS (CLIENTE / PARCEIRO / ESTAFETA)
+             PAINEL B: REGISTO EM 3 PASSOS (CLIENTE / PARCEIRO / ESTAFETA)
              ================================================================ -->
         <div id="auth-pane-register" class="auth-pane {% if initial_auth_mode != 'register' %}hidden{% endif %}">
           <h1 class="auth-heading">Criar Nova Conta</h1>
-          <p class="auth-subheading">Complete os 2 passos rápidos para começar a usar a plataforma.</p>
+          <p class="auth-subheading">Complete os 3 passos rápidos e valide o seu e-mail oficial com código OTP.</p>
 
           <div class="auth-stepper" aria-label="Progresso do registo">
             <div id="step-pill-1" class="auth-step-pill is-active">
@@ -411,6 +412,10 @@
             <div id="step-pill-2" class="auth-step-pill">
               <span class="auth-step-num">2</span>
               <span>Segurança e Conta</span>
+            </div>
+            <div id="step-pill-3" class="auth-step-pill">
+              <span class="auth-step-num">3</span>
+              <span>Verificação E-mail</span>
             </div>
           </div>
 
@@ -465,7 +470,7 @@
               </div>
 
               <div class="auth-field">
-                <label class="auth-label" for="reg-email">Endereço de E-mail *</label>
+                <label class="auth-label" for="reg-email">Endereço de E-mail Oficial *</label>
                 <div class="input-wrap">
                   <input
                     id="reg-email"
@@ -473,11 +478,11 @@
                     type="email"
                     class="input"
                     autocomplete="email"
-                    placeholder="exemplo@email.com"
+                    placeholder="seunome@gmail.com"
                     required
                   />
                 </div>
-                <div class="field-feedback" id="reg-email-feedback"></div>
+                <div class="field-feedback" id="reg-email-feedback">Apenas e-mails oficiais (Gmail, Outlook, Hotmail, iCloud, Yahoo, Proton, etc.).</div>
               </div>
 
               <div class="auth-field">
@@ -599,8 +604,43 @@
                 <button type="button" id="btn-reg-back" class="btn btn-secondary btn-lg" style="flex:0 0 auto;">
                   ← Voltar
                 </button>
+                <button type="button" id="btn-reg-to-step3" class="btn btn-primary btn-lg" style="flex:1;">
+                  Enviar Código por E-mail →
+                </button>
+              </div>
+            </div>
+
+            <!-- PASSO 3: VERIFICAÇÃO DE E-MAIL VIA OTP DE 6 DÍGITOS -->
+            <div id="reg-step-3" class="auth-subview hidden">
+              <div class="auth-alert is-info" style="margin-bottom:14px;">
+                <div class="auth-alert-title">📩 Código de verificação enviado para <span id="reg-otp-target-email"></span></div>
+                <span>Introduza o código de 6 dígitos recebido na sua caixa de entrada (ou Spam/Promoções) para ativar a sua conta.</span>
+              </div>
+
+              <div class="auth-field">
+                <label class="auth-label">Código de Verificação (6 Dígitos) *</label>
+                <div class="otp-grid" id="reg-otp-digits">
+                  <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 1" />
+                  <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 2" />
+                  <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 3" />
+                  <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 4" />
+                  <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 5" />
+                  <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 6" />
+                </div>
+                <div class="field-feedback" id="reg-otp-feedback">O código tem validade de 15 minutos.</div>
+              </div>
+
+              <div class="flex justify-between items-center mb-3 gap-2">
+                <button type="button" id="btn-reg-otp-change-email" class="btn btn-secondary btn-sm">Alterar E-mail</button>
+                <button type="button" id="btn-reg-otp-resend" class="btn btn-secondary btn-sm" disabled>Reenviar em 60s</button>
+              </div>
+
+              <div class="flex gap-2">
+                <button type="button" id="btn-reg-back-step2" class="btn btn-secondary btn-lg" style="flex:0 0 auto;">
+                  ← Voltar
+                </button>
                 <button type="submit" id="btn-reg-submit" class="btn btn-primary btn-lg" style="flex:1;">
-                  Criar Conta e Entrar
+                  Confirmar E-mail &amp; Criar Conta
                 </button>
               </div>
             </div>
@@ -613,5 +653,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/modules/auth_flow.js' %}?v=12"></script>
+<script src="{% static 'js/modules/auth_flow.js' %}?v=13"></script>
 {% endblock %}

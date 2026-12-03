@@ -606,25 +606,37 @@ body:has(.auth-viewport) .app-main {
   background: var(--border);
 }
 
-/* Stepper Registo 2 Passos */
+/* Stepper Registo 3 Passos */
 .auth-stepper {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
   margin-bottom: 18px;
 }
 
 .auth-step-pill {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 8px;
   border-radius: 12px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--text-muted);
+  text-align: center;
+  line-height: 1.2;
+}
+
+@media (max-width: 480px) {
+  .auth-step-pill {
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 6px;
+    font-size: 0.68rem;
+  }
 }
 
 .auth-step-pill.is-active {

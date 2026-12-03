@@ -118,8 +118,51 @@
     return compact;
   }
 
+  const OFFICIAL_EMAIL_DOMAINS = new Set([
+    'gmail.com', 'googlemail.com',
+    'outlook.com', 'outlook.pt', 'outlook.com.br',
+    'hotmail.com', 'hotmail.pt', 'hotmail.com.br',
+    'live.com', 'live.pt', 'msn.com',
+    'icloud.com', 'me.com', 'mac.com',
+    'yahoo.com', 'yahoo.pt', 'yahoo.com.br', 'ymail.com',
+    'proton.me', 'protonmail.com', 'zoho.com', 'aol.com',
+    'gmx.com', 'gmx.net', 'fastmail.com',
+    'sapo.pt', 'sapo.ao', 'netangola.com', 'ebonet.net', 'snet.co.ao', 'tvcabo.co.ao',
+    'angoifood.ao', 'delivery.ao', 'angola.ao',
+  ]);
+  const OFFICIAL_INSTITUTIONAL_SUFFIXES = ['.gov.ao', '.edu.ao', '.org.ao', '.gov.pt', '.edu.pt'];
+  const DISPOSABLE_EMAIL_KEYWORDS = [
+    'tempmail', 'temp-mail', 'guerrilla', 'mailinator', 'yopmail', 'trashmail',
+    '10minute', 'throwaway', 'disposable', 'fakeinbox', 'fakemail', 'burnermail',
+    'spambox', 'minuteinbox', 'temporario', 'temporary', 'getnada', 'maildrop',
+    'sharklasers', 'mohmal', 'example.com', 'test.com', 'fake.com',
+  ];
+
   function isValidEmail(val) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
+  }
+
+  function validateOfficialEmailClient(val) {
+    const clean = String(val || '').trim().toLowerCase();
+    if (!isValidEmail(clean)) {
+      return { ok: false, message: 'Introduza um endereço de e-mail válido.' };
+    }
+    const domain = clean.split('@')[1] || '';
+    if (DISPOSABLE_EMAIL_KEYWORDS.some((kw) => domain.includes(kw))) {
+      return {
+        ok: false,
+        message: 'E-mails falsos ou temporários não são permitidos. Utilize um e-mail oficial (ex.: Gmail, Outlook, Hotmail, iCloud, Yahoo ou Proton).',
+      };
+    }
+    const isOfficial = OFFICIAL_EMAIL_DOMAINS.has(domain)
+      || OFFICIAL_INSTITUTIONAL_SUFFIXES.some((suf) => domain.endsWith(suf));
+    if (!isOfficial) {
+      return {
+        ok: false,
+        message: 'Apenas e-mails oficiais são aceites (ex.: Gmail, Outlook, Hotmail, iCloud, Yahoo, Proton, SAPO ou .gov.ao / .edu.ao).',
+      };
+    }
+    return { ok: true, message: 'E-mail oficial validado.' };
   }
 
   function getMaxDobDate() {
@@ -907,7 +950,7 @@
   }
 
   /* ==========================================================================
-     PAINEL DE REGISTO EM 2 PASSOS (/registar/)
+     PAINEL DE REGISTO EM 3 PASSOS (/registar/) COM VERIFICAÇÃO OTP DE E-MAIL
      ========================================================================== */
   function initRegisterPage() {
     const form = document.getElementById('form-register');
@@ -916,8 +959,10 @@
     const alertBox = document.getElementById('auth-inline-alert');
     const step1El = document.getElementById('reg-step-1');
     const step2El = document.getElementById('reg-step-2');
+    const step3El = document.getElementById('reg-step-3');
     const pill1 = document.getElementById('step-pill-1');
     const pill2 = document.getElementById('step-pill-2');
+    const pill3 = document.getElementById('step-pill-3');
 
     const nomeInput = document.getElementById('reg-nome');
     const nomeFb = document.getElementById('reg-nome-feedback');
@@ -941,8 +986,23 @@
     const btnNext = document.getElementById('btn-reg-next');
     const btnBack = document.getElementById('btn-reg-back');
     const btnEditStep1 = document.getElementById('btn-reg-edit-step1');
+    const btnToStep3 = document.getElementById('btn-reg-to-step3');
+    const btnBackStep2 = document.getElementById('btn-reg-back-step2');
+    const btnOtpChangeEmail = document.getElementById('btn-reg-otp-change-email');
+    const btnOtpResend = document.getElementById('btn-reg-otp-resend');
+    const regOtpTargetEmailEl = document.getElementById('reg-otp-target-email');
+    const regOtpFb = document.getElementById('reg-otp-feedback');
     const btnSubmit = document.getElementById('btn-reg-submit');
     const rolePreviewEl = document.getElementById('reg-role-preview');
+
+    const regCooldown = createCooldownController(btnOtpResend, 60);
+    const regOtpGroup = initOtpGroup('reg-otp-digits', () => {
+      if (btnSubmit && !btnSubmit.disabled) {
+        form.requestSubmit();
+      }
+    });
+    let currentStep = 1;
+    let otpSentForEmail = '';
 
     const prefill = consumePrefillIdentifier();
     if (prefill) {
@@ -994,7 +1054,7 @@
         btnNext.textContent = `Continuar como ${ROLE_ACTION_NAME[selectedRole] || 'Cliente'} →`;
       }
       if (btnSubmit && !btnSubmit.disabled) {
-        btnSubmit.textContent = `Criar Conta de ${ROLE_ACTION_NAME[selectedRole] || 'Cliente'} e Entrar`;
+        btnSubmit.textContent = `Confirmar & Criar Conta (${ROLE_ACTION_NAME[selectedRole] || 'Cliente'})`;
       }
     }
 
@@ -1049,11 +1109,12 @@
 
     function validateEmail() {
       const v = emailInput.value.trim().toLowerCase();
-      if (!isValidEmail(v)) {
-        setFieldState(emailInput, emailFb, 'invalid', 'Introduza um endereço de e-mail válido.');
+      const check = validateOfficialEmailClient(v);
+      if (!check.ok) {
+        setFieldState(emailInput, emailFb, 'invalid', check.message);
         return false;
       }
-      setFieldState(emailInput, emailFb, 'valid', '');
+      setFieldState(emailInput, emailFb, 'valid', check.message);
       return true;
     }
 
@@ -1120,27 +1181,94 @@
 
     function goToStep(stepNumber) {
       hideInlineAlert(alertBox);
+      currentStep = stepNumber;
+      step1El?.classList.toggle('hidden', stepNumber !== 1);
+      step2El?.classList.toggle('hidden', stepNumber !== 2);
+      step3El?.classList.toggle('hidden', stepNumber !== 3);
+
+      [pill1, pill2, pill3].forEach((p, idx) => {
+        if (!p) return;
+        const n = idx + 1;
+        p.classList.toggle('is-active', n === stepNumber);
+        p.classList.toggle('is-done', n < stepNumber);
+      });
+
       if (stepNumber === 2) {
         const summary = document.getElementById('reg-step1-summary');
         if (summary) {
           const role = ROLE_LABELS[getSelectedRole()] || 'Cliente';
           summary.innerHTML = `<strong>${escape(nomeInput.value.trim())}</strong> · ${escape(emailInput.value.trim().toLowerCase())} <span class="badge badge-info ml-1">${escape(role)}</span>`;
         }
-        step1El.classList.add('hidden');
-        step2El.classList.remove('hidden');
         triggerEnterAnimation(step2El);
-        pill1.classList.remove('is-active');
-        pill1.classList.add('is-done');
-        pill2.classList.add('is-active');
         syncRoleCards();
         dobInput?.focus();
+      } else if (stepNumber === 3) {
+        if (regOtpTargetEmailEl) {
+          regOtpTargetEmailEl.textContent = emailInput.value.trim().toLowerCase();
+        }
+        triggerEnterAnimation(step3El);
+        syncRoleCards();
+        regOtpGroup.focusFirst();
       } else {
-        step2El.classList.add('hidden');
-        step1El.classList.remove('hidden');
         triggerEnterAnimation(step1El);
-        pill2.classList.remove('is-active');
-        pill1.classList.remove('is-done');
-        pill1.classList.add('is-active');
+      }
+    }
+
+    async function requestRegistrationOtp() {
+      hideInlineAlert(alertBox);
+      const email = emailInput.value.trim().toLowerCase();
+      const defaultNextLabel = 'Enviar Código por E-mail →';
+      setButtonLoading(btnToStep3, true, 'A enviar código OTP...', defaultNextLabel);
+      try {
+        const res = await window.API.post('/api/v1/auth/email/request/', {
+          email,
+          purpose: 'register',
+        }, { skipAuth: true });
+        otpSentForEmail = email;
+        regOtpGroup.clear();
+        goToStep(3);
+        regCooldown.start();
+        if (window.UI) {
+          window.UI.toast(`Código de 6 dígitos enviado para ${email}!`, 'success');
+        }
+        if (res?.otp_hint && window.UI) {
+          window.UI.toast(`Código OTP: ${res.otp_hint}`, 'info', 9000);
+        }
+      } catch (err) {
+        const data = err?.data || {};
+        const code = data.erro || '';
+        const emailErr = Array.isArray(data.email) ? data.email[0] : (data.detalhe || err.message || 'Não foi possível enviar o código de verificação.');
+        if (code === 'conta_ja_registada') {
+          goToStep(1);
+          setFieldState(emailInput, emailFb, 'invalid', emailErr);
+          showInlineAlert(alertBox, {
+            type: 'warning',
+            title: 'E-mail já registado',
+            message: emailErr,
+            actions: [
+              {
+                label: 'Entrar com este e-mail',
+                onClick: () => setAuthMode('login', { pushHistory: true, prefillValue: email, resetSubView: true }),
+              },
+            ],
+          });
+        } else if (data.email) {
+          goToStep(1);
+          setFieldState(emailInput, emailFb, 'invalid', emailErr);
+          showInlineAlert(alertBox, {
+            type: 'error',
+            title: 'E-mail não permitido',
+            message: emailErr,
+          });
+        } else {
+          showInlineAlert(alertBox, {
+            type: 'error',
+            title: 'Erro ao enviar código por e-mail',
+            message: emailErr,
+          });
+        }
+      } finally {
+        setButtonLoading(btnToStep3, false, 'A enviar código OTP...', defaultNextLabel);
       }
     }
 
@@ -1161,13 +1289,51 @@
 
     btnBack?.addEventListener('click', () => goToStep(1));
     btnEditStep1?.addEventListener('click', () => goToStep(1));
+    btnBackStep2?.addEventListener('click', () => goToStep(2));
+    btnOtpChangeEmail?.addEventListener('click', () => {
+      regCooldown.stop();
+      goToStep(1);
+      emailInput?.focus();
+    });
+    btnOtpResend?.addEventListener('click', async () => {
+      await requestRegistrationOtp();
+    });
+
+    btnToStep3?.addEventListener('click', async () => {
+      hideInlineAlert(alertBox);
+      const okStep1 = validateNome() && validateEmail() && validatePhoneOptional();
+      if (!okStep1) {
+        goToStep(1);
+        return;
+      }
+      const okDob = validateDob();
+      const okPwds = validatePasswords();
+      const okConsents = Boolean(termsChk?.checked && privacyChk?.checked);
+      if (consentsFb) {
+        consentsFb.className = okConsents ? 'field-feedback' : 'field-feedback is-error';
+        consentsFb.textContent = okConsents ? '' : 'É obrigatório aceitar os Termos de Utilização e a Política de Privacidade.';
+      }
+      if (!okDob || !okPwds || !okConsents) {
+        showInlineAlert(alertBox, {
+          type: 'warning',
+          title: 'Faltam dados no Passo 2',
+          message: 'Verifique os campos assinalados antes de receber o código de verificação.',
+        });
+        return;
+      }
+      await requestRegistrationOtp();
+    });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       hideInlineAlert(alertBox);
 
-      if (step2El.classList.contains('hidden')) {
+      if (currentStep === 1) {
         btnNext?.click();
+        return;
+      }
+      if (currentStep === 2) {
+        btnToStep3?.click();
         return;
       }
 
@@ -1180,22 +1346,27 @@
       const okDob = validateDob();
       const okPwds = validatePasswords();
       const okConsents = Boolean(termsChk?.checked && privacyChk?.checked);
-      if (consentsFb) {
-        consentsFb.className = okConsents ? 'field-feedback' : 'field-feedback is-error';
-        consentsFb.textContent = okConsents ? '' : 'É obrigatório aceitar os Termos de Utilização e a Política de Privacidade.';
-      }
-
       if (!okDob || !okPwds || !okConsents) {
-        showInlineAlert(alertBox, {
-          type: 'warning',
-          title: 'Faltam dados no Passo 2',
-          message: 'Verifique os campos assinalados antes de concluir.',
-        });
+        goToStep(2);
         return;
       }
 
+      const code = regOtpGroup.getValue();
+      if (!/^\d{6}$/.test(code)) {
+        if (regOtpFb) {
+          regOtpFb.className = 'field-feedback is-error';
+          regOtpFb.textContent = 'Introduza o código completo de 6 dígitos enviado para o seu e-mail.';
+        }
+        regOtpGroup.focusFirst();
+        return;
+      }
+      if (regOtpFb) {
+        regOtpFb.className = 'field-feedback';
+        regOtpFb.textContent = '';
+      }
+
       const selectedRole = getSelectedRole();
-      const defaultSubmitLabel = `Criar Conta de ${ROLE_ACTION_NAME[selectedRole] || 'Cliente'} e Entrar`;
+      const defaultSubmitLabel = `Confirmar & Criar Conta (${ROLE_ACTION_NAME[selectedRole] || 'Cliente'})`;
       const email = emailInput.value.trim().toLowerCase();
       const telemovelNorm = phoneInput.value.trim() ? normalizeAngolaPhoneForApi(phoneInput.value) : '';
       const payload = {
@@ -1212,25 +1383,39 @@
         payload.telemovel = telemovelNorm;
       }
 
-      setButtonLoading(btnSubmit, true, 'A criar a sua conta...', defaultSubmitLabel);
+      setButtonLoading(btnSubmit, true, 'A verificar código e criar conta...', defaultSubmitLabel);
       try {
-        const res = await window.API.post('/api/v1/auth/complete-registration/', payload, { skipAuth: true });
-        await completeSessionAndRedirect(res, 'Conta criada com sucesso! Bem-vindo ao Ango_Ifood.', {
+        // 1. Valida o código OTP de 6 dígitos enviado por e-mail
+        await window.API.post('/api/v1/auth/email/verify/', {
+          email: otpSentForEmail || email,
+          codigo_otp: code,
+        }, { skipAuth: true });
+
+        // 2. Cria a conta definitivamente (só aceite pelo backend se is_verificado == True)
+        const res = await window.API.post('/api/v1/auth/email/register/', payload, { skipAuth: true });
+        await completeSessionAndRedirect(res, 'E-mail verificado e conta criada com sucesso! Bem-vindo ao Ango_Ifood.', {
           ignoreNext: true,
           fallbackRole: selectedRole,
         });
       } catch (err) {
         const data = err?.data || {};
-        const code = data.erro || '';
-        const detail = data.detalhe || err.message || 'Falha ao concluir o registo.';
+        const codeErr = data.erro || '';
+        const detail = data.detalhe || err.message || 'Falha ao validar código ou concluir o registo.';
 
-        if (code === 'conta_ja_registada' || data.campo === 'email' || data.email) {
+        if (codeErr === 'codigo_invalido' || codeErr === 'codigo_expirado' || codeErr === 'tentativas_esgotadas' || codeErr === 'registo_nao_encontrado') {
+          regOtpGroup.resetAutoSubmit();
+          if (regOtpFb) {
+            regOtpFb.className = 'field-feedback is-error';
+            regOtpFb.textContent = detail;
+          }
+          showInlineAlert(alertBox, { type: 'error', title: 'Código de verificação inválido', message: detail });
+        } else if (codeErr === 'conta_ja_registada' || data.campo === 'email' || data.email) {
           const emailMsg = Array.isArray(data.email) ? data.email[0] : detail;
           goToStep(1);
           setFieldState(emailInput, emailFb, 'invalid', emailMsg);
           showInlineAlert(alertBox, {
             type: 'warning',
-            title: 'E-mail já registado',
+            title: 'E-mail já registado ou não permitido',
             message: emailMsg,
             actions: [
               {
@@ -1239,7 +1424,7 @@
               },
             ],
           });
-        } else if (code === 'telemovel_ja_registado' || data.campo === 'telemovel' || data.telemovel) {
+        } else if (codeErr === 'telemovel_ja_registado' || data.campo === 'telemovel' || data.telemovel) {
           const telMsg = Array.isArray(data.telemovel) ? data.telemovel[0] : detail;
           goToStep(1);
           setFieldState(phoneInput, phoneFb, 'invalid', telMsg, phoneGroup);
@@ -1256,17 +1441,19 @@
           });
         } else if (data.data_nascimento) {
           const dobMsg = Array.isArray(data.data_nascimento) ? data.data_nascimento[0] : String(data.data_nascimento);
+          goToStep(2);
           setFieldState(dobInput, dobFb, 'invalid', dobMsg);
           showInlineAlert(alertBox, { type: 'error', title: 'Data de nascimento inválida', message: dobMsg });
         } else if (data.password) {
           const pMsg = Array.isArray(data.password) ? data.password[0] : String(data.password);
+          goToStep(2);
           setFieldState(pwdInput, pwdFb, 'invalid', pMsg);
           showInlineAlert(alertBox, { type: 'error', title: 'Palavra-passe inválida', message: pMsg });
         } else {
           showInlineAlert(alertBox, { type: 'error', title: 'Não foi possível concluir o registo', message: detail });
         }
       } finally {
-        setButtonLoading(btnSubmit, false, 'A criar a sua conta...', defaultSubmitLabel);
+        setButtonLoading(btnSubmit, false, 'A verificar código e criar conta...', defaultSubmitLabel);
       }
     });
   }

@@ -843,6 +843,16 @@ class EmailRequestOTPView(APIView):
             # Identificação de perfil (RN-001 / RN-003): Suporta tanto novos registos quanto login passwordless
             user_existente = CustomUser.objects.filter(email__iexact=email).first()
             is_novo_utilizador = user_existente is None
+            purpose = str(request.data.get("purpose") or "").strip().lower()
+            if purpose == "register" and user_existente is not None and user_existente.estado != CustomUser.EstadoConta.PENDENTE:
+                return Response(
+                    {
+                        "erro": "conta_ja_registada",
+                        "campo": "email",
+                        "detalhe": _("Já existe uma conta ativa com este endereço de e-mail. Inicie sessão com a sua palavra-passe."),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             agora = timezone.now()
             uma_hora_atras = agora - timedelta(hours=1)
@@ -955,6 +965,8 @@ class EmailRequestOTPView(APIView):
                 resp_data["otp_hint"] = codigo_seguro
 
             return Response(resp_data, status=status.HTTP_200_OK)
+        except serializers.ValidationError:
+            raise
         except (DatabaseError, OperationalError, InterfaceError) as db_err:
             logger.error("Falha de base de dados no envio de OTP por e-mail: %s", db_err)
             return Response(
@@ -1149,9 +1161,20 @@ class EmailRegisterView(APIView):
         password: str = serializer.validated_data["password"]
         telemovel: str | None = serializer.validated_data.get("telemovel") or None
 
+        # Verifica duplicidade de telemóvel antes de criar o utilizador
+        if telemovel and CustomUser.objects.filter(telemovel=telemovel).exclude(estado=CustomUser.EstadoConta.PENDENTE).exists():
+            return Response(
+                {
+                    "erro": "telemovel_ja_registado",
+                    "campo": "telemovel",
+                    "detalhe": _("Este número de telemóvel já está registado na plataforma. Inicie sessão ou utilize outro número."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # Validação estrita: O e-mail DEVE estar com is_verificado == True na base de dados
         registo_verificado = RegistoOTPEmail.objects.filter(
-            email=email,
+            email__iexact=email,
             is_verificado=True,
         ).exists()
 
@@ -1184,7 +1207,7 @@ class EmailRegisterView(APIView):
             is_active=True,
         )
 
-        # Auto-provisionamento de Loja ou Perfil Logístico conforme o papel funcional
+        # Auto-provisionamento de Loja, Perfil Logístico ou Morada conforme o papel funcional
         if tipo_solicitado == CustomUser.TipoUtilizador.PARCEIRO:
             garantir_loja_parceiro_ativa(user)
 
@@ -1200,6 +1223,9 @@ class EmailRegisterView(APIView):
             except Exception as estafeta_err:
                 logger.warning("Aviso ao auto-provisionar perfil de estafeta: %s", estafeta_err)
 
+        if tipo_solicitado == CustomUser.TipoUtilizador.CLIENTE:
+            garantir_morada_cliente_padrao(user)
+
         # Gravação dos consentimentos obrigatórios
         PerfilConsentimento.objects.update_or_create(
             utilizador=user,
@@ -1211,7 +1237,7 @@ class EmailRegisterView(APIView):
         )
 
         # Invalida os registos OTP para este e-mail após a criação bem-sucedida
-        RegistoOTPEmail.objects.filter(email=email).delete()
+        RegistoOTPEmail.objects.filter(email__iexact=email).delete()
 
         logger.info(
             "Utilizador registado e ativado via e-mail com sucesso: %s (id=%s)",
@@ -1225,6 +1251,8 @@ class EmailRegisterView(APIView):
         return Response(
             {
                 "mensagem": _("Conta criada com sucesso."),
+                "registo_pendente": False,
+                "redirect_url": _get_portal_redirect_url(user),
                 "tokens": tokens,
                 "perfil": UtilizadorResumoSerializer(user).data,
             },
