@@ -26,7 +26,10 @@
         </div>
         <p class="ca-help" style="margin: 0 0 12px;">{{ p.description }}</p>
       </div>
-      <a href="{% url 'custom_admin:theme-preset' p.id %}" class="ca-btn ca-btn-sm" style="background: {{ p.hex }}; color: #fff;">Ativar Preset</a>
+      <form method="POST" action="{% url 'custom_admin:theme-preset' p.id %}" style="margin: 0;">
+        {% csrf_token %}
+        <button type="submit" class="ca-btn ca-btn-sm" style="background: {{ p.hex }}; color: #fff; width: 100%;">Ativar Preset</button>
+      </form>
     </div>
     {% endfor %}
   </div>
@@ -148,9 +151,13 @@
       <div class="ca-card" style="display: flex; flex-direction: column; gap: 10px;">
         <button type="submit" name="scope" value="global" class="ca-btn ca-btn-primary">💾 Guardar em Todo o Sistema (Global)</button>
         <button type="submit" name="scope" value="session" class="ca-btn ca-btn-outline">👤 Aplicar Apenas no Meu Navegador</button>
-        <a href="{% url 'custom_admin:theme-preset' 'red' %}" class="ca-btn ca-btn-outline ca-btn-sm">↺ Restaurar Vermelho Oficial Ango_Ifood</a>
       </div>
     </div>
   </div>
+</form>
+
+<form method="POST" action="{% url 'custom_admin:theme-preset' 'red' %}" style="margin-top: 10px;">
+  {% csrf_token %}
+  <button type="submit" class="ca-btn ca-btn-outline ca-btn-sm">↺ Restaurar Vermelho Oficial Ango_Ifood</button>
 </form>
 {% endblock %}

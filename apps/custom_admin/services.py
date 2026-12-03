@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 import uuid
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -28,6 +29,18 @@ from django.utils.dateparse import parse_date, parse_datetime, parse_time
 
 from apps.custom_admin.permissions import get_client_ip, record_audit_log
 from apps.custom_admin.registry import InlineConfig, ModelConfig
+
+
+CSV_FORMULA_RE = re.compile(r"^[+\-][A-Za-z=(]")
+
+
+def _sanitize_csv_cell(val: str) -> str:
+    """Previne CSV/Formula Injection no Excel sem corromper telemóveis (+244) ou coordenadas (-8.83)."""
+    if not val:
+        return ""
+    if val[0] in ("=", "@", "\t", "\r") or CSV_FORMULA_RE.match(val):
+        return f"'{val}"
+    return val
 
 
 def _is_valid_uuid(value: str) -> bool:
@@ -182,9 +195,12 @@ def format_cell_data(obj: models.Model, col: str, cfg: ModelConfig) -> dict[str,
 
     if hasattr(raw, "strftime"):
         try:
-            if timezone.is_aware(raw):
-                raw = timezone.localtime(raw)
-            return {"kind": "text", "text": raw.strftime("%d/%m/%Y %H:%M")}
+            if isinstance(raw, datetime):
+                dt_val = timezone.localtime(raw) if timezone.is_aware(raw) else raw
+                return {"kind": "text", "text": dt_val.strftime("%d/%m/%Y %H:%M")}
+            if isinstance(raw, date):
+                return {"kind": "text", "text": raw.strftime("%d/%m/%Y")}
+            return {"kind": "text", "text": raw.strftime("%H:%M")}
         except Exception:
             return {"kind": "text", "text": str(raw)}
 
@@ -299,23 +315,26 @@ def build_list_data(request: HttpRequest, cfg: ModelConfig) -> dict[str, Any]:
         if q_obj.children:
             qs = qs.filter(q_obj)
 
-    # Filtros
+    # Filtros (com resiliência a parâmetros inválidos para evitar HTTP 500)
     for flt in cfg.list_filter:
         val = (request.GET.get(f"f_{flt}") or "").strip()
         if not val:
             continue
-        if val in ("today", "7d", "30d"):
-            now = timezone.now()
-            if val == "today":
-                qs = qs.filter(**{f"{flt}__date": now.date()})
-            elif val == "7d":
-                qs = qs.filter(**{f"{flt}__gte": now - timedelta(days=7)})
-            elif val == "30d":
-                qs = qs.filter(**{f"{flt}__gte": now - timedelta(days=30)})
-        elif val in ("0", "1") and flt in fmap and fmap[flt].get_internal_type() == "BooleanField":
-            qs = qs.filter(**{flt: val == "1"})
-        else:
-            qs = qs.filter(**{flt: val})
+        try:
+            if val in ("today", "7d", "30d"):
+                now = timezone.now()
+                if val == "today":
+                    qs = qs.filter(**{f"{flt}__date": now.date()})
+                elif val == "7d":
+                    qs = qs.filter(**{f"{flt}__gte": now - timedelta(days=7)})
+                elif val == "30d":
+                    qs = qs.filter(**{f"{flt}__gte": now - timedelta(days=30)})
+            elif val in ("0", "1") and flt in fmap and fmap[flt].get_internal_type() == "BooleanField":
+                qs = qs.filter(**{flt: val == "1"})
+            else:
+                qs = qs.filter(**{flt: val})
+        except (ValueError, ValidationError):
+            continue
 
     # Ordenação
     sort_param = (request.GET.get("sort") or "").strip()
@@ -377,6 +396,14 @@ def build_list_data(request: HttpRequest, cfg: ModelConfig) -> dict[str, Any]:
             }
         )
 
+    qd_no_page = request.GET.copy()
+    qd_no_page.pop("page", None)
+    qd_no_sort = request.GET.copy()
+    qd_no_sort.pop("sort", None)
+    qd_no_sort.pop("page", None)
+    qd_export = request.GET.copy()
+    qd_export.pop("page", None)
+
     return {
         "queryset": qs,
         "page_obj": page_obj,
@@ -386,6 +413,9 @@ def build_list_data(request: HttpRequest, cfg: ModelConfig) -> dict[str, Any]:
         "filters": _resolve_filter_options(model, cfg, request),
         "q": q_text,
         "sort": sort_param,
+        "query_no_page": qd_no_page.urlencode(),
+        "query_no_sort": qd_no_sort.urlencode(),
+        "query_export": qd_export.urlencode(),
     }
 
 
@@ -412,7 +442,7 @@ def export_queryset_csv(request: HttpRequest, cfg: ModelConfig, qs: QuerySet) ->
                 val = val()
             elif hasattr(val, "geom_type"):
                 val = format_geo_value(val)
-            row.append(str(val) if val is not None else "")
+            row.append(_sanitize_csv_cell(str(val) if val is not None else ""))
         writer.writerow(row)
         count += 1
 
@@ -510,7 +540,7 @@ def _build_field_descriptor(fobj: Any, obj: models.Model | None, cfg: ModelConfi
             display_val = "{}"
         else:
             display_val = json.dumps(raw_val, ensure_ascii=False, indent=2)
-    elif itype in ("IntegerField", "PositiveIntegerField", "BigIntegerField", "SmallIntegerField", "PositiveSmallIntegerField"):
+    elif itype in ("IntegerField", "PositiveIntegerField", "BigIntegerField", "PositiveBigIntegerField", "SmallIntegerField", "PositiveSmallIntegerField"):
         input_type = "number"
         display_val = "" if raw_val is None else str(raw_val)
     elif itype in ("DecimalField", "FloatField"):
@@ -699,11 +729,14 @@ def _coerce_field_value(fobj: Any, raw: Any, files_data: Any, current_obj: model
             raise ValidationError(f"Valor de referência inválido para '{fobj.verbose_name}'.")
         return True, rel_obj
 
-    if itype in ("IntegerField", "PositiveIntegerField", "BigIntegerField", "SmallIntegerField", "PositiveSmallIntegerField"):
+    if itype in ("IntegerField", "PositiveIntegerField", "BigIntegerField", "PositiveBigIntegerField", "SmallIntegerField", "PositiveSmallIntegerField"):
         try:
-            return True, int(str_val)
+            int_val = int(str_val)
         except ValueError as exc:
             raise ValidationError(f"'{fobj.verbose_name}' requer um número inteiro.") from exc
+        if itype in ("PositiveIntegerField", "PositiveBigIntegerField", "PositiveSmallIntegerField") and int_val < 0:
+            raise ValidationError(f"'{fobj.verbose_name}' não pode ser negativo.")
+        return True, int_val
 
     if itype == "FloatField":
         try:
@@ -902,8 +935,11 @@ def save_model_record(
         raise PermissionDenied("Este modelo é Singleton; já existe uma configuração ativa.")
 
     with transaction.atomic():
-        # Caso especial: criação de CustomUser com palavra-passe
+        # Caso especial: criação de CustomUser com palavra-passe e proteção de escalação de privilégio
         if is_create and cfg.key == "accounts.customuser":
+            if ("is_superuser" in post_data) and not getattr(request.user, "is_superuser", False):
+                raise PermissionDenied("Apenas um Superuser pode criar contas com privilégio de Superuser.")
+
             p1 = post_data.get("password1") or ""
             p2 = post_data.get("password2") or ""
             if not p1 or p1 != p2:
@@ -941,6 +977,16 @@ def save_model_record(
 
         target = model() if is_create else obj
         assert target is not None
+
+        if not is_create and cfg.key == "accounts.customuser":
+            actor_is_super = bool(getattr(request.user, "is_superuser", False))
+            if getattr(target, "is_superuser", False) and not actor_is_super:
+                raise PermissionDenied("Apenas um Superuser pode editar outra conta Superuser.")
+            if ("is_superuser" in post_data) and not getattr(target, "is_superuser", False) and not actor_is_super:
+                raise PermissionDenied("Apenas um Superuser pode conceder privilégio de Superuser.")
+            if str(target.pk) == str(request.user.pk) and "is_active" not in post_data:
+                raise ValidationError("Não pode desativar a sua própria conta ativa.")
+
         fmap = get_model_field_map(model)
         ro_set = set(cfg.readonly_fields)
         excluded = set(cfg.exclude_fields)
@@ -1017,6 +1063,11 @@ def save_model_record(
                 motivo_alteracao=f"Edição via Painel Admin: {', '.join(changes.keys())}",
             )
 
+        clean_exclude = [
+            fn for fn, fobj in fmap.items()
+            if fn in ro_set or fn in excluded or not getattr(fobj, "editable", True)
+        ]
+        target.full_clean(exclude=clean_exclude)
         target.save()
 
         for m2m_name, pk_list in m2m_pending:
@@ -1044,6 +1095,8 @@ def save_model_record(
 
 def change_user_password(request: HttpRequest, user_obj: models.Model, p1: str, p2: str) -> None:
     """Altera de forma segura a palavra-passe de um CustomUser com auditoria."""
+    if getattr(user_obj, "is_superuser", False) and not getattr(request.user, "is_superuser", False):
+        raise PermissionDenied("Apenas um Superuser pode alterar a palavra-passe de uma conta Superuser.")
     if not p1 or p1 != p2:
         raise ValidationError("As duas palavras-passe não coincidem ou estão vazias.")
     validate_password(p1, user=user_obj)
@@ -1069,6 +1122,11 @@ def delete_model_record(request: HttpRequest, cfg: ModelConfig, obj: models.Mode
         raise PermissionDenied(
             f"O modelo '{cfg.title}' está protegido contra eliminação para garantir conformidade fiscal e de auditoria."
         )
+    if cfg.key == "accounts.customuser":
+        if str(obj.pk) == str(request.user.pk):
+            raise PermissionDenied("Não pode desativar ou eliminar a sua própria conta.")
+        if getattr(obj, "is_superuser", False) and not getattr(request.user, "is_superuser", False):
+            raise PermissionDenied("Apenas um Superuser pode desativar uma conta Superuser.")
 
     obj_pk = str(obj.pk)
     obj_repr = str(obj)
@@ -1139,14 +1197,20 @@ def execute_bulk_action(
             if action_name == "ativar_contas":
                 count = qs.update(estado="ATIVO", is_active=True)
                 msg = f"{count} conta(s) ativada(s) com sucesso."
-            elif action_name == "suspender_contas":
-                count = qs.update(estado="SUSPENSO", is_active=False)
-                level = "warning"
-                msg = f"{count} conta(s) suspensa(s)."
-            elif action_name == "bloquear_contas":
-                count = qs.update(estado="SUSPENSO", is_active=False, is_staff=False)
-                level = "error"
-                msg = f"{count} conta(s) bloqueada(s) e desativada(s)."
+            elif action_name in ("suspender_contas", "bloquear_contas"):
+                if not getattr(request.user, "is_superuser", False) and qs.filter(is_superuser=True).exists():
+                    raise PermissionDenied("Apenas um Superuser pode suspender ou bloquear contas Superuser.")
+                qs_alvo = qs.exclude(pk=request.user.pk)
+                if not qs_alvo.exists():
+                    return "warning", "Não pode suspender ou bloquear a sua própria conta."
+                if action_name == "suspender_contas":
+                    count = qs_alvo.update(estado="SUSPENSO", is_active=False)
+                    level = "warning"
+                    msg = f"{count} conta(s) suspensa(s)."
+                else:
+                    count = qs_alvo.update(estado="SUSPENSO", is_active=False, is_staff=False)
+                    level = "error"
+                    msg = f"{count} conta(s) bloqueada(s) e desativada(s)."
 
         # Ações de Estafetas (logistics.estafeta)
         elif cfg.key == "logistics.estafeta":
@@ -1154,15 +1218,44 @@ def execute_bulk_action(
                 count = qs.update(status_onboarding="APROVADO")
                 msg = f"{count} estafeta(s) aprovado(s) com sucesso."
             elif action_name == "bloquear_estafeta":
-                count = qs.update(is_online=False, status_onboarding="BLOQUEADO")
+                CustomUserModel = apps.get_model("accounts", "CustomUser")
+                user_ids = []
+                for est_obj in qs:
+                    est_obj.is_online = False
+                    est_obj.status_onboarding = "PENDENTE"
+                    est_obj.save(update_fields=["is_online", "status_onboarding"])
+                    if est_obj.utilizador_id:
+                        user_ids.append(est_obj.utilizador_id)
+                    count += 1
+                if user_ids:
+                    CustomUserModel.objects.filter(pk__in=user_ids, is_superuser=False).update(
+                        estado="SUSPENSO",
+                        is_active=False,
+                    )
                 level = "warning"
-                msg = f"{count} estafeta(s) bloqueado(s)."
+                msg = f"{count} estafeta(s) bloqueado(s) e contas suspensas."
 
         # Ação de Entregas (logistics.entrega)
         elif cfg.key == "logistics.entrega" and action_name == "marcar_entregue_manual":
-            for entrega in qs:
+            EventoPedidoModel = apps.get_model("finance", "EventoPedido")
+            agora = timezone.now()
+            estados_terminais_ped = {"ENTREGUE", "CONCLUIDO", "CANCELADO", "REJEITADO", "REEMBOLSADO"}
+            for entrega in qs.select_related("pedido"):
                 entrega.estado_logistico = "ENTREGUE"
+                entrega.estado_entrega = "ENTREGUE"
+                if not entrega.entregue_em:
+                    entrega.entregue_em = agora
                 entrega.save()
+                ped = getattr(entrega, "pedido", None)
+                if ped and ped.estado not in estados_terminais_ped:
+                    ped.estado = "ENTREGUE"
+                    ped.save(update_fields=["estado", "data_atualizacao"])
+                    EventoPedidoModel.objects.create(
+                        pedido=ped,
+                        tipo_evento="order.delivered",
+                        autor=f"admin:{request.user.pk}",
+                        dados_adicionais={"origem": "painel_admin_manual"},
+                    )
                 count += 1
             msg = f"{count} entrega(s) concluída(s) manualmente."
 

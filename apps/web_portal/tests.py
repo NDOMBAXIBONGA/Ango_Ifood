@@ -471,7 +471,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v15", sw_txt)
+        self.assertIn("ango-ifood-web-v16", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -1324,3 +1324,71 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         )
         self.assertEqual(r_rate_dup.status_code, 400)
         self.assertEqual(r_rate_dup.json().get("erro"), "ALREADY_RATED")
+
+    def test_ops_risk_hardening_and_audit_log(self) -> None:
+        """Centro de Risco impede auto-suspensão, reatribuição de pedido entregue e regista AdminAuditLog."""
+        import json
+        from core.models import AdminAuditLog
+        from apps.logistics.models import Estafeta
+        from apps.orders.models import Pedido
+
+        loja, _ = self._criar_loja_e_item()
+        est_user = CustomUser.objects.create_user(
+            email="est.ops@angoifood.ao",
+            telemovel="+244923888999",
+            nome="Estafeta Ops",
+            tipo_utilizador=CustomUser.TipoUtilizador.ESTAFETA,
+        )
+        estafeta = Estafeta.objects.create(
+            utilizador=est_user,
+            tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
+            carta_conducao="CC-OPS-1",
+            status_onboarding=Estafeta.StatusOnboarding.APROVADO,
+        )
+        ped_done = Pedido.objects.create(
+            cliente=self.customer,
+            loja=loja,
+            subtotal=250000,
+            taxa_entrega=50000,
+            taxa_servico=10000,
+            total_cobrado=310000,
+            metodo_pagamento=Pedido.MetodoPagamento.CARTAO,
+            estado=Pedido.EstadoPedido.ENTREGUE,
+        )
+
+        ops_tok = str(RefreshToken.for_user(self.ops_admin).access_token)
+
+        r_self = self.client.post(
+            "/api/v1/ops/risk/suspend-account/",
+            data=json.dumps({"utilizador_id": str(self.ops_admin.id), "motivo": "Teste de auto-suspensão inválido"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {ops_tok}",
+        )
+        self.assertEqual(r_self.status_code, 400)
+
+        r_term = self.client.post(
+            "/api/v1/ops/risk/force-reassign/",
+            data=json.dumps({
+                "pedido_id": str(ped_done.id),
+                "novo_estafeta_id": str(estafeta.id),
+                "motivo_auditoria": "Tentativa em pedido entregue",
+            }),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {ops_tok}",
+        )
+        self.assertEqual(r_term.status_code, 400)
+
+        r_bl = self.client.post(
+            "/api/v1/ops/risk/blacklist/",
+            data=json.dumps({
+                "tipo_identificador": "IP_ADDRESS",
+                "valor_identificador": "203.0.113.99",
+                "motivo": "Atividade fraudulenta comprovada em múltiplos pedidos.",
+            }),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {ops_tok}",
+        )
+        self.assertEqual(r_bl.status_code, 201)
+        self.assertTrue(
+            AdminAuditLog.objects.filter(app_label="orders", model_name="listabloqueioimutavel", action_type="CREATE").exists()
+        )

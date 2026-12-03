@@ -75,9 +75,9 @@
                 </div>
               </div>
             {% elif f.input_type == 'textarea' %}
-              <textarea id="id_{{ f.name }}" name="{{ f.name }}" rows="4" class="ca-textarea">{{ f.value }}</textarea>
+              <textarea id="id_{{ f.name }}" name="{{ f.name }}" rows="4" class="ca-textarea" {% if f.required %}required{% endif %}>{{ f.value }}</textarea>
             {% elif f.input_type == 'json' %}
-              <textarea id="id_{{ f.name }}" name="{{ f.name }}" rows="6" class="ca-textarea" style="font-family: monospace;">{{ f.value }}</textarea>
+              <textarea id="id_{{ f.name }}" name="{{ f.name }}" rows="6" class="ca-textarea" style="font-family: monospace;" {% if f.required %}required{% endif %}>{{ f.value }}</textarea>
             {% elif f.input_type == 'file' %}
               <input id="id_{{ f.name }}" type="file" name="{{ f.name }}" class="ca-input" />
               {% if f.file_url %}
@@ -89,11 +89,11 @@
             {% elif f.input_type == 'password' %}
               <input id="id_{{ f.name }}" type="password" name="{{ f.name }}" class="ca-input" autocomplete="new-password" {% if f.required %}required{% endif %} />
             {% elif f.input_type == 'datetime' %}
-              <input id="id_{{ f.name }}" type="datetime-local" name="{{ f.name }}" value="{{ f.value }}" class="ca-input" />
+              <input id="id_{{ f.name }}" type="datetime-local" name="{{ f.name }}" value="{{ f.value }}" class="ca-input" {% if f.required %}required{% endif %} />
             {% elif f.input_type == 'date' %}
-              <input id="id_{{ f.name }}" type="date" name="{{ f.name }}" value="{{ f.value }}" class="ca-input" />
+              <input id="id_{{ f.name }}" type="date" name="{{ f.name }}" value="{{ f.value }}" class="ca-input" {% if f.required %}required{% endif %} />
             {% elif f.input_type == 'time' %}
-              <input id="id_{{ f.name }}" type="time" name="{{ f.name }}" value="{{ f.value }}" class="ca-input" />
+              <input id="id_{{ f.name }}" type="time" name="{{ f.name }}" value="{{ f.value }}" class="ca-input" {% if f.required %}required{% endif %} />
             {% elif f.input_type == 'number' %}
               <input id="id_{{ f.name }}" type="number" step="1" name="{{ f.name }}" value="{{ f.value }}" class="ca-input" {% if f.required %}required{% endif %} />
             {% elif f.input_type == 'decimal' %}
@@ -133,17 +133,18 @@
             <tbody id="tbody-inline-{{ inl.key }}">
               {% for r in inl.rows %}
               <tr>
-                {% if inl.can_add or inl.can_delete %}
-                  <input type="hidden" name="{{ inl.key }}__existing_pks" value="{{ r.pk }}" />
-                {% endif %}
                 {% for cell in r.cells %}
                 <td>
+                  {% if forloop.first and inl.can_add or forloop.first and inl.can_delete %}
+                    <input type="hidden" name="{{ inl.key }}__existing_pks" value="{{ r.pk }}" />
+                  {% endif %}
                   {% if cell.input_type == 'readonly' %}
                     <span style="font-size: 0.82rem;">{{ cell.value }}</span>
                   {% elif cell.input_type == 'checkbox' %}
                     <input type="checkbox" name="{{ inl.key }}__row_{{ r.pk }}__{{ cell.name }}" {% if cell.value %}checked{% endif %} />
                   {% elif cell.input_type == 'select' %}
                     <select name="{{ inl.key }}__row_{{ r.pk }}__{{ cell.name }}" class="ca-select ca-input-sm">
+                      {% if cell.null or cell.blank %}<option value="">---------</option>{% endif %}
                       {% for opt in cell.choices %}
                       <option value="{{ opt.value }}" {% if cell.value == opt.value %}selected{% endif %}>{{ opt.label }}</option>
                       {% endfor %}
@@ -169,7 +170,7 @@
                 {% endif %}
               </tr>
               {% empty %}
-              <tr><td colspan="20" style="text-align: center; color: var(--ca-text-subtle);">Sem registos associados.</td></tr>
+              <tr class="ca-empty-row"><td colspan="20" style="text-align: center; color: var(--ca-text-subtle);">Sem registos associados.</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -178,13 +179,16 @@
         {% if inl.can_add %}
         <template id="tpl-inline-{{ inl.key }}">
           <tr>
-            <input type="hidden" name="{{ inl.key }}__new_indices" value="__NEW_IDX__" />
             {% for nf in inl.new_fields %}
             <td>
+              {% if forloop.first %}
+                <input type="hidden" name="{{ inl.key }}__new_indices" value="__NEW_IDX__" />
+              {% endif %}
               {% if nf.input_type == 'checkbox' %}
                 <input type="checkbox" name="{{ inl.key }}__new___NEW_IDX____{{ nf.name }}" {% if nf.value %}checked{% endif %} />
               {% elif nf.input_type == 'select' %}
                 <select name="{{ inl.key }}__new___NEW_IDX____{{ nf.name }}" class="ca-select ca-input-sm">
+                  {% if nf.null or nf.blank or not nf.required %}<option value="">---------</option>{% endif %}
                   {% for opt in nf.choices %}<option value="{{ opt.value }}">{{ opt.label }}</option>{% endfor %}
                 </select>
               {% elif nf.input_type == 'time' %}
@@ -196,7 +200,11 @@
               {% endif %}
             </td>
             {% endfor %}
-            {% if inl.can_delete %}<td style="text-align:center;">(Novo)</td>{% endif %}
+            {% if inl.can_delete %}
+            <td style="text-align:center;">
+              <button type="button" class="ca-btn ca-btn-outline ca-btn-sm" data-remove-new-inline title="Remover linha">✕</button>
+            </td>
+            {% endif %}
           </tr>
         </template>
         {% endif %}

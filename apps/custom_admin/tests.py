@@ -391,8 +391,14 @@ class CustomAdminParityTests(TestCase):
 
     def test_logistics_bulk_actions_estafeta_and_entrega(self):
         client = self._login_staff()
+        est_user = CustomUser.objects.create_user(
+            telemovel="+244923555666",
+            email="est.action@angoifood.ao",
+            nome="Estafeta Ação",
+            tipo_utilizador=CustomUser.TipoUtilizador.ESTAFETA,
+        )
         est = Estafeta.objects.create(
-            utilizador=self.cliente_user,
+            utilizador=est_user,
             tipo_veiculo="MOTA",
             carta_conducao="CC-998877",
             status_onboarding="PENDENTE",
@@ -412,12 +418,19 @@ class CustomAdminParityTests(TestCase):
 
         client.post("/painel-admin/m/logistics/estafeta/", {"action": "bloquear_estafeta", "selected_ids": [str(est.pk)]})
         est.refresh_from_db()
-        self.assertEqual(est.status_onboarding, "BLOQUEADO")
+        est_user.refresh_from_db()
+        self.assertEqual(est.status_onboarding, "PENDENTE")
         self.assertFalse(est.is_online)
+        self.assertEqual(est_user.estado, CustomUser.EstadoConta.SUSPENSO)
+        self.assertFalse(est_user.is_active)
 
         client.post("/painel-admin/m/logistics/entrega/", {"action": "marcar_entregue_manual", "selected_ids": [str(entrega.pk)]})
         entrega.refresh_from_db()
+        self.pedido.refresh_from_db()
         self.assertEqual(entrega.estado_logistico, "ENTREGUE")
+        self.assertEqual(entrega.estado_entrega, "ENTREGUE")
+        self.assertIsNotNone(entrega.entregue_em)
+        self.assertEqual(self.pedido.estado, Pedido.EstadoPedido.ENTREGUE)
 
     def test_parametro_snapshot_and_1click_rollback_and_banners_inline(self):
         client = self._login_staff()
@@ -526,3 +539,123 @@ class CustomAdminParityTests(TestCase):
         self.assertNotIn("django.contrib.admin", dj_settings.INSTALLED_APPS)
         self.assertNotIn("unfold", dj_settings.INSTALLED_APPS)
         self.assertEqual(client.get("/admin/").status_code, 404)
+
+    def test_privilege_escalation_and_self_protection_blocked_for_staff(self):
+        """Staff não-Superuser não pode escalar privilégios nem alterar/desativar Superuser ou a si próprio."""
+        c_staff = self._login_staff(self.staff_user)
+
+        # Criar utilizador com is_superuser=on -> 403
+        r_create_sup = c_staff.post(
+            "/painel-admin/m/accounts/customuser/novo/",
+            {
+                "telemovel": "+244923888111",
+                "email": "esc@angoifood.ao",
+                "nome": "Escalado",
+                "password1": "StrongPass@2026!",
+                "password2": "StrongPass@2026!",
+                "is_staff": "on",
+                "is_superuser": "on",
+                "is_active": "on",
+            },
+        )
+        self.assertEqual(r_create_sup.status_code, 403)
+        self.assertFalse(CustomUser.objects.filter(email="esc@angoifood.ao").exists())
+
+        # Editar Superuser / alterar senha / soft-delete Superuser -> 403
+        self.assertEqual(
+            c_staff.post(f"/painel-admin/m/accounts/customuser/{self.superuser.pk}/", {"nome": "Hack"}).status_code,
+            403,
+        )
+        self.assertEqual(
+            c_staff.post(
+                f"/painel-admin/m/accounts/customuser/{self.superuser.pk}/password/",
+                {"new_password1": "NewPass@2027", "new_password2": "NewPass@2027"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            c_staff.post(f"/painel-admin/m/accounts/customuser/{self.superuser.pk}/eliminar/").status_code,
+            403,
+        )
+
+        # Auto-desativação individual -> 403 e ação em massa sobre si próprio não desativa
+        self.assertEqual(
+            c_staff.post(f"/painel-admin/m/accounts/customuser/{self.staff_user.pk}/eliminar/").status_code,
+            403,
+        )
+        c_staff.post(
+            "/painel-admin/m/accounts/customuser/",
+            {"action": "bloquear_contas", "selected_ids": [str(self.staff_user.pk)]},
+        )
+        self.staff_user.refresh_from_db()
+        self.assertTrue(self.staff_user.is_active)
+
+    def test_positive_big_integer_monetary_fields_and_validation(self):
+        """PositiveBigIntegerField (preços) edita normalmente e rejeita negativos no formulário."""
+        client = self._login_staff()
+
+        r_ok = client.post(
+            f"/painel-admin/m/catalog/itemmenu/{self.item.pk}/",
+            {
+                "loja": str(self.loja.pk),
+                "categoria": str(self.categoria.pk),
+                "nome": "Funge Atualizado",
+                "descricao": "Com acompanhamento",
+                "preco": "420000",
+                "alergenos": "[]",
+                "is_disponivel": "on",
+            },
+        )
+        self.assertEqual(r_ok.status_code, 302)
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.preco, 420000)
+
+        r_neg = client.post(
+            f"/painel-admin/m/catalog/itemmenu/{self.item.pk}/",
+            {
+                "loja": str(self.loja.pk),
+                "categoria": str(self.categoria.pk),
+                "nome": "Funge Negativo",
+                "preco": "-50",
+                "alergenos": "[]",
+                "is_disponivel": "on",
+            },
+        )
+        self.assertEqual(r_neg.status_code, 200)
+        self.assertIn("não pode ser negativo", r_neg.content.decode("utf-8"))
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.preco, 420000)
+
+    def test_theme_css_injection_protection_and_invalid_preset(self):
+        """Sanitiza font_family maliciosa no dynamic.css e ignora presets inválidos."""
+        import json
+
+        client = self._login_staff()
+        client.cookies["custom_admin_theme_config"] = json.dumps(
+            {"font_family": "Arial; } body { display: none; } /*"}
+        )
+        css = client.get("/painel-admin/tema/dynamic.css").content.decode("utf-8")
+        self.assertNotIn("display: none", css)
+        self.assertIn("Inter", css)
+
+        r_bad = client.post("/painel-admin/tema/preset/invalido_xss/")
+        self.assertEqual(r_bad.status_code, 302)
+        self.assertNotIn("custom_admin_theme", r_bad.cookies)
+
+    def test_csv_formula_injection_mitigation_and_search_fk_restriction(self):
+        """CSV neutraliza fórmulas Excel, preserva filtros e search_fk bloqueia modelos não governados."""
+        ItemMenu.objects.create(
+            loja=self.loja,
+            categoria=self.categoria,
+            nome="=CMD|' /C calc'!A0",
+            preco=1000,
+        )
+        client = self._login_staff()
+        csv_txt = client.get("/api/v1/painel-admin/export/catalog/itemmenu/").content.decode("utf-8")
+        self.assertIn("'=CMD|", csv_txt)
+
+        r_bad_fk = client.get("/api/v1/painel-admin/search-fk/sessions/session/")
+        self.assertEqual(r_bad_fk.status_code, 403)
+
+        r_ok_fk = client.get("/api/v1/painel-admin/search-fk/auth/permission/?q=user")
+        self.assertEqual(r_ok_fk.status_code, 200)

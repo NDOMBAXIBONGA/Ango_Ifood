@@ -20,6 +20,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from apps.accounts.models import CustomUser
+from apps.custom_admin.permissions import record_audit_log
 from apps.finance.models import EventoPedido
 from apps.logistics.models import Entrega, Estafeta
 from apps.orders.fraud_models import ListaBloqueioImutavel, RegistoAlertaFraude
@@ -223,14 +224,20 @@ class OpsRiskSuspendAccountView(APIView):
 
         user_alvo = get_object_or_404(CustomUser, pk=utilizador_id) if utilizador_id else None
         if user_alvo:
-            if user_alvo.is_superuser:
+            if user_alvo.pk == request.user.pk:
                 return Response(
-                    {"erro": "Não é permitido suspender uma conta Superadmin."},
+                    {"erro": "Não pode suspender a sua própria conta."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if user_alvo.is_superuser or (user_alvo.is_staff and not request.user.is_superuser):
+                return Response(
+                    {"erro": "Não tem permissão para suspender uma conta administrativa/Superuser."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
             user_alvo.estado = CustomUser.EstadoConta.SUSPENSO
             user_alvo.is_active = False
             user_alvo.save(update_fields=["estado", "is_active"])
+            Estafeta.objects.filter(utilizador=user_alvo, is_online=True).update(is_online=False)
 
         if alerta_id:
             alerta = RegistoAlertaFraude.objects.filter(pk=alerta_id).first()
@@ -252,6 +259,17 @@ class OpsRiskSuspendAccountView(APIView):
                     bloqueado_por=request.user.email or request.user.telemovel or str(request.user.id),
                     is_ativo=True,
                 )
+
+        record_audit_log(
+            request,
+            app_label="accounts",
+            model_name="customuser",
+            object_id=user_alvo.pk if user_alvo else (alerta_id or ""),
+            object_repr=str(user_alvo) if user_alvo else "Blacklist Risk",
+            action_type="UPDATE",
+            message=f"Suspensão via Centro de Risco: {motivo[:120]}",
+            changes={"blacklist_id": str(blacklist_criado.id) if blacklist_criado else None},
+        )
 
         return Response(
             {
@@ -302,6 +320,15 @@ class OpsRiskBlacklistView(APIView):
             bloqueado_por=request.user.email or request.user.telemovel or str(request.user.id),
             is_ativo=True,
         )
+        record_audit_log(
+            request,
+            app_label="orders",
+            model_name="listabloqueioimutavel",
+            object_id=entry.pk,
+            object_repr=str(entry),
+            action_type="CREATE",
+            message=f"Bloqueio na Blacklist Imutável ({tipo}): {motivo[:100]}",
+        )
         return Response(
             {
                 "sucesso": True,
@@ -334,7 +361,31 @@ class OpsRiskForceReassignView(APIView):
             )
 
         pedido = get_object_or_404(Pedido, pk=pedido_id)
+        estados_terminais = {
+            Pedido.EstadoPedido.ENTREGUE,
+            Pedido.EstadoPedido.CONCLUIDO,
+            Pedido.EstadoPedido.CANCELADO,
+            Pedido.EstadoPedido.REJEITADO,
+            Pedido.EstadoPedido.REEMBOLSADO,
+        }
+        if pedido.estado in estados_terminais:
+            return Response(
+                {"erro": f"Não é possível reatribuir um pedido no estado terminal '{pedido.estado}'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         estafeta = get_object_or_404(Estafeta.objects.select_related("utilizador"), pk=novo_estafeta_id)
+        if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO or (
+            estafeta.utilizador
+            and (
+                estafeta.utilizador.estado == CustomUser.EstadoConta.SUSPENSO
+                or not estafeta.utilizador.is_active
+            )
+        ):
+            return Response(
+                {"erro": "O estafeta selecionado não está aprovado ou encontra-se suspenso."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         entrega, _ = Entrega.objects.get_or_create(pedido=pedido)
         entrega.estafeta = estafeta
@@ -352,6 +403,16 @@ class OpsRiskForceReassignView(APIView):
                 "novo_estafeta_nome": estafeta.utilizador.nome if estafeta.utilizador else "Estafeta",
                 "motivo_auditoria": motivo,
             },
+        )
+        record_audit_log(
+            request,
+            app_label="logistics",
+            model_name="entrega",
+            object_id=entrega.pk,
+            object_repr=str(entrega),
+            action_type="UPDATE",
+            message=f"Reatribuição manual RN-088 do pedido {pedido.pk}: {motivo[:120]}",
+            changes={"estafeta_id": str(estafeta.id)},
         )
 
         return Response(
@@ -479,6 +540,16 @@ class OpsSupportResolveTicketView(APIView):
                 tipo_incidente=ticket.tipo_incidente,
                 prioridade=ticket.prioridade,
                 ticket_id=ticket.id,
+            )
+            record_audit_log(
+                request,
+                app_label="support",
+                model_name="ticketdisputa",
+                object_id=ticket.pk,
+                object_repr=str(ticket),
+                action_type="UPDATE",
+                message=f"Disputa arbitrada ({decisao}, compensação={max(0, compensacao)} cêntimos): {motivo[:100]}",
+                changes={"decisao": decisao, "compensacao_valor": max(0, compensacao)},
             )
             return Response(res, status=status.HTTP_200_OK)
         except CompensationLimitExceededError as exc:

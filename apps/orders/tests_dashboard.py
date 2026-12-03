@@ -65,7 +65,7 @@ class OperationalMetricsDashboardTests(TestCase):
 
         # 4. Loja Parceira em Luanda
         self.loja = ParceiroLoja.objects.create(
-            responsavel=self.admin_user,
+            proprietario=self.admin_user,
             nome="Hamburgueria Luanda Central",
             nif="540887766",
             morada_texto="Avenida 4 de Fevereiro, Luanda",
@@ -265,4 +265,23 @@ class OperationalMetricsDashboardTests(TestCase):
         rejeicao = slas["taxa_rejeicao_parceiros"]
         self.assertEqual(rejeicao["eventos_rejeitados"], 1)
         self.assertFalse(rejeicao["meta_atingida"])
+
+    def test_filtros_zona_id_texto_e_uuid_nao_geram_erro(self) -> None:
+        """Filtros por zona_id (UUID da loja ou texto de morada/referência) e cidade funcionam sem erro."""
+        self.client.force_authenticate(user=self.admin_user)
+        url = reverse("admin-portal:admin-dashboard-kpis")
+
+        r_txt = self.client.get(
+            url,
+            {"data_inicio": self.data_inicio_str, "data_fim": self.data_fim_str, "zona_id": "Avenida 4 de Fevereiro"},
+        )
+        self.assertEqual(r_txt.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_txt.data["funil_volume_pedidos"]["pedidos_concluidos"], 2)
+
+        r_uuid = self.client.get(
+            url,
+            {"data_inicio": self.data_inicio_str, "data_fim": self.data_fim_str, "zona_id": str(self.loja.id)},
+        )
+        self.assertEqual(r_uuid.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_uuid.data["funil_volume_pedidos"]["pedidos_concluidos"], 2)
 

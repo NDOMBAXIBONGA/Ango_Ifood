@@ -25,6 +25,9 @@
         {% endfor %}
       </select>
       <button type="submit" class="ca-btn ca-btn-outline ca-btn-sm">Filtrar</button>
+      {% if q or action_flt or app_flt %}
+      <a href="{% url 'custom_admin:audit-logs' %}" class="ca-btn ca-btn-outline ca-btn-sm">Limpar</a>
+      {% endif %}
     </div>
   </form>
 
@@ -70,8 +73,8 @@
   <div class="ca-pagination">
     <div>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</div>
     <div style="display: flex; gap: 6px;">
-      {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&action_type={{ action_flt }}&app_label={{ app_flt }}" class="ca-btn ca-btn-outline ca-btn-sm">← Anterior</a>{% endif %}
-      {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&action_type={{ action_flt }}&app_label={{ app_flt }}" class="ca-btn ca-btn-outline ca-btn-sm">Seguinte →</a>{% endif %}
+      {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&action_type={{ action_flt|urlencode }}&app_label={{ app_flt|urlencode }}" class="ca-btn ca-btn-outline ca-btn-sm">← Anterior</a>{% endif %}
+      {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&action_type={{ action_flt|urlencode }}&app_label={{ app_flt|urlencode }}" class="ca-btn ca-btn-outline ca-btn-sm">Seguinte →</a>{% endif %}
     </div>
   </div>
 </div>

@@ -7,7 +7,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}" />
   <title>{{ page_title }} | Ango_Ifood Admin</title>
   <link rel="stylesheet" href="{% url 'custom_admin:theme-css' %}" />
-  <link rel="stylesheet" href="{% static 'css/custom_admin.css' %}?v=11" />
+  <link rel="stylesheet" href="{% static 'css/custom_admin.css' %}?v=16" />
 </head>
 <body class="ca-body" data-staff-timeout="{{ staff_timeout_seconds|default:300 }}">
   <div id="ca-backdrop" class="ca-backdrop"></div>
@@ -95,7 +95,7 @@
     </div>
   </div>
 
-  <script src="{% static 'js/modules/custom_admin.js' %}"></script>
+  <script src="{% static 'js/modules/custom_admin.js' %}?v=16"></script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -17,7 +17,7 @@
       {% if cfg.description %}<div class="ca-help" style="margin-top: 4px;">{{ cfg.description }}</div>{% endif %}
     </div>
     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-      <a href="{% url 'custom_admin:api-export-csv' cfg.app_label cfg.model_name %}{% if q %}?q={{ q|urlencode }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">⬇ Exportar CSV</a>
+      <a href="{% url 'custom_admin:api-export-csv' cfg.app_label cfg.model_name %}{% if query_export %}?{{ query_export }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">⬇ Exportar CSV</a>
       {% if can_create %}
       <a href="{% url 'custom_admin:model-create' cfg.app_label cfg.model_name %}" class="ca-btn ca-btn-primary ca-btn-sm">+ Novo Registo</a>
       {% endif %}
@@ -73,7 +73,7 @@
             {% for h in headers %}
             <th>
               {% if h.sortable %}
-                <a href="?sort={{ h.next_sort }}{% if q %}&q={{ q|urlencode }}{% endif %}">
+                <a href="?sort={{ h.next_sort }}{% if query_no_sort %}&{{ query_no_sort }}{% endif %}">
                   {{ h.label }} {% if h.active_sort == 'asc' %}▲{% elif h.active_sort == 'desc' %}▼{% endif %}
                 </a>
               {% else %}
@@ -150,10 +150,10 @@
     <div>Página <strong>{{ page_obj.number }}</strong> de <strong>{{ page_obj.paginator.num_pages }}</strong> ({{ total_count }} total)</div>
     <div style="display: flex; gap: 6px;">
       {% if page_obj.has_previous %}
-      <a href="?page={{ page_obj.previous_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&sort={{ sort|urlencode }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">← Anterior</a>
+      <a href="?page={{ page_obj.previous_page_number }}{% if query_no_page %}&{{ query_no_page }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">← Anterior</a>
       {% endif %}
       {% if page_obj.has_next %}
-      <a href="?page={{ page_obj.next_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&sort={{ sort|urlencode }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">Seguinte →</a>
+      <a href="?page={{ page_obj.next_page_number }}{% if query_no_page %}&{{ query_no_page }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">Seguinte →</a>
       {% endif %}
     </div>
   </div>

@@ -277,8 +277,8 @@ def _register_explicit_models() -> None:
             readonly_fields=["id", "data_criacao", "data_atualizacao"],
             ordering=["-data_criacao"],
             badge_fields={
-                "prioridade": {"ALTA": "danger", "MEDIA": "warning", "BAIXA": "info"},
-                "estado": {"ABERTO": "warning", "EM_ANALISE": "info", "RESOLVIDO": "success", "REJEITADO": "neutral"},
+                "prioridade": {"CRITICA": "danger", "ALTA": "danger", "MEDIA": "warning", "BAIXA": "info"},
+                "estado": {"ABERTO": "warning", "EM_ANALISE": "info", "RESOLVIDO": "success"},
             },
         )
     )
@@ -309,8 +309,6 @@ def _register_explicit_models() -> None:
                 "status_onboarding": {
                     "PENDENTE": "warning",
                     "APROVADO": "success",
-                    "REJEITADO": "danger",
-                    "BLOQUEADO": "danger",
                 }
             },
             fieldsets=[
@@ -374,13 +372,12 @@ def _register_explicit_models() -> None:
             ordering=["-eta_estimada"],
             badge_fields={
                 "estado_logistico": {
-                    "PENDENTE_ATRIBUICAO": "neutral",
+                    "PENDENTE": "neutral",
                     "ATRIBUIDO": "info",
-                    "A_CAMINHO_RECOLHA": "warning",
                     "RECOLHIDO": "purple",
-                    "A_CAMINHO_ENTREGA": "primary",
+                    "EM_TRANSITO": "primary",
                     "ENTREGUE": "success",
-                    "FALHADA": "danger",
+                    "FALHOU": "danger",
                 }
             },
             actions=[
@@ -422,8 +419,8 @@ def _register_explicit_models() -> None:
                 "estado": {
                     "PENDENTE": "warning",
                     "ATIVO": "success",
+                    "PAUSADO": "warning",
                     "SUSPENSO": "danger",
-                    "INATIVO": "neutral",
                 }
             },
             fieldsets=[
@@ -615,8 +612,8 @@ def _register_explicit_models() -> None:
             search_fields=["codigo"],
             ordering=["-validade_inicio", "codigo"],
             badge_fields={
-                "tipo_desconto": {"PERCENTAGEM": "primary", "FIXO": "success", "VALOR_FIXO": "success", "ENTREGA_GRATIS": "info"},
-                "financiador": {"PLATAFORMA": "purple", "PARCEIRO": "warning", "MISTO": "neutral"},
+                "tipo_desconto": {"PERCENTAGEM": "primary", "FIXO": "success"},
+                "financiador": {"PLATAFORMA": "purple", "PARCEIRO": "warning", "PARTILHADO": "info"},
             },
         )
     )

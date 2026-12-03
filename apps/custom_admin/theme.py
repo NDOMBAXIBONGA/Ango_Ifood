@@ -13,6 +13,7 @@ from typing import Any
 from django.http import HttpRequest
 
 HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+FONT_FAMILY_RE = re.compile(r"^[A-Za-z0-9\s,'\"-]+$")
 
 DEFAULT_THEME_CONFIG: dict[str, str] = {
     "theme_preset": "red",
@@ -293,6 +294,10 @@ def get_full_theme_config(request: HttpRequest | None = None) -> dict[str, str]:
     allowed_radii = {"0.375rem", "0.5rem", "0.75rem", "1rem", "9999px"}
     if config.get("border_radius") not in allowed_radii:
         config["border_radius"] = DEFAULT_THEME_CONFIG["border_radius"]
+
+    font_val = (config.get("font_family") or "").strip()
+    if not font_val or not FONT_FAMILY_RE.match(font_val):
+        config["font_family"] = DEFAULT_THEME_CONFIG["font_family"]
 
     return config
 

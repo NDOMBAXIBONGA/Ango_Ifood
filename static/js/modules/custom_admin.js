@@ -146,15 +146,24 @@
     });
   }
 
-  // 4. Gestão Dinâmica de Linhas Inline (Adicionar Nova Linha)
+  // 4. Gestão Dinâmica de Linhas Inline (Adicionar / Remover Nova Linha)
   function initInlineBuilders() {
     document.querySelectorAll('[data-add-inline]').forEach((btn) => {
       let nextIndex = 0;
+      const key = btn.getAttribute('data-add-inline');
+      const tbody = document.getElementById(`tbody-inline-${key}`);
+      if (tbody) {
+        tbody.addEventListener('click', (e) => {
+          const remBtn = e.target.closest('[data-remove-new-inline]');
+          if (remBtn) {
+            remBtn.closest('tr')?.remove();
+          }
+        });
+      }
       btn.addEventListener('click', () => {
-        const key = btn.getAttribute('data-add-inline');
         const tpl = document.getElementById(`tpl-inline-${key}`);
-        const tbody = document.getElementById(`tbody-inline-${key}`);
         if (!tpl || !tbody) return;
+        tbody.querySelectorAll('.ca-empty-row').forEach((r) => r.remove());
         const idx = nextIndex++;
         const html = tpl.innerHTML.replace(/__NEW_IDX__/g, String(idx));
         const temp = document.createElement('tbody');
@@ -264,16 +273,22 @@
     const sec = Number(document.body.getAttribute('data-staff-timeout') || '300');
     const limitMs = Math.max(60, sec) * 1000;
     const KEY = 'ango_ifood_last_activity_ts';
+    let lastBumpAt = 0;
+    let loggingOut = false;
 
-    function bump() {
-      try { localStorage.setItem(KEY, String(Date.now())); } catch (_) {}
+    function bump(force = false) {
+      const now = Date.now();
+      if (!force && (now - lastBumpAt) < 5000) return;
+      lastBumpAt = now;
+      try { localStorage.setItem(KEY, String(now)); } catch (_) {}
     }
-    bump();
+    bump(true);
     ['click', 'keydown', 'mousemove', 'touchstart'].forEach((ev) => {
-      window.addEventListener(ev, bump, { passive: true });
+      window.addEventListener(ev, () => bump(false), { passive: true });
     });
 
-    setInterval(() => {
+    setInterval(async () => {
+      if (loggingOut) return;
       let last = Date.now();
       try {
         const stored = Number(localStorage.getItem(KEY) || '0');
@@ -286,7 +301,23 @@
         badge.textContent = `Sessão segura: ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
       }
       if (remaining <= 0) {
-        window.location.href = '/entrar/?reason=staff_timeout';
+        loggingOut = true;
+        try {
+          await fetch('/api/v1/web-session/logout/', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+            body: JSON.stringify({}),
+          });
+        } catch (_) {}
+        try {
+          localStorage.removeItem(KEY);
+          localStorage.removeItem('ango_access_token');
+          localStorage.removeItem('ango_refresh_token');
+          localStorage.removeItem('ango_user_profile');
+        } catch (_) {}
+        const nextPath = encodeURIComponent(window.location.pathname + window.location.search);
+        window.location.href = `/entrar/?reason=staff_timeout&next=${nextPath}`;
       }
     }, 1000);
   }

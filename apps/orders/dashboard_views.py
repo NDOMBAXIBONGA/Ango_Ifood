@@ -17,6 +17,7 @@ Implementa com rigor técnico:
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, time
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Optional
@@ -71,7 +72,10 @@ class IsAdminOrFinanceUser(permissions.BasePermission):
         if bool(grupos_usuario.intersection(self.GRUPOS_AUTORIZADOS)):
             return True
 
-        # Permissão específica ou role no CustomUser se existente
+        # Permissão específica ou role no CustomUser
+        tipo = (getattr(request.user, "tipo_utilizador", "") or "").upper()
+        if tipo in ("ADMIN", "OPERACOES", "FINANCEIRO"):
+            return True
         cargo_usuario = getattr(request.user, "cargo", None) or getattr(request.user, "role", None)
         if cargo_usuario in ("admin", "finance", "financas"):
             return True
@@ -108,6 +112,8 @@ class OperationalMetricsDashboardViewSet(viewsets.ViewSet):
 
         # 2. Queryset segmentado no PostgreSQL evitando leituras globais desnecessárias
         base_qs = Pedido.objects.select_related("loja").filter(filtros["q_pedidos"])
+        if filtros.get("cidade") or filtros.get("zona_id") or filtros.get("categoria_loja"):
+            base_qs = base_qs.distinct()
 
         # Contagem total de pedidos criados no período
         total_pedidos_periodo = base_qs.count()
@@ -408,7 +414,8 @@ class OperationalMetricsDashboardViewSet(viewsets.ViewSet):
         if cidade:
             q_pedidos &= (
                 Q(loja__morada_texto__icontains=cidade)
-                | Q(cliente__moradas__cidade__icontains=cidade)
+                | Q(cliente__moradas__texto_endereco__icontains=cidade)
+                | Q(cliente__moradas__referencia__icontains=cidade)
             )
 
         # Filtro por Zona Operacional ou Bairro
@@ -419,7 +426,8 @@ class OperationalMetricsDashboardViewSet(viewsets.ViewSet):
             except ValueError:
                 q_pedidos &= (
                     Q(loja__morada_texto__icontains=zona_id)
-                    | Q(cliente__moradas__bairro__icontains=zona_id)
+                    | Q(cliente__moradas__texto_endereco__icontains=zona_id)
+                    | Q(cliente__moradas__referencia__icontains=zona_id)
                 )
 
         # Filtro por Categoria Comercial da Loja

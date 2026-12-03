@@ -15,13 +15,31 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.custom_admin.permissions import record_audit_log, staff_required_api
 from apps.custom_admin.registry import admin_registry
-from apps.custom_admin.services import build_list_data, export_queryset_csv
+from apps.custom_admin.services import _is_valid_uuid, build_list_data, export_queryset_csv
+
+
+def _is_fk_target_allowed(app_label: str, model_name: str) -> bool:
+    if admin_registry.get(app_label, model_name):
+        return True
+    target_key = f"{app_label.lower()}.{model_name.lower()}"
+    for cfg in admin_registry.all():
+        try:
+            m = cfg.get_model()
+        except Exception:
+            continue
+        for f in m._meta.get_fields():
+            rel = getattr(f, "related_model", None)
+            if rel and f"{rel._meta.app_label.lower()}.{rel._meta.model_name.lower()}" == target_key:
+                return True
+    return False
 
 
 @staff_required_api
 @require_GET
 def search_fk_api_view(request: HttpRequest, app_label: str, model_name: str) -> JsonResponse:
-    """Pesquisa rápida para campos de relação ForeignKey."""
+    """Pesquisa rápida para campos de relação ForeignKey dentro do catálogo governado."""
+    if not _is_fk_target_allowed(app_label, model_name):
+        return JsonResponse({"erro": "modelo_nao_autorizado"}, status=403)
     try:
         model = apps.get_model(app_label, model_name)
     except LookupError:
@@ -31,6 +49,8 @@ def search_fk_api_view(request: HttpRequest, app_label: str, model_name: str) ->
     qs = model.objects.all()
     if q_text:
         q_obj = Q()
+        if model._meta.pk and model._meta.pk.get_internal_type() == "UUIDField" and _is_valid_uuid(q_text):
+            q_obj |= Q(pk=q_text)
         for f in model._meta.fields:
             if f.get_internal_type() in ("CharField", "EmailField", "TextField"):
                 q_obj |= Q(**{f"{f.name}__icontains": q_text})
@@ -69,11 +89,20 @@ def inline_quick_update_api_view(request: HttpRequest, app_label: str, model_nam
         raw_val = payload[field_name]
         if itype == "BooleanField":
             new_val = bool(raw_val) if isinstance(raw_val, bool) else str(raw_val).lower() in ("1", "true", "on", "sim")
-        elif itype in ("IntegerField", "PositiveIntegerField"):
+        elif itype in (
+            "IntegerField",
+            "PositiveIntegerField",
+            "BigIntegerField",
+            "PositiveBigIntegerField",
+            "SmallIntegerField",
+            "PositiveSmallIntegerField",
+        ):
             try:
                 new_val = int(raw_val)
             except (TypeError, ValueError):
                 return JsonResponse({"erro": f"Valor inteiro inválido para '{field_name}'."}, status=400)
+            if itype in ("PositiveIntegerField", "PositiveBigIntegerField", "PositiveSmallIntegerField") and new_val < 0:
+                return JsonResponse({"erro": f"'{field_name}' não pode ser negativo."}, status=400)
         else:
             new_val = str(raw_val)
 

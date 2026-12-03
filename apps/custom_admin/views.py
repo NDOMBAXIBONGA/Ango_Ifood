@@ -12,6 +12,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
+from django.db.models import Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -77,7 +78,7 @@ def admin_dashboard_view(request: HttpRequest) -> HttpResponse:
         "pedidos_total": Pedido.objects.count(),
         "pedidos_hoje": Pedido.objects.filter(data_criacao__date=hoje).count(),
         "utilizadores_total": CustomUser.objects.count(),
-        "utilizadores_staff": CustomUser.objects.filter(is_staff=True).count(),
+        "utilizadores_staff": CustomUser.objects.filter(Q(is_staff=True) | Q(is_superuser=True)).count(),
         "lojas_ativas": ParceiroLoja.objects.filter(estado="ATIVO").count(),
         "estafetas_online": Estafeta.objects.filter(is_online=True).count(),
         "tickets_abertos": TicketDisputa.objects.filter(estado__in=["ABERTO", "EM_ANALISE"]).count(),
@@ -135,6 +136,8 @@ def model_list_view(request: HttpRequest, app_label: str, model_name: str) -> Ht
                     "cfg": cfg,
                     **list_data,
                     "can_create": False,
+                    "can_delete_bulk": not (cfg.protected_from_deletion or cfg.immutable or cfg.is_singleton),
+                    "has_active_filters": bool(list_data["q"] or any(f["current"] for f in list_data["filters"])),
                     "error_banner": str(exc),
                 }
                 return render(request, "custom_admin/model_list.html", ctx, status=403)
@@ -313,6 +316,13 @@ def user_password_change_view(request: HttpRequest, pk: str) -> HttpResponse:
             change_user_password(request, target_user, p1, p2)
             messages.success(request, f"Palavra-passe de '{target_user}' atualizada com sucesso.")
             return redirect("custom_admin:model-edit", app_label="accounts", model_name="customuser", pk=str(target_user.pk))
+        except PermissionDenied as exc:
+            return render(
+                request,
+                "custom_admin/403_forbidden.html",
+                {**_base_context(request, active_key="accounts.customuser", page_title="Operação Negada"), "reason": str(exc)},
+                status=403,
+            )
         except ValidationError as exc:
             error_msg = "; ".join(exc.messages) if hasattr(exc, "messages") else str(exc)
 
@@ -377,7 +387,7 @@ def audit_logs_view(request: HttpRequest) -> HttpResponse:
         "action_flt": action_flt,
         "app_flt": app_flt,
         "action_choices": AdminAuditLog.ActionType.choices,
-        "app_choices": sorted(set(AdminAuditLog.objects.values_list("app_label", flat=True))),
+        "app_choices": [a for a in sorted(set(AdminAuditLog.objects.values_list("app_label", flat=True))) if a],
     }
     return render(request, "custom_admin/audit_logs.html", ctx)
 
@@ -459,18 +469,21 @@ def theme_save_view(request: HttpRequest) -> HttpResponse:
 def theme_preset_view(request: HttpRequest, theme_name: str) -> HttpResponse:
     """Ativa um preset visual de 1-clique com auditoria."""
     val = (theme_name or "").strip().lower()
-    if val in RICH_THEME_PRESETS:
-        set_admin_theme(val)
-        record_audit_log(
-            request,
-            app_label="support",
-            model_name="parametro",
-            object_id="ADMIN_THEME_CONFIG",
-            object_repr=f"Preset {val}",
-            action_type="THEME_CHANGE",
-            message=f"Preset visual '{val}' ativado globalmente.",
-        )
-        messages.success(request, f"Preset visual '{RICH_THEME_PRESETS[val]['name']}' ativado com sucesso!")
+    if val not in RICH_THEME_PRESETS:
+        messages.warning(request, "Preset visual inválido.")
+        return redirect("/painel-admin/tema/")
+
+    set_admin_theme(val)
+    record_audit_log(
+        request,
+        app_label="support",
+        model_name="parametro",
+        object_id="ADMIN_THEME_CONFIG",
+        object_repr=f"Preset {val}",
+        action_type="THEME_CHANGE",
+        message=f"Preset visual '{val}' ativado globalmente.",
+    )
+    messages.success(request, f"Preset visual '{RICH_THEME_PRESETS[val]['name']}' ativado com sucesso!")
     resp = redirect("/painel-admin/tema/?saved=global")
     for ck in ("custom_admin_theme_config", "custom_admin_color", "django_admin_theme_config", "django_admin_color"):
         resp.delete_cookie(ck, path="/")
