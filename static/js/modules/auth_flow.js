@@ -247,13 +247,19 @@
 
   function initOtpGroup(containerId, onComplete = null) {
     const wrap = document.getElementById(containerId);
-    if (!wrap) return { getValue: () => '', clear: () => {}, focusFirst: () => {} };
+    if (!wrap) return { getValue: () => '', clear: () => {}, resetAutoSubmit: () => {}, focusFirst: () => {} };
     const boxes = Array.from(wrap.querySelectorAll('.otp-box'));
+    let lastAutoSubmittedCode = '';
 
     const syncStylesAndTrigger = () => {
       boxes.forEach((b) => b.classList.toggle('is-filled', b.value.length === 1));
       const code = boxes.map((b) => b.value).join('');
-      if (code.length === 6 && typeof onComplete === 'function') {
+      if (code.length < 6) {
+        lastAutoSubmittedCode = '';
+        return;
+      }
+      if (code.length === 6 && typeof onComplete === 'function' && code !== lastAutoSubmittedCode) {
+        lastAutoSubmittedCode = code;
         onComplete(code);
       }
     };
@@ -308,10 +314,14 @@
     return {
       getValue: () => boxes.map((b) => b.value).join(''),
       clear: () => {
+        lastAutoSubmittedCode = '';
         boxes.forEach((b) => {
           b.value = '';
           b.classList.remove('is-filled');
         });
+      },
+      resetAutoSubmit: () => {
+        lastAutoSubmittedCode = '';
       },
       focusFirst: () => {
         if (boxes[0]) boxes[0].focus();
@@ -743,6 +753,7 @@
         formOtpReq.classList.add('hidden');
         otpVerifyStep.classList.remove('hidden');
         otpGroup.clear();
+        otpGroup.resetAutoSubmit?.();
         otpGroup.focusFirst();
         otpCooldown.start();
         if (res.otp_hint && window.UI) {

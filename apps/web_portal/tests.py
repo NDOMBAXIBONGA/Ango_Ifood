@@ -463,7 +463,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v6", sw_txt)
+        self.assertIn("ango-ifood-web-v7", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -815,3 +815,47 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             self.assertEqual(r_html_expired.status_code, 302)
             self.assertEqual(r_html_expired["Location"], "/entrar/?reason=staff_timeout")
             self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_email_otp_survives_secret_key_change_and_verifies_end_to_end(self) -> None:
+        import json
+        import time
+        from unittest.mock import patch
+        from django.test import override_settings
+        from apps.accounts.models import RegistoOTPEmail
+
+        captured_codes: list[str] = []
+
+        def fake_send(_self, _email: str, codigo: str) -> bool:
+            captured_codes.append(str(codigo))
+            return True
+
+        with patch("apps.accounts.brevo_service.BrevoEmailService.enviar_email_otp", autospec=True, side_effect=fake_send):
+            r_req = self.client.post(
+                "/api/v1/auth/email/request/",
+                data=json.dumps({"email": self.customer.email}),
+                content_type="application/json",
+            )
+            self.assertEqual(r_req.status_code, 200, msg=r_req.content.decode())
+
+            deadline = time.time() + 2.0
+            while not captured_codes and time.time() < deadline:
+                time.sleep(0.02)
+
+        self.assertEqual(len(captured_codes), 1)
+        codigo_emitido = captured_codes[0]
+        self.assertRegex(codigo_emitido, r"^\d{6}$")
+
+        reg = RegistoOTPEmail.objects.filter(email__iexact=self.customer.email).order_by("-criado_em").first()
+        self.assertIsNotNone(reg)
+        self.assertTrue(reg.codigo_hash.startswith("salted_sha256$"))
+
+        # Mesmo que SECRET_KEY mude noutro worker ou apos reinicio do servidor, o OTP continua valido
+        with override_settings(SECRET_KEY="chave-completamente-diferente-outro-worker-render"):
+            r_ver = self.client.post(
+                "/api/v1/auth/email/verify/",
+                data=json.dumps({"email": self.customer.email, "codigo_otp": codigo_emitido}),
+                content_type="application/json",
+            )
+        self.assertEqual(r_ver.status_code, 200, msg=r_ver.content.decode())
+        self.assertTrue(r_ver.json().get("sucesso"))
+        self.assertIn("access", r_ver.json().get("tokens", {}))

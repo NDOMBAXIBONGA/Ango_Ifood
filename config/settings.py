@@ -50,8 +50,14 @@ SECRET_KEY = (
 )
 
 if not SECRET_KEY:
-    import secrets
-    SECRET_KEY = secrets.token_urlsafe(50)
+    import hashlib
+    _seed = "|".join([
+        os.environ.get("DATABASE_URL", ""),
+        os.environ.get("RENDER_SERVICE_ID", ""),
+        os.environ.get("RENDER_EXTERNAL_HOSTNAME", ""),
+        str(BASE_DIR),
+    ])
+    SECRET_KEY = hashlib.sha256(f"ango-ifood-fallback:{_seed}".encode("utf-8")).hexdigest()
 
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
 # Origens confiáveis para proteção CSRF e Hosts permitidos

@@ -593,33 +593,47 @@ class RegistoOTPEmail(models.Model):
 
     def set_codigo(self, codigo_bruto: str) -> None:
         """
-        Gera hash criptográfico de alta performance (SHA256 com salt) para o código OTP de 6 dígitos.
-        Substitui o PBKDF2 pesado (2000ms de CPU), reduzindo a latência para sub-milissegundo (0.01ms).
+        Gera hash criptográfico SHA-256 com salt próprio por registo (100% independente de SECRET_KEY),
+        garantindo validação fiável mesmo em múltiplos workers ou reinícios do servidor.
         """
         import hashlib
-        salt = getattr(settings, "SECRET_KEY", "delivery_pro_otp_salt")[:32]
-        digest = hashlib.sha256(f"{salt}:{codigo_bruto}".encode("utf-8")).hexdigest()
-        self.codigo_hash = f"fast_sha256${digest}"
+        import secrets
+
+        codigo_limpo = str(codigo_bruto or "").strip()
+        salt = secrets.token_hex(16)
+        digest = hashlib.sha256(f"{salt}:{codigo_limpo}".encode("utf-8")).hexdigest()
+        self.codigo_hash = f"salted_sha256${salt}${digest}"
 
     def check_codigo(self, codigo_bruto: str) -> bool:
         """
-        Verifica o código numérico com suporte a hash rápido fast_sha256 e retrocompatibilidade com PBKDF2.
+        Verifica o código numérico com suporte a salted_sha256 (independente de SECRET_KEY)
+        e retrocompatibilidade com registos legados fast_sha256 e PBKDF2.
         """
-        if not self.codigo_hash or not codigo_bruto:
+        codigo_limpo = str(codigo_bruto or "").strip()
+        if not self.codigo_hash or not codigo_limpo:
             return False
 
+        import hashlib
+        import hmac
+
+        if self.codigo_hash.startswith("salted_sha256$"):
+            partes = self.codigo_hash.split("$", 2)
+            if len(partes) != 3:
+                return False
+            _, salt, hash_armazenado = partes
+            digest = hashlib.sha256(f"{salt}:{codigo_limpo}".encode("utf-8")).hexdigest()
+            return hmac.compare_digest(hash_armazenado, digest)
+
         if self.codigo_hash.startswith("fast_sha256$"):
-            import hashlib
-            import hmac
             salt = getattr(settings, "SECRET_KEY", "delivery_pro_otp_salt")[:32]
-            digest = hashlib.sha256(f"{salt}:{codigo_bruto}".encode("utf-8")).hexdigest()
+            digest = hashlib.sha256(f"{salt}:{codigo_limpo}".encode("utf-8")).hexdigest()
             esperado = f"fast_sha256${digest}"
             return hmac.compare_digest(self.codigo_hash, esperado)
 
         # Fallback retrocompatível para registros antigos que usavam PBKDF2 do Django
         from django.contrib.auth.hashers import check_password
         try:
-            return check_password(codigo_bruto, self.codigo_hash)
+            return check_password(codigo_limpo, self.codigo_hash)
         except Exception:
             return False
 
