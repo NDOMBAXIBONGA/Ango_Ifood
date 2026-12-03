@@ -1,0 +1,156 @@
+{% extends "custom_admin/base_admin.html" %}
+
+{% block content %}
+<div class="ca-card">
+  <div class="ca-card-header">
+    <div>
+      <h2 style="font-size: 1.05rem;">Temas Prontos em 1 Clique</h2>
+      <div class="ca-help">Paletas pré-configuradas com contraste WCAG validado para uso imediato.</div>
+    </div>
+  </div>
+
+  <div class="ca-models-grid">
+    {% for p in theme_presets %}
+    <div class="ca-card" style="margin-bottom: 0; display: flex; flex-direction: column; justify-content: space-between;">
+      <div>
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <strong>{{ p.name }}</strong>
+          {% if theme_cfg.theme_preset == p.id or theme_cfg.primary_hex == p.hex %}
+            <span class="ca-badge ca-badge-success">ATIVO</span>
+          {% endif %}
+        </div>
+        <div style="display: flex; gap: 6px; margin-bottom: 10px;">
+          <span class="ca-swatch" style="width: 24px; height: 24px; background: {{ p.hex }};"></span>
+          <span class="ca-swatch" style="width: 24px; height: 24px; background: {{ p.bg }};"></span>
+          <span class="ca-swatch" style="width: 24px; height: 24px; background: {{ p.text }};"></span>
+        </div>
+        <p class="ca-help" style="margin: 0 0 12px;">{{ p.description }}</p>
+      </div>
+      <a href="{% url 'custom_admin:theme-preset' p.id %}" class="ca-btn ca-btn-sm" style="background: {{ p.hex }}; color: #fff;">Ativar Preset</a>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<form id="ca-theme-form" method="POST" action="{% url 'custom_admin:theme-save' %}">
+  {% csrf_token %}
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 18px;">
+    <div class="ca-card">
+      <div class="ca-card-header">
+        <h3 style="font-size: 0.98rem;">Personalização Detalhada das 4 Camadas</h3>
+      </div>
+
+      <div class="ca-form-grid">
+        <div class="ca-field">
+          <label class="ca-label">Cor Primária dos Botões</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="primary_hex_picker" value="{{ theme_cfg.primary_hex }}" />
+            <input type="text" id="primary_hex" name="primary_hex" value="{{ theme_cfg.primary_hex }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Texto de Contraste do Botão</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="primary_contrast_picker" value="{{ theme_cfg.primary_contrast }}" />
+            <input type="text" id="primary_contrast" name="primary_contrast" value="{{ theme_cfg.primary_contrast }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Cor dos Títulos</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="font_heading_picker" value="{{ theme_cfg.font_color_heading }}" />
+            <input type="text" id="font_color_heading" name="font_color_heading" value="{{ theme_cfg.font_color_heading }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Cor do Texto Principal</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="font_default_picker" value="{{ theme_cfg.font_color_default }}" />
+            <input type="text" id="font_color_default" name="font_color_default" value="{{ theme_cfg.font_color_default }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Cor dos Rótulos Subtis</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="font_subtle_picker" value="{{ theme_cfg.font_color_subtle }}" />
+            <input type="text" id="font_color_subtle" name="font_color_subtle" value="{{ theme_cfg.font_color_subtle }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Fundo Geral (Body)</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="bg_body_picker" value="{{ theme_cfg.background_body }}" />
+            <input type="text" id="background_body" name="background_body" value="{{ theme_cfg.background_body }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Fundo da Sidebar</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="bg_sidebar_picker" value="{{ theme_cfg.background_sidebar }}" />
+            <input type="text" id="background_sidebar" name="background_sidebar" value="{{ theme_cfg.background_sidebar }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Fundo dos Cartões</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="bg_cards_picker" value="{{ theme_cfg.background_cards }}" />
+            <input type="text" id="background_cards" name="background_cards" value="{{ theme_cfg.background_cards }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Fundo do Cabeçalho</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="bg_header_picker" value="{{ theme_cfg.background_header }}" />
+            <input type="text" id="background_header" name="background_header" value="{{ theme_cfg.background_header }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field">
+          <label class="ca-label">Cor dos Ícones</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="color" id="icons_picker" value="{{ theme_cfg.icons_color }}" />
+            <input type="text" id="icons_color" name="icons_color" value="{{ theme_cfg.icons_color }}" class="ca-input ca-input-sm" />
+          </div>
+        </div>
+        <div class="ca-field ca-field-full">
+          <label class="ca-label" for="border_radius">Raio de Arredondamento</label>
+          <select id="border_radius" name="border_radius" class="ca-select">
+            <option value="0.375rem" {% if theme_cfg.border_radius == '0.375rem' %}selected{% endif %}>Pequeno (6px)</option>
+            <option value="0.5rem" {% if theme_cfg.border_radius == '0.5rem' %}selected{% endif %}>Médio (8px)</option>
+            <option value="0.75rem" {% if theme_cfg.border_radius == '0.75rem' %}selected{% endif %}>Arredondado Padrão (12px)</option>
+            <option value="1rem" {% if theme_cfg.border_radius == '1rem' %}selected{% endif %}>Grande (16px)</option>
+            <option value="9999px" {% if theme_cfg.border_radius == '9999px' %}selected{% endif %}>Pílula Total</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div id="ca-theme-preview" class="ca-card" style="background: var(--ca-bg-body); border-radius: var(--ca-radius);">
+        <div class="ca-card-header" style="background: var(--ca-bg-header); padding: 10px 14px; border-radius: var(--ca-radius);">
+          <strong style="color: var(--ca-text-heading);">Preview em Tempo Real</strong>
+          <span class="ca-badge" style="background: var(--ca-primary); color: var(--ca-primary-contrast);">ATIVO</span>
+        </div>
+        <div style="display: flex; gap: 12px;">
+          <div style="width: 110px; padding: 10px; background: var(--ca-bg-sidebar); border-radius: var(--ca-radius); border: 1px solid var(--ca-border);">
+            <div style="font-size: 0.78rem; font-weight: 700; color: var(--ca-icons);">● Pedidos</div>
+            <div style="font-size: 0.78rem; color: var(--ca-text-subtle); margin-top: 6px;">● Estafetas</div>
+            <div style="font-size: 0.78rem; color: var(--ca-text-subtle); margin-top: 6px;">● Finanças</div>
+          </div>
+          <div style="flex: 1; padding: 12px; background: var(--ca-bg-cards); border-radius: var(--ca-radius); border: 1px solid var(--ca-border);">
+            <div style="font-size: 0.75rem; color: var(--ca-text-subtle);">Pedidos Confirmados Hoje</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: var(--ca-text-heading); margin: 4px 0 8px;">128</div>
+            <div style="font-size: 0.82rem; color: var(--ca-text-default); margin-bottom: 12px;">Texto de amostra do Painel Admin Personalizado.</div>
+            <button type="button" class="ca-btn ca-btn-sm" style="background: var(--ca-primary); color: var(--ca-primary-contrast); border-radius: var(--ca-radius);">Ação Primária</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ca-card" style="display: flex; flex-direction: column; gap: 10px;">
+        <button type="submit" name="scope" value="global" class="ca-btn ca-btn-primary">💾 Guardar em Todo o Sistema (Global)</button>
+        <button type="submit" name="scope" value="session" class="ca-btn ca-btn-outline">👤 Aplicar Apenas no Meu Navegador</button>
+        <a href="{% url 'custom_admin:theme-preset' 'red' %}" class="ca-btn ca-btn-outline ca-btn-sm">↺ Restaurar Vermelho Oficial Ango_Ifood</a>
+      </div>
+    </div>
+  </div>
+</form>
+{% endblock %}

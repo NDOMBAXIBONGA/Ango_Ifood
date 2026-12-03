@@ -796,6 +796,8 @@ body:has(.auth-viewport) .app-main {
 
 .otp-box {
   width: 100%;
+  min-width: 0;
+  padding: 0;
   height: 52px;
   text-align: center;
   font-family: var(--font-mono);

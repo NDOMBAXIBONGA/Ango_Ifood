@@ -128,13 +128,8 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 # 3. APLICAÇÕES INSTALADAS (INSTALLED_APPS)
 # ==============================================================================
 # Daphne tem de estar no topo de INSTALLED_APPS para assumir o comando runserver em ASGI.
-# Unfold vem imediatamente antes de django.contrib.admin para assumir os templates e estilos modernos.
 DJANGO_APPS = [
     "daphne",
-    "unfold",
-    "unfold.contrib.filters",
-    "unfold.contrib.forms",
-    "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -162,6 +157,7 @@ LOCAL_APPS = [
     "apps.promotions",
     "apps.support",
     "apps.finance",
+    "apps.custom_admin",
     "apps.web_portal",
 ]
 
@@ -170,7 +166,7 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 # Modelo de utilizador personalizado onde o 'telemovel' é o USERNAME_FIELD (RN-001)
 AUTH_USER_MODEL = "accounts.CustomUser"
 
-# Backends de autenticação: Suporta login tanto por Telemóvel quanto por E-mail no Django Admin
+# Backends de autenticação: Suporta login tanto por Telemóvel quanto por E-mail no Painel Web e API REST
 AUTHENTICATION_BACKENDS = [
     "apps.accounts.backends.EmailOrPhoneBackend",
     "django.contrib.auth.backends.ModelBackend",
@@ -183,7 +179,7 @@ MIDDLEWARE = [
     # CORS em primeiro lugar para suportar preflight OPTIONS e integrações externas
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
-    # WhiteNoise logo após SecurityMiddleware para servir estáticos imediatamente (inclusive Unfold)
+    # WhiteNoise logo após SecurityMiddleware para servir estáticos imediatamente
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.gzip.GZipMiddleware",
     "core.middleware.PublicEndpointAuthCleanupMiddleware",
@@ -638,283 +634,6 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default=env("GMAIL_APP_PASSWORD
 # Desativado em produção por segurança para não expor o código OTP nas respostas JSON
 EXPOSE_OTP_HINT = env.bool("EXPOSE_OTP_HINT", default=False)
 
-# ==============================================================================
-# 13. CONFIGURAÇÃO VISUAL & UX MODERNA (DJANGO UNFOLD / TAILWIND)
-# ==============================================================================
-from django.urls import reverse_lazy
-from core.admin_theme import get_admin_colors, get_theme_border_radius
-
-UNFOLD = {
-    "SITE_TITLE": "Ango_Ifood Admin",
-    "SITE_HEADER": "Ango_Ifood Delivery",
-    "SITE_SUBHEADER": "Centro de Operações & Logística",
-    "SITE_URL": "/",
-    "THEME": "light",
-    # Resolução dinâmica e manipulável de cores visuais (via URL, cookie, DB ou .env)
-    "COLORS": lambda request: get_admin_colors(request),
-    "BORDER_RADIUS": lambda request: get_theme_border_radius(request),
-    # Injeção cirúrgica de CSS dinâmico com suporte total a letras, botões, fundos e ícones
-    "STYLES": [
-        lambda request: reverse_lazy("admin-theme-css"),
-    ],
-    "SIDEBAR": {
-        "show_search": True,
-        "show_all_applications": True,
-        "navigation": [
-            {
-                "title": "🌐 Portais Web & Operações",
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": "Portal do Cliente",
-                        "icon": "storefront",
-                        "link": "/",
-                    },
-                    {
-                        "title": "Terminal Parceiro (KDS)",
-                        "icon": "restaurant",
-                        "link": "/parceiro/terminal/",
-                    },
-                    {
-                        "title": "Radar Estafetas",
-                        "icon": "delivery_dining",
-                        "link": "/estafeta/radar/",
-                    },
-                    {
-                        "title": "Painel KPIs Operacionais",
-                        "icon": "monitoring",
-                        "link": "/operacoes/kpis/",
-                    },
-                    {
-                        "title": "Risco & Antifraude",
-                        "icon": "security",
-                        "link": "/operacoes/risco/",
-                    },
-                    {
-                        "title": "Consola CRM Suporte",
-                        "icon": "support_agent",
-                        "link": "/operacoes/suporte/",
-                    },
-                ],
-            },
-            {
-                "title": "🎨 Personalização Visual & Cores",
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": "Estúdio de Cores & Temas",
-                        "icon": "palette",
-                        "link": reverse_lazy("admin-theme-picker"),
-                    },
-                    {
-                        "title": "🔴 Vermelho Ango_Ifood",
-                        "icon": "circle",
-                        "link": reverse_lazy("admin-theme-set", kwargs={"theme_name": "red"}),
-                    },
-                    {
-                        "title": "🟢 Esmeralda Logística",
-                        "icon": "circle",
-                        "link": reverse_lazy("admin-theme-set", kwargs={"theme_name": "emerald"}),
-                    },
-                    {
-                        "title": "🔵 Azul Corporativo",
-                        "icon": "circle",
-                        "link": reverse_lazy("admin-theme-set", kwargs={"theme_name": "blue"}),
-                    },
-                    {
-                        "title": "🟣 Roxo Tech",
-                        "icon": "circle",
-                        "link": reverse_lazy("admin-theme-set", kwargs={"theme_name": "purple"}),
-                    },
-                    {
-                        "title": "🟠 Âmbar Restaurante",
-                        "icon": "circle",
-                        "link": reverse_lazy("admin-theme-set", kwargs={"theme_name": "amber"}),
-                    },
-                    {
-                        "title": "🖤 Midnight AMOLED",
-                        "icon": "circle",
-                        "link": reverse_lazy("admin-theme-set", kwargs={"theme_name": "midnight"}),
-                    },
-                    {
-                        "title": "☕ Café & Bronze Luxo",
-                        "icon": "circle",
-                        "link": reverse_lazy("admin-theme-set", kwargs={"theme_name": "bronze"}),
-                    },
-                ],
-            },
-            {
-                "title": "Operações & Pedidos",
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": "Pedidos em Tempo Real",
-                        "icon": "shopping_bag",
-                        "link": reverse_lazy("admin:orders_pedido_changelist"),
-                    },
-                    {
-                        "title": "Linhas de Pedidos",
-                        "icon": "receipt_long",
-                        "link": reverse_lazy("admin:orders_linhapedido_changelist"),
-                    },
-                    {
-                        "title": "Tickets & Disputas",
-                        "icon": "support_agent",
-                        "link": reverse_lazy("admin:support_ticketdisputa_changelist"),
-                    },
-                ],
-            },
-            {
-                "title": "Logística & Estafetas",
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": "Estafetas",
-                        "icon": "two_wheeler",
-                        "link": reverse_lazy("admin:logistics_estafeta_changelist"),
-                    },
-                    {
-                        "title": "Entregas & Despacho",
-                        "icon": "local_shipping",
-                        "link": reverse_lazy("admin:logistics_entrega_changelist"),
-                    },
-                ],
-            },
-            {
-                "title": "Catálogo & Restaurantes",
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": "Restaurantes Parceiros",
-                        "icon": "storefront",
-                        "link": reverse_lazy("admin:catalog_parceiroloja_changelist"),
-                    },
-                    {
-                        "title": "Categorias de Itens",
-                        "icon": "category",
-                        "link": reverse_lazy("admin:catalog_categoriaitem_changelist"),
-                    },
-                    {
-                        "title": "Cardápio & Artigos",
-                        "icon": "restaurant_menu",
-                        "link": reverse_lazy("admin:catalog_itemmenu_changelist"),
-                    },
-                    {
-                        "title": "Horários de Funcionamento",
-                        "icon": "schedule",
-                        "link": reverse_lazy("admin:catalog_horariofuncionamento_changelist"),
-                    },
-                    {
-                        "title": "Galeria / Vitrine",
-                        "icon": "photo_library",
-                        "link": reverse_lazy("admin:catalog_midialoja_changelist"),
-                    },
-                ],
-            },
-            {
-                "title": "Finanças & Marketing",
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": "Livro-Razão (Ledger)",
-                        "icon": "account_balance",
-                        "link": reverse_lazy("admin:finance_livrorazaoledger_changelist"),
-                    },
-                    {
-                        "title": "Eventos de Liquidação",
-                        "icon": "payments",
-                        "link": reverse_lazy("admin:finance_eventopedido_changelist"),
-                    },
-                    {
-                        "title": "Cupões de Desconto",
-                        "icon": "confirmation_number",
-                        "link": reverse_lazy("admin:promotions_cupaodesconto_changelist"),
-                    },
-                ],
-            },
-            {
-                "title": "Utilizadores & Segurança",
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": "Contas de Utilizadores",
-                        "icon": "group",
-                        "link": reverse_lazy("admin:accounts_customuser_changelist"),
-                    },
-                    {
-                        "title": "Moradas de Entrega",
-                        "icon": "location_on",
-                        "link": reverse_lazy("admin:accounts_morada_changelist"),
-                    },
-                    {
-                        "title": "Alertas Antifraude",
-                        "icon": "security",
-                        "link": reverse_lazy("admin:orders_registoalertafraude_changelist"),
-                    },
-                    {
-                        "title": "Lista de Bloqueio",
-                        "icon": "block",
-                        "link": reverse_lazy("admin:orders_listabloqueioimutavel_changelist"),
-                    },
-                    {
-                        "title": "Dispositivos Registados",
-                        "icon": "devices",
-                        "link": reverse_lazy("admin:orders_dispositivoutilizador_changelist"),
-                    },
-                    {
-                        "title": "Impressões de Cartão",
-                        "icon": "credit_card",
-                        "link": reverse_lazy("admin:orders_impressaodigitalcartao_changelist"),
-                    },
-                    {
-                        "title": "Perfis de Consentimento",
-                        "icon": "verified_user",
-                        "link": reverse_lazy("admin:accounts_perfilconsentimento_changelist"),
-                    },
-                    {
-                        "title": "Auditoria de Códigos OTP",
-                        "icon": "pin",
-                        "link": reverse_lazy("admin:accounts_registootp_changelist"),
-                    },
-                ],
-            },
-            {
-                "title": "⚙️ Governança & Sistema",
-                "separator": True,
-                "collapsible": False,
-                "items": [
-                    {
-                        "title": "Configuração da Plataforma",
-                        "icon": "tune",
-                        "link": reverse_lazy("admin:core_systemconfiguration_changelist"),
-                    },
-                    {
-                        "title": "Parâmetros do Sistema (Controlo Total)",
-                        "icon": "settings",
-                        "link": reverse_lazy("admin:support_parametro_changelist"),
-                    },
-                    {
-                        "title": "Banners & Avisos Dinâmicos",
-                        "icon": "campaign",
-                        "link": reverse_lazy("admin:support_appbannerdinamico_changelist"),
-                    },
-                    {
-                        "title": "Histórico & Rollback de Parâmetros",
-                        "icon": "history",
-                        "link": reverse_lazy("admin:support_parametrohistorico_changelist"),
-                    },
-                ],
-            },
-        ],
-    },
-}
 
 
 

@@ -1,0 +1,161 @@
+{% extends "custom_admin/base_admin.html" %}
+
+{% block content %}
+{% if error_banner %}
+  <div class="ca-alert ca-alert-danger">{{ error_banner }}</div>
+{% endif %}
+
+<div class="ca-card">
+  <div class="ca-card-header">
+    <div>
+      <h2 style="font-size: 1.05rem;">{{ cfg.title }}</h2>
+      <div class="ca-help">
+        <code>{{ cfg.key }}</code> &bull; {{ total_count }} registo(s)
+        {% if cfg.immutable %} &bull; <span class="ca-badge ca-badge-info">Imutável (Read-Only)</span>{% endif %}
+        {% if cfg.protected_from_deletion %} &bull; <span class="ca-badge ca-badge-warning">Protegido contra Exclusão</span>{% endif %}
+      </div>
+      {% if cfg.description %}<div class="ca-help" style="margin-top: 4px;">{{ cfg.description }}</div>{% endif %}
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <a href="{% url 'custom_admin:api-export-csv' cfg.app_label cfg.model_name %}{% if q %}?q={{ q|urlencode }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">⬇ Exportar CSV</a>
+      {% if can_create %}
+      <a href="{% url 'custom_admin:model-create' cfg.app_label cfg.model_name %}" class="ca-btn ca-btn-primary ca-btn-sm">+ Novo Registo</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Barra de Pesquisa e Filtros -->
+  <form method="GET" class="ca-toolbar">
+    <div class="ca-filters-row" style="flex: 1;">
+      {% if cfg.search_fields %}
+      <input type="search" name="q" value="{{ q }}" class="ca-input ca-input-sm" style="max-width: 280px;" placeholder="Pesquisar..." />
+      {% endif %}
+      {% for flt in filters %}
+      <select name="{{ flt.param }}" class="ca-select ca-input-sm" style="max-width: 210px;" onchange="this.form.submit()">
+        <option value="">{{ flt.label }}: Todos</option>
+        {% for opt in flt.options %}
+        <option value="{{ opt.value }}" {% if flt.current == opt.value %}selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+      {% endfor %}
+      <button type="submit" class="ca-btn ca-btn-outline ca-btn-sm">Filtrar</button>
+      {% if has_active_filters %}
+      <a href="{% url 'custom_admin:model-list' cfg.app_label cfg.model_name %}" class="ca-btn ca-btn-outline ca-btn-sm">Limpar</a>
+      {% endif %}
+    </div>
+  </form>
+
+  <!-- Formulário de Ações em Massa -->
+  <form id="ca-bulk-form" method="POST">
+    {% csrf_token %}
+    <div class="ca-toolbar" style="margin-bottom: 10px;">
+      <div class="ca-filters-row">
+        <select name="action" class="ca-select ca-input-sm" style="max-width: 300px;">
+          <option value="">--- Escolher Ação em Massa ---</option>
+          {% for act in cfg.actions %}
+          <option value="{{ act.name }}" {% if act.confirm_message %}data-confirm="{{ act.confirm_message }}"{% endif %}>{{ act.label }}</option>
+          {% endfor %}
+          <option value="export_to_csv">Exportar Selecionados para CSV (Excel)</option>
+          {% if can_delete_bulk %}
+          <option value="delete_selected" data-confirm="Confirma desativar/eliminar os registos selecionados?">Eliminar / Desativar Selecionados</option>
+          {% endif %}
+        </select>
+        <button type="submit" class="ca-btn ca-btn-primary ca-btn-sm">Executar</button>
+        <span id="ca-selected-count" class="ca-help" style="font-weight: 700;"></span>
+      </div>
+    </div>
+
+    <div class="ca-table-wrap">
+      <table class="ca-table">
+        <thead>
+          <tr>
+            <th style="width: 34px;"><input id="ca-select-all" type="checkbox" aria-label="Selecionar todos" /></th>
+            {% for h in headers %}
+            <th>
+              {% if h.sortable %}
+                <a href="?sort={{ h.next_sort }}{% if q %}&q={{ q|urlencode }}{% endif %}">
+                  {{ h.label }} {% if h.active_sort == 'asc' %}▲{% elif h.active_sort == 'desc' %}▼{% endif %}
+                </a>
+              {% else %}
+                {{ h.label }}
+              {% endif %}
+            </th>
+            {% endfor %}
+            {% if cfg.list_editable %}<th>Gravar</th>{% endif %}
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td><input type="checkbox" name="selected_ids" value="{{ row.pk }}" class="ca-row-check" /></td>
+            {% for cell in row.cells %}
+            <td>
+              {% if cell.editable %}
+                {% if cell.input_type == 'checkbox' %}
+                  <input type="checkbox" data-inline-field="{{ cell.col }}" {% if cell.raw_value %}checked{% endif %} />
+                {% else %}
+                  <input type="number" class="ca-input ca-input-sm" style="width: 82px;" data-inline-field="{{ cell.col }}" value="{{ cell.raw_value }}" />
+                {% endif %}
+              {% elif cell.kind == 'banner_title' %}
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  {% if cell.image_url %}
+                    <img src="{{ cell.image_url }}" alt="Banner" class="ca-thumb" />
+                  {% else %}
+                    <span class="ca-thumb" style="display: inline-flex; align-items: center; justify-content: center; background: {{ cell.bg_hex }}; color: #fff; font-size: 9px; font-weight: 800;">BANNER</span>
+                  {% endif %}
+                  <a href="{% url 'custom_admin:model-edit' cfg.app_label cfg.model_name row.pk %}" style="font-weight: 700;">{{ cell.text }}</a>
+                </div>
+              {% elif cell.kind == 'badge' %}
+                <span class="ca-badge ca-badge-{{ cell.tone }}">{{ cell.text }}</span>
+              {% elif cell.kind == 'boolean' %}
+                <span class="ca-badge {% if cell.bool_val %}ca-badge-success{% else %}ca-badge-danger{% endif %}">{{ cell.text }}</span>
+              {% elif cell.kind == 'color' %}
+                <span style="display: inline-flex; align-items: center; gap: 6px;">
+                  <span class="ca-swatch" style="background: {{ cell.hex }};"></span>
+                  <code>{{ cell.text }}</code>
+                </span>
+              {% elif cell.kind == 'link' %}
+                <a href="{{ cell.url }}" target="_blank" style="color: var(--ca-primary); text-decoration: underline;">{{ cell.text }}</a>
+              {% elif cell.kind == 'code' %}
+                <code title="{{ cell.title }}">{{ cell.text }}</code>
+              {% else %}
+                {{ cell.text }}
+              {% endif %}
+            </td>
+            {% endfor %}
+            {% if cfg.list_editable %}
+            <td>
+              <button type="button" class="ca-btn ca-btn-outline ca-btn-sm" data-inline-save="{% url 'custom_admin:api-inline-update' cfg.app_label cfg.model_name row.pk %}">Guardar</button>
+            </td>
+            {% endif %}
+            <td>
+              <a href="{% url 'custom_admin:model-edit' cfg.app_label cfg.model_name row.pk %}" class="ca-btn ca-btn-outline ca-btn-sm">
+                {% if cfg.immutable %}Ver{% else %}Abrir{% endif %}
+              </a>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="20" style="text-align: center; padding: 26px; color: var(--ca-text-subtle);">Nenhum registo encontrado.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+
+  <!-- Paginação -->
+  <div class="ca-pagination">
+    <div>Página <strong>{{ page_obj.number }}</strong> de <strong>{{ page_obj.paginator.num_pages }}</strong> ({{ total_count }} total)</div>
+    <div style="display: flex; gap: 6px;">
+      {% if page_obj.has_previous %}
+      <a href="?page={{ page_obj.previous_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&sort={{ sort|urlencode }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">← Anterior</a>
+      {% endif %}
+      {% if page_obj.has_next %}
+      <a href="?page={{ page_obj.next_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&sort={{ sort|urlencode }}{% endif %}" class="ca-btn ca-btn-outline ca-btn-sm">Seguinte →</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

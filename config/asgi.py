@@ -116,7 +116,7 @@ websocket_urlpatterns = [
 # 5. APLICAÇÃO ASGI PRINCIPAL (ProtocolTypeRouter)
 # ==============================================================================
 # Configura o encaminhamento de protocolos:
-# - 'http': Processado com manipulador estático ASGI + núcleo Django (Views, REST Framework, Admin Unfold).
+# - 'http': Processado com manipulador estático ASGI + núcleo Django (Views, REST Framework, Painel Admin Personalizado).
 # - 'websocket': Filtrado pelo validador de origens e autenticado via JWT para o Daphne Server no Render.
 application = ProtocolTypeRouter(
     {

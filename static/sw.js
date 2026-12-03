@@ -1,5 +1,5 @@
 /* Service Worker PWA Ango_Ifood (100% Web, sem APK/IPA) */
-const CACHE_NAME = 'ango-ifood-web-v9';
+const CACHE_NAME = 'ango-ifood-web-v11';
 const STATIC_ASSETS = [
   '/static/css/tokens.css',
   '/static/css/base.css',
@@ -36,8 +36,12 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Nunca fazer cache de chamadas API, Admin ou WebSockets
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/') || url.pathname.startsWith('/admin/')) {
+  // Nunca fazer cache de chamadas API, Painel Admin ou WebSockets
+  if (
+    url.pathname.startsWith('/api/')
+    || url.pathname.startsWith('/ws/')
+    || url.pathname.startsWith('/painel-admin/')
+  ) {
     return;
   }
   // Network-first para ficheiros estáticos (garante JS/CSS sempre atualizado após deploy com fallback offline)

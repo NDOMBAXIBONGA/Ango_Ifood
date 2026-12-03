@@ -8,7 +8,12 @@
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
   min-height: 100%;
+  overflow-x: clip;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -37,30 +42,61 @@ img, video {
   position: sticky;
   top: 0;
   z-index: 40;
-  height: var(--header-h);
+  width: 100%;
+  max-width: 100%;
+  min-height: var(--header-h);
+  height: auto;
+  padding-top: env(safe-area-inset-top, 0px);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
 }
 
 .app-header-inner {
+  width: 100%;
   max-width: 1280px;
-  height: 100%;
+  min-height: var(--header-h);
+  min-width: 0;
   margin: 0 auto;
-  padding: 0 16px;
+  padding: 0 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+}
+
+.app-header-inner > .flex {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
 }
 
 .brand-link {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 1;
   font-weight: 900;
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   letter-spacing: -0.02em;
+}
+
+#header-active-address,
+#btn-emergency-pause,
+#courier-header-status {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#header-active-address span,
+#btn-emergency-pause #pause-status-label,
+#courier-header-status #courier-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .brand-badge {
@@ -114,13 +150,26 @@ body.theme-courier .brand-badge {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .app-main {
+  width: 100%;
   max-width: 1280px;
+  overflow-x: clip;
   margin: 0 auto;
-  padding: 18px 16px calc(var(--bottom-nav-h) + 28px);
+  padding: 14px 12px calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 28px);
+}
+
+@media (min-width: 640px) {
+  .app-header-inner {
+    padding: 0 16px;
+    gap: 12px;
+  }
+  .app-main {
+    padding: 18px 16px calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 28px);
+  }
 }
 
 /* Bottom Navigation Bar Mobile-First */
@@ -129,7 +178,9 @@ body.theme-courier .brand-badge {
   bottom: 0;
   left: 0;
   right: 0;
-  height: var(--bottom-nav-h);
+  width: 100%;
+  max-width: 100vw;
+  height: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px));
   background: var(--surface);
   border-top: 1px solid var(--border);
   display: flex;
@@ -142,6 +193,8 @@ body.theme-courier .brand-badge {
 
 .bottom-nav-item {
   flex: 1;
+  min-width: 0;
+  padding: 0 2px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -183,6 +236,34 @@ body.theme-courier .brand-badge {
 
 body.theme-courier .nav-count-badge {
   color: #0B1120;
+}
+
+@media (max-width: 639px) {
+  .brand-link [data-brand-name] {
+    display: none;
+  }
+  .brand-link > span:not(.brand-badge) {
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #header-active-address,
+  #btn-emergency-pause,
+  #courier-header-status {
+    max-width: 165px;
+    padding: 6px 10px;
+    font-size: 0.76rem;
+  }
+  input, select, textarea, .input, .select, .textarea, .form-control {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  body:has(.bottom-nav) #header-auth-slot a[href="/perfil/"] {
+    display: none;
+  }
 }
 
 @media (min-width: 900px) {
@@ -246,6 +327,29 @@ body.theme-courier .nav-count-badge {
   gap: 12px;
 }
 
+.grid > *, .grid-2 > *, .grid-3 > *, .grid-4 > *, .crm-3col > *, .auth-split > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.search-filter-bar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  width: 100%;
+}
+
+.search-filter-bar > * {
+  min-width: 0;
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .search-filter-bar {
+    grid-template-columns: 1fr minmax(180px, 240px);
+  }
+}
+
 @media (min-width: 720px) {
   .grid-2 { grid-template-columns: repeat(2, 1fr); }
   .grid-3 { grid-template-columns: repeat(2, 1fr); }
@@ -259,6 +363,8 @@ body.theme-courier .nav-count-badge {
 /* Containers, Tipografia & Utilitários Globais dos Portais */
 .page-container {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin: 0 auto;
 }
 

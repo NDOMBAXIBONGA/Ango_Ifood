@@ -1,0 +1,101 @@
+{% extends "custom_admin/base_admin.html" %}
+
+{% block content %}
+<div class="ca-kpi-grid">
+  <div class="ca-kpi-card">
+    <div class="ca-kpi-label">Pedidos Hoje / Total</div>
+    <div class="ca-kpi-value">{{ metrics.pedidos_hoje }} / {{ metrics.pedidos_total }}</div>
+  </div>
+  <div class="ca-kpi-card">
+    <div class="ca-kpi-label">Utilizadores (Staff)</div>
+    <div class="ca-kpi-value">{{ metrics.utilizadores_total }} ({{ metrics.utilizadores_staff }})</div>
+  </div>
+  <div class="ca-kpi-card">
+    <div class="ca-kpi-label">Lojas Ativas</div>
+    <div class="ca-kpi-value">{{ metrics.lojas_ativas }}</div>
+  </div>
+  <div class="ca-kpi-card">
+    <div class="ca-kpi-label">Estafetas Online</div>
+    <div class="ca-kpi-value">{{ metrics.estafetas_online }}</div>
+  </div>
+  <div class="ca-kpi-card">
+    <div class="ca-kpi-label">Tickets Abertos</div>
+    <div class="ca-kpi-value">{{ metrics.tickets_abertos }}</div>
+  </div>
+  <div class="ca-kpi-card">
+    <div class="ca-kpi-label">Estado Plataforma ({{ metrics.db_vendor }})</div>
+    <div style="margin-top: 8px;">
+      {% if metrics.modo_manutencao %}
+        <span class="ca-badge ca-badge-danger">MODO MANUTENÇÃO</span>
+      {% else %}
+        <span class="ca-badge ca-badge-success">OPERACIONAL</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="ca-card">
+  <div class="ca-card-header">
+    <div>
+      <h2 style="font-size: 1rem;">Catálogo Completo de Entidades Governadas ({{ total_registered_models }} Modelos)</h2>
+      <div class="ca-help">Acesso direto a 100% das tabelas, regras de governança, inlines e exportação CSV.</div>
+    </div>
+    <a href="{% url 'custom_admin:system-config' %}" class="ca-btn ca-btn-primary ca-btn-sm">⚙️ Configuração Global</a>
+  </div>
+
+  {% for sec in catalog_cards %}
+    <div style="margin-bottom: 18px;">
+      <h3 style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ca-text-subtle); margin-bottom: 10px;">{{ sec.title }}</h3>
+      <div class="ca-models-grid">
+        {% for entry in sec.items %}
+        <a href="{% url 'custom_admin:model-list' entry.cfg.app_label entry.cfg.model_name %}" class="ca-model-tile">
+          <div>
+            <div style="font-weight: 700; font-size: 0.9rem;">{{ entry.cfg.title }}</div>
+            <div style="font-size: 0.74rem; color: var(--ca-text-subtle);">{{ entry.cfg.key }}</div>
+          </div>
+          <span class="ca-count-pill">{{ entry.count }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="ca-card">
+  <div class="ca-card-header">
+    <div>
+      <h2 style="font-size: 1rem;">Últimas Ações na Trilha de Auditoria</h2>
+      <div class="ca-help">Registo imutável de mutações com operador, IP real e timestamp.</div>
+    </div>
+    <a href="{% url 'custom_admin:audit-logs' %}" class="ca-btn ca-btn-outline ca-btn-sm">Ver Auditoria Completa →</a>
+  </div>
+  <div class="ca-table-wrap">
+    <table class="ca-table">
+      <thead>
+        <tr>
+          <th>Data/Hora</th>
+          <th>Operador</th>
+          <th>IP</th>
+          <th>Ação</th>
+          <th>Entidade</th>
+          <th>Descrição</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in recent_logs %}
+        <tr>
+          <td>{{ log.criado_em|date:"d/m/Y H:i:s" }}</td>
+          <td><strong>{{ log.actor_label|default:"Sistema" }}</strong></td>
+          <td><code>{{ log.ip_address|default:"-" }}</code></td>
+          <td><span class="ca-badge ca-badge-primary">{{ log.action_type }}</span></td>
+          <td><code>{{ log.app_label }}.{{ log.model_name }}</code></td>
+          <td>{{ log.message|truncatechars:85 }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" style="text-align: center; color: var(--ca-text-subtle);">Ainda sem registos de auditoria.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

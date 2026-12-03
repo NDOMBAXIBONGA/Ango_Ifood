@@ -1,0 +1,101 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  <title>{{ page_title }} | Ango_Ifood Admin</title>
+  <link rel="stylesheet" href="{% url 'custom_admin:theme-css' %}" />
+  <link rel="stylesheet" href="{% static 'css/custom_admin.css' %}?v=11" />
+</head>
+<body class="ca-body" data-staff-timeout="{{ staff_timeout_seconds|default:300 }}">
+  <div id="ca-backdrop" class="ca-backdrop"></div>
+
+  <div class="ca-layout">
+    <aside id="ca-sidebar" class="ca-sidebar">
+      <div class="ca-sidebar-head">
+        <a href="{% url 'custom_admin:dashboard' %}" class="ca-brand">
+          <span class="ca-brand-mark">A</span>
+          <div>
+            <div>Ango_Ifood</div>
+            <div style="font-size: 0.72rem; font-weight: 600; color: var(--ca-text-subtle);">Painel Admin Central</div>
+          </div>
+        </a>
+      </div>
+
+      <div class="ca-sidebar-search">
+        <input id="ca-sidebar-search" type="search" class="ca-input ca-input-sm" placeholder="Filtrar módulos..." autocomplete="off" />
+      </div>
+
+      <nav class="ca-sidebar-nav">
+        <div class="ca-nav-section">
+          <div class="ca-nav-section-title">Visão & Ferramentas</div>
+          <a href="{% url 'custom_admin:dashboard' %}" class="ca-nav-link {% if active_key == 'dashboard' %}active{% endif %}">
+            <span class="ca-nav-dot"></span><span>Dashboard Executivo</span>
+          </a>
+          <a href="{% url 'custom_admin:system-config' %}" class="ca-nav-link {% if active_key == 'core.systemconfiguration' %}active{% endif %}">
+            <span class="ca-nav-dot"></span><span>Configuração Global</span>
+          </a>
+          <a href="{% url 'custom_admin:theme-studio' %}" class="ca-nav-link {% if active_key == 'theme_studio' %}active{% endif %}">
+            <span class="ca-nav-dot"></span><span>Estúdio de Temas & Cores</span>
+          </a>
+          <a href="{% url 'custom_admin:audit-logs' %}" class="ca-nav-link {% if active_key == 'audit_logs' %}active{% endif %}">
+            <span class="ca-nav-dot"></span><span>Trilha de Auditoria</span>
+          </a>
+        </div>
+
+        <div class="ca-nav-section">
+          <div class="ca-nav-section-title">Operações & Portais</div>
+          <a href="/operacoes/kpis/" class="ca-nav-link"><span class="ca-nav-dot"></span><span>Painel KPIs & SLAs</span></a>
+          <a href="/operacoes/risco/" class="ca-nav-link"><span class="ca-nav-dot"></span><span>Risco & Antifraude</span></a>
+          <a href="/operacoes/suporte/" class="ca-nav-link"><span class="ca-nav-dot"></span><span>Consola CRM Suporte</span></a>
+          <a href="/escolher-papel/" class="ca-nav-link"><span class="ca-nav-dot"></span><span>⇄ Trocar de Portal</span></a>
+        </div>
+
+        {% for sec in sidebar_sections %}
+        <div class="ca-nav-section">
+          <div class="ca-nav-section-title">{{ sec.title }}</div>
+          {% for item in sec.items %}
+          <a href="{% url 'custom_admin:model-list' item.app_label item.model_name %}" class="ca-nav-link {% if active_key == item.key %}active{% endif %}">
+            <span class="ca-nav-dot"></span>
+            <span>{{ item.title }}</span>
+          </a>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </nav>
+    </aside>
+
+    <div class="ca-main-wrap">
+      <header class="ca-topbar">
+        <div class="ca-topbar-left">
+          <button id="ca-menu-toggle" type="button" class="ca-menu-toggle" aria-label="Abrir Menu">☰</button>
+          <div>
+            <h1 style="font-size: 1.05rem;">{{ page_title }}</h1>
+          </div>
+        </div>
+        <div class="ca-topbar-right">
+          <span id="ca-idle-badge" class="ca-badge ca-badge-info" title="Sessão administrativa encerra após 5 min de inatividade">Sessão segura: 05:00</span>
+          <span class="ca-badge ca-badge-purple">{{ current_user.nome|default:current_user.telemovel }}{% if current_user.is_superuser %} (Superuser){% else %} (Staff){% endif %}</span>
+          <a href="{% url 'custom_admin:theme-studio' %}" class="ca-btn ca-btn-outline ca-btn-sm">🎨 Temas</a>
+          <button id="ca-logout-btn" type="button" class="ca-btn ca-btn-outline ca-btn-sm">Sair</button>
+        </div>
+      </header>
+
+      <main class="ca-content">
+        {% if messages %}
+          {% for message in messages %}
+            <div class="ca-alert ca-alert-{{ message.tags|default:'info' }}">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <script src="{% static 'js/modules/custom_admin.js' %}"></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

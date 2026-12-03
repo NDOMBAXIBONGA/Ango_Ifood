@@ -463,7 +463,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v9", sw_txt)
+        self.assertIn("ango-ifood-web-v11", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -946,3 +946,32 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         self.assertIn("apple-touch-icon.png", html)
         self.assertIn("apple-mobile-web-app-capable", html)
         self.assertIn("pwa_install.js", html)
+
+    def test_mobile_first_zero_overflow_safeguards(self) -> None:
+        from pathlib import Path
+        from django.conf import settings
+
+        base_dir = Path(settings.BASE_DIR)
+        base_css = (base_dir / "static" / "css" / "base.css").read_text(encoding="utf-8")
+        comp_css = (base_dir / "static" / "css" / "components.css").read_text(encoding="utf-8")
+        admin_css = (base_dir / "static" / "css" / "custom_admin.css").read_text(encoding="utf-8")
+        theme_tpl = (base_dir / "templates" / "custom_admin" / "theme_studio.html").read_text(encoding="utf-8")
+
+        self.assertIn("overflow-x: clip;", base_css)
+        self.assertIn("safe-area-inset-bottom", base_css)
+        self.assertIn("search-filter-bar", base_css)
+        self.assertIn("max-width: 165px;", base_css)
+        self.assertIn("font-size: 16px;", base_css)
+        self.assertIn("minmax(min(270px, 84vw), 1fr)", comp_css)
+        self.assertIn("overflow-x: clip;", admin_css)
+        self.assertNotIn("minmax(340px, 1fr)", theme_tpl)
+        self.assertIn("minmax(min(340px, 100%), 1fr)", theme_tpl)
+
+        home_html = self.client.get("/").content.decode("utf-8")
+        self.assertIn("viewport-fit=cover", home_html)
+        self.assertIn("search-filter-bar", home_html)
+        self.assertNotIn("min-width:220px", home_html)
+
+        self.client.force_login(self.ops_admin)
+        admin_html = self.client.get("/painel-admin/").content.decode("utf-8")
+        self.assertIn("viewport-fit=cover", admin_html)

@@ -1,7 +1,7 @@
 """
 Backend de autenticação flexível para a plataforma Delivery Pro.
 Permite autenticação com número de telemóvel (formato E.164) OU endereço de e-mail.
-Compatível com o Django Admin (/admin/) e a API REST.
+Compatível com o Painel Admin Personalizado (/painel-admin/), Portais Web e a API REST.
 """
 from django.contrib.auth.backends import ModelBackend
 from django.db.models import Q
@@ -10,7 +10,7 @@ from apps.accounts.models import CustomUser
 
 class EmailOrPhoneBackend(ModelBackend):
     """
-    Permite autenticação por telemóvel ou e-mail tanto no Django Admin quanto nas APIs.
+    Permite autenticação por telemóvel ou e-mail tanto no Painel Web quanto nas APIs.
     """
 
     def authenticate(self, request, username=None, password=None, **kwargs):

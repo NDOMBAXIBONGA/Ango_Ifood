@@ -1,5 +1,5 @@
 """
-Comando de gestão para criação e gestão de Superutilizadores no Django Admin.
+Comando de gestão para criação e gestão de Superutilizadores do Painel Admin Personalizado.
 Suporta execução interativa e não-interativa (ideal para ambientes locais e Cloud/Render).
 
 Exemplo de utilização:
@@ -14,7 +14,7 @@ from apps.accounts.models import CustomUser
 
 
 class Command(BaseCommand):
-    help = "Cria ou atualiza um superutilizador para o Django Admin."
+    help = "Cria ou atualiza um superutilizador para o Painel Admin Personalizado."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -79,7 +79,7 @@ class Command(BaseCommand):
                     f"Superutilizador atualizado com sucesso!\n"
                     f"Telemóvel: {user.telemovel}\n"
                     f"Email: {user.email}\n"
-                    f"Acesso Admin: /admin/"
+                    f"Acesso Admin: /painel-admin/"
                 )
             )
         else:
@@ -96,6 +96,6 @@ class Command(BaseCommand):
                     f"Superutilizador criado com sucesso!\n"
                     f"Telemóvel: {user.telemovel}\n"
                     f"Email: {user.email}\n"
-                    f"Acesso Admin: /admin/"
+                    f"Acesso Admin: /painel-admin/"
                 )
             )

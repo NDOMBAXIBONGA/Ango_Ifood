@@ -106,12 +106,11 @@ class StaffInactivityTimeoutMiddleware:
                                     },
                                     status=401,
                                 )
-                            if path.startswith("/admin/") and not path.startswith("/admin/login"):
-                                return redirect(f"/admin/login/?next={quote(request.get_full_path())}")
+                            if path.startswith("/painel-admin/"):
+                                return redirect(f"/entrar/?reason=staff_timeout&next={quote(request.get_full_path())}")
                             if not (
                                 path.startswith("/entrar")
                                 or path.startswith("/registar")
-                                or path.startswith("/admin/login")
                             ):
                                 return redirect("/entrar/?reason=staff_timeout")
                         else:

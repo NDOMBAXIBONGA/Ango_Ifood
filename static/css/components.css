@@ -2,6 +2,9 @@
    Componentes UI Reutilizáveis (Cards, Botões, Inputs, Modais, OTP, PIN, Toasts)
    ========================================================================== */
 .card {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: break-word;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -19,6 +22,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  max-width: 100%;
   padding: 10px 16px;
   border-radius: 12px;
   border: 1px solid transparent;
@@ -27,6 +31,13 @@
   cursor: pointer;
   transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
   white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .btn:not(.btn-sm) {
+    white-space: normal;
+    text-align: center;
+  }
 }
 
 .btn:active:not(:disabled) {
@@ -130,7 +141,10 @@ body.theme-courier .btn-primary {
 .chips-row {
   display: flex;
   gap: 8px;
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 4px 0 8px;
   scrollbar-width: none;
 }
@@ -165,8 +179,10 @@ body.theme-courier .chip.active {
 .tabs {
   display: flex;
   gap: 6px;
+  max-width: 100%;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   margin-bottom: 16px;
 }
 
@@ -295,14 +311,18 @@ body.theme-courier .chip.active {
 /* OTP & PIN Boxes */
 .code-boxes {
   display: flex;
-  gap: 8px;
+  gap: 6px;
+  width: 100%;
   justify-content: center;
   margin: 14px 0;
 }
 
 .code-box {
-  width: 46px;
-  height: 54px;
+  flex: 1;
+  min-width: 36px;
+  max-width: 48px;
+  width: 100%;
+  height: 50px;
   border-radius: 12px;
   border: 2px solid var(--border);
   background: var(--surface-alt);
@@ -433,7 +453,9 @@ body.theme-courier .step-item.current .step-dot {
 /* Tables */
 .table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .data-table {
@@ -486,9 +508,11 @@ body.theme-courier .step-item.current .step-dot {
 .banners-carousel {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(270px, 1fr);
+  grid-auto-columns: minmax(min(270px, 84vw), 1fr);
   gap: 12px;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   padding-bottom: 6px;
 }
 
@@ -568,7 +592,8 @@ body.theme-courier .step-item.current .step-dot {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(var(--bottom-nav-h) + 12px);
+  max-width: calc(100vw - 24px);
+  bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 12px);
   z-index: 95;
   background: var(--surface);
   color: var(--text);
@@ -581,6 +606,16 @@ body.theme-courier .step-item.current .step-dot {
   justify-content: space-between;
   gap: 12px;
   animation: pwaSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 380px) {
+  .pwa-install-banner {
+    flex-wrap: wrap;
+  }
+  .pwa-install-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 @media (min-width: 900px) {

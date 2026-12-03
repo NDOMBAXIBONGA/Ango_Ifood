@@ -1,0 +1,78 @@
+{% extends "custom_admin/base_admin.html" %}
+
+{% block content %}
+<div class="ca-card">
+  <div class="ca-card-header">
+    <div>
+      <h2 style="font-size: 1.05rem;">Trilha Imutável de Auditoria Administrativa</h2>
+      <div class="ca-help">Registo forense de todas as alterações, acessos, exportações e rollbacks executados.</div>
+    </div>
+  </div>
+
+  <form method="GET" class="ca-toolbar">
+    <div class="ca-filters-row">
+      <input type="search" name="q" value="{{ q }}" class="ca-input ca-input-sm" placeholder="Operador, IP, ID ou descrição..." />
+      <select name="action_type" class="ca-select ca-input-sm" onchange="this.form.submit()">
+        <option value="">Todas as Ações</option>
+        {% for val, lbl in action_choices %}
+        <option value="{{ val }}" {% if action_flt == val %}selected{% endif %}>{{ lbl }}</option>
+        {% endfor %}
+      </select>
+      <select name="app_label" class="ca-select ca-input-sm" onchange="this.form.submit()">
+        <option value="">Todas as Apps</option>
+        {% for ap in app_choices %}
+        <option value="{{ ap }}" {% if app_flt == ap %}selected{% endif %}>{{ ap }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="ca-btn ca-btn-outline ca-btn-sm">Filtrar</button>
+    </div>
+  </form>
+
+  <div class="ca-table-wrap">
+    <table class="ca-table">
+      <thead>
+        <tr>
+          <th>Data/Hora</th>
+          <th>Operador</th>
+          <th>IP</th>
+          <th>Ação</th>
+          <th>Modelo</th>
+          <th>Objeto</th>
+          <th>Descrição & Diff</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in logs %}
+        <tr>
+          <td style="white-space: nowrap;">{{ item.obj.criado_em|date:"d/m/Y H:i:s" }}</td>
+          <td><strong>{{ item.obj.actor_label|default:"Sistema" }}</strong></td>
+          <td><code>{{ item.obj.ip_address|default:"-" }}</code></td>
+          <td><span class="ca-badge ca-badge-primary">{{ item.obj.action_type }}</span></td>
+          <td><code>{{ item.obj.app_label }}.{{ item.obj.model_name }}</code></td>
+          <td><code>{{ item.obj.object_id|default:"-" }}</code></td>
+          <td>
+            <div>{{ item.obj.message }}</div>
+            {% if item.obj.changes_json %}
+            <details style="margin-top: 4px;">
+              <summary class="ca-help" style="cursor: pointer;">Ver detalhes JSON</summary>
+              <pre style="margin: 6px 0 0; font-size: 0.74rem; white-space: pre-wrap;">{{ item.changes_pretty }}</pre>
+            </details>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" style="text-align: center; padding: 24px; color: var(--ca-text-subtle);">Sem registos de auditoria encontrados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="ca-pagination">
+    <div>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</div>
+    <div style="display: flex; gap: 6px;">
+      {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&action_type={{ action_flt }}&app_label={{ app_flt }}" class="ca-btn ca-btn-outline ca-btn-sm">← Anterior</a>{% endif %}
+      {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&action_type={{ action_flt }}&app_label={{ app_flt }}" class="ca-btn ca-btn-outline ca-btn-sm">Seguinte →</a>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

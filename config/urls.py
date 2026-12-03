@@ -3,7 +3,6 @@ Rotas principais (URLconf) do projeto, incluindo endpoints JWT.
 """
 import os
 from django.conf import settings
-from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
 from django.utils import timezone
@@ -17,12 +16,6 @@ from apps.accounts.views import RoleAwareTokenRefreshView
 from apps.catalog.urls import partner_router as partner_catalog_router
 from apps.logistics.views import CalcularFreteView
 from apps.support.bootstrap_views import system_bootstrap_api_view
-from core.admin_theme import (
-    admin_dynamic_css_view,
-    admin_theme_picker_view,
-    save_theme_custom_view,
-    set_theme_redirect_view,
-)
 
 
 def health_check(request):
@@ -269,12 +262,6 @@ urlpatterns = [
     # Endpoints de Saúde e Despertar do Contentor Render (Cold Start Wake-up)
     path("api/v1/health/", health_check, name="health-check"),
     path("healthz/", health_check, name="healthz"),
-    # Endpoints de Personalização Visual Total e Temas do Django Admin (Unfold / Tailwind)
-    path("admin/theme/", admin_theme_picker_view, name="admin-theme-picker"),
-    path("admin/theme/dynamic.css", admin_dynamic_css_view, name="admin-theme-css"),
-    path("admin/theme/save/", save_theme_custom_view, name="admin-theme-save"),
-    path("admin/theme/set/<str:theme_name>/", set_theme_redirect_view, name="admin-theme-set"),
-    path("admin/", admin.site.urls),
     # Endpoints de Autenticação Passwordless OTP e Gestão de Conta (RN-001, RN-002, RN-003, RN-006)
     path("api/v1/auth/", include(("apps.accounts.urls", "accounts"), namespace="accounts")),
     path("api/auth/", include(("apps.accounts.urls", "accounts"), namespace="accounts-api-alias")),
@@ -305,6 +292,8 @@ urlpatterns = [
     path("api/v1/auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("api/v1/auth/token/refresh/", RoleAwareTokenRefreshView.as_view(), name="token_refresh"),
     path("api/v1/auth/token/verify/", TokenVerifyView.as_view(), name="token_verify"),
+    # Painel Administrativo Personalizado (Staff & Superuser exclusivo)
+    path("", include("apps.custom_admin.urls")),
     # Aplicação 100% Web Ango_Ifood (Cliente, Parceiro, Estafeta, Operações e PWA)
     path("", include("apps.web_portal.urls")),
 ]

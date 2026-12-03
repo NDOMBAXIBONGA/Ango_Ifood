@@ -230,3 +230,97 @@ class SystemConfiguration(models.Model):
         config, _ = cls.objects.get_or_create(pk=1)
         cache.set(CACHE_SYSTEM_CONFIG_KEY, config, timeout=CACHE_SYSTEM_CONFIG_TIMEOUT)
         return config
+
+
+class AdminAuditLog(models.Model):
+    """
+    Trilha de Auditoria imutável do Painel Administrativo Personalizado.
+    Substitui django.contrib.admin.models.LogEntry com registo de IP, ator,
+    ação semântica e diff JSON das alterações efetuadas.
+    """
+
+    class ActionType(models.TextChoices):
+        CREATE = "CREATE", "Criação"
+        UPDATE = "UPDATE", "Atualização"
+        SOFT_DELETE = "SOFT_DELETE", "Desativação Lógica"
+        DELETE = "DELETE", "Eliminação Física"
+        BULK_ACTION = "BULK_ACTION", "Ação em Massa"
+        ROLLBACK = "ROLLBACK", "Rollback de Versão"
+        EXPORT = "EXPORT", "Exportação CSV"
+        PASSWORD_CHANGE = "PASSWORD_CHANGE", "Alteração de Palavra-Passe"
+        THEME_CHANGE = "THEME_CHANGE", "Alteração Visual / Tema"
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="admin_audit_logs",
+        verbose_name="Operador Staff",
+    )
+    actor_label = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        verbose_name="Identificação do Operador",
+    )
+    ip_address = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        verbose_name="Endereço IP",
+    )
+    app_label = models.CharField(
+        max_length=100,
+        db_index=True,
+        verbose_name="Aplicação",
+    )
+    model_name = models.CharField(
+        max_length=100,
+        db_index=True,
+        verbose_name="Modelo",
+    )
+    object_id = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name="ID do Objeto",
+    )
+    object_repr = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        verbose_name="Representação",
+    )
+    action_type = models.CharField(
+        max_length=32,
+        choices=ActionType.choices,
+        default=ActionType.UPDATE,
+        db_index=True,
+        verbose_name="Tipo de Ação",
+    )
+    message = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="Descrição / Mensagem",
+    )
+    changes_json = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="Campos Alterados (JSON)",
+    )
+    criado_em = models.DateTimeField(
+        auto_now_add=True,
+        db_index=True,
+        verbose_name="Data e Hora",
+    )
+
+    class Meta:
+        db_table = "core_admin_audit_log"
+        ordering = ["-criado_em"]
+        verbose_name = "Registo de Auditoria Admin"
+        verbose_name_plural = "Registos de Auditoria Admin"
+
+    def __str__(self) -> str:
+        return f"[{self.action_type}] {self.app_label}.{self.model_name} ({self.object_id or '-'}) por {self.actor_label or 'Sistema'}"
