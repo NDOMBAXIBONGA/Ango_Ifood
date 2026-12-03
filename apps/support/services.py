@@ -278,10 +278,12 @@ class DisputeResolutionService:
 
             return {
                 "sucesso": True,
+                "status": ticket.estado,
                 "mensagem": "Decisão da disputa registada com sucesso com auditoria imutável (RN-142).",
                 "ticket_id": str(ticket.id),
                 "pedido_id": str(pedido.id),
                 "decisao": ticket.decisao,
+                "compensacao_valor": ticket.compensacao_valor,
                 "compensacao_valor_centimos": ticket.compensacao_valor,
                 "compensacao_valor_kz": round(ticket.compensacao_valor / 100.0, 2),
                 "autor_decisao": getattr(autor, "nome", autor.email),

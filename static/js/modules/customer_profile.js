@@ -77,7 +77,8 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
             <div class="flex gap-1">
               <button type="button" class="btn btn-primary btn-sm" data-use-addr="${window.UI.escapeHtml(m.id)}">Usar</button>
-              <button type="button" class="btn btn-danger btn-sm" data-del-addr="${window.UI.escapeHtml(m.id)}">✕</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-edit-addr="${window.UI.escapeHtml(m.id)}" title="Editar morada">✏️</button>
+              <button type="button" class="btn btn-danger btn-sm" data-del-addr="${window.UI.escapeHtml(m.id)}" title="Remover morada">✕</button>
             </div>
           </div>
         `).join('');
@@ -86,11 +87,35 @@ document.addEventListener('DOMContentLoaded', () => {
           b.onclick = () => {
             const m = moradas.find((x) => String(x.id) === String(b.dataset.useAddr));
             if (!m) return;
-            localStorage.setItem('ango_lat', String(m.lat || -8.8368));
-            localStorage.setItem('ango_lng', String(m.lng || 13.2343));
+            localStorage.setItem('ango_active_address_id', String(m.id));
+            localStorage.setItem('ango_lat', String(m.lat ?? -8.8368));
+            localStorage.setItem('ango_lng', String(m.lng ?? 13.2343));
             localStorage.setItem('ango_active_address_label', m.texto_endereco);
+            const hdrLbl = document.getElementById('header-address-label');
+            if (hdrLbl) hdrLbl.textContent = m.texto_endereco;
             window.UI.toast('Morada ativa selecionada!', 'success');
             window.location.href = '/';
+          };
+        });
+
+        savedAddrList.querySelectorAll('[data-edit-addr]').forEach((b) => {
+          b.onclick = () => {
+            const m = moradas.find((x) => String(x.id) === String(b.dataset.editAddr));
+            if (!m) return;
+            const editIdEl = document.getElementById('addr-edit-id');
+            if (editIdEl) editIdEl.value = String(m.id);
+            document.getElementById('addr-texto').value = m.texto_endereco || '';
+            document.getElementById('addr-ref').value = m.referencia || '';
+            document.getElementById('addr-porta').value = m.andar_porta || '';
+            document.getElementById('addr-instr').value = m.instrucoes_estafeta || '';
+            if (m.lat != null && m.lng != null) {
+              pickerCoords = { lat: Number(m.lat), lng: Number(m.lng) };
+              if (map) map.setView([pickerCoords.lat, pickerCoords.lng], 16);
+              updateCoordsLabel();
+            }
+            const submitBtn = document.querySelector('#address-save-form button[type="submit"]');
+            if (submitBtn) submitBtn.textContent = 'Atualizar Morada';
+            document.getElementById('addr-texto')?.focus();
           };
         });
 
@@ -110,21 +135,42 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
+    document.getElementById('btn-new-address')?.addEventListener('click', () => {
+      const form = document.getElementById('address-save-form');
+      form?.reset();
+      const editIdEl = document.getElementById('addr-edit-id');
+      if (editIdEl) editIdEl.value = '';
+      const submitBtn = document.querySelector('#address-save-form button[type="submit"]');
+      if (submitBtn) submitBtn.textContent = 'Guardar & Usar Esta Morada';
+      document.getElementById('addr-texto')?.focus();
+    });
+
     document.getElementById('btn-center-my-gps')?.addEventListener('click', () => {
-      if (!navigator.geolocation) return;
-      navigator.geolocation.getCurrentPosition((pos) => {
-        pickerCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        if (map) map.setView([pickerCoords.lat, pickerCoords.lng], 16);
-        updateCoordsLabel();
-      });
+      if (!navigator.geolocation) {
+        window.UI.toast('Geolocalização não suportada neste dispositivo.', 'warning');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          pickerCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          if (map) map.setView([pickerCoords.lat, pickerCoords.lng], 16);
+          updateCoordsLabel();
+        },
+        () => {
+          window.UI.toast('Não foi possível obter a sua localização GPS. Arraste o mapa manualmente.', 'warning');
+        }
+      );
     });
 
     document.getElementById('address-save-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const texto = document.getElementById('addr-texto').value.trim();
+      const editId = document.getElementById('addr-edit-id')?.value?.trim();
       localStorage.setItem('ango_lat', String(pickerCoords.lat));
       localStorage.setItem('ango_lng', String(pickerCoords.lng));
       localStorage.setItem('ango_active_address_label', texto);
+      const hdrLbl = document.getElementById('header-address-label');
+      if (hdrLbl) hdrLbl.textContent = texto;
 
       if (!window.Auth.isAuthenticated()) {
         window.UI.toast('Localização aplicada para esta sessão!', 'success');
@@ -132,17 +178,28 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      const payload = {
+        texto_endereco: texto,
+        referencia: document.getElementById('addr-ref').value.trim(),
+        andar_porta: document.getElementById('addr-porta').value.trim(),
+        instrucoes_estafeta: document.getElementById('addr-instr').value.trim(),
+        latitude: pickerCoords.lat,
+        longitude: pickerCoords.lng,
+      };
+
       try {
-        await window.API.post('/api/v1/auth/moradas/', {
-          texto_endereco: texto,
-          referencia: document.getElementById('addr-ref').value.trim(),
-          andar_porta: document.getElementById('addr-porta').value.trim(),
-          instrucoes_estafeta: document.getElementById('addr-instr').value.trim(),
-          latitude: pickerCoords.lat,
-          longitude: pickerCoords.lng,
-        });
-        window.UI.toast('Morada guardada com sucesso!', 'success');
+        const saved = editId
+          ? await window.API.patch(`/api/v1/auth/moradas/${editId}/`, payload)
+          : await window.API.post('/api/v1/auth/moradas/', payload);
+        if (saved?.id) {
+          localStorage.setItem('ango_active_address_id', String(saved.id));
+        }
+        window.UI.toast(editId ? 'Morada atualizada com sucesso!' : 'Morada guardada com sucesso!', 'success');
         e.target.reset();
+        const editIdEl = document.getElementById('addr-edit-id');
+        if (editIdEl) editIdEl.value = '';
+        const submitBtn = document.querySelector('#address-save-form button[type="submit"]');
+        if (submitBtn) submitBtn.textContent = 'Guardar & Usar Esta Morada';
         loadSavedAddresses();
       } catch (err) {
         window.UI.toast(err.message, 'error');
@@ -185,9 +242,15 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
 
             <form id="profile-edit-form">
-              <div class="field">
-                <label>Nome Completo</label>
-                <input id="prof-nome" type="text" class="input" value="${window.UI.escapeHtml(p.nome || '')}" required />
+              <div class="grid-2">
+                <div class="field">
+                  <label>Nome Completo</label>
+                  <input id="prof-nome" type="text" class="input" value="${window.UI.escapeHtml(p.nome || '')}" required />
+                </div>
+                <div class="field">
+                  <label>Data de Nascimento (RN-003 / RN-044)</label>
+                  <input id="prof-dob" type="date" class="input" value="${window.UI.escapeHtml(p.data_nascimento || '')}" />
+                </div>
               </div>
               <div class="grid-2">
                 <div class="field">
@@ -199,9 +262,13 @@ document.addEventListener('DOMContentLoaded', () => {
                   <input id="prof-tel" type="tel" class="input" value="${window.UI.escapeHtml(p.telemovel || '')}" />
                 </div>
               </div>
-              <label class="flex items-center gap-2 text-sm mb-3" style="cursor:pointer;">
+              <label class="flex items-center gap-2 text-sm mb-2" style="cursor:pointer;">
                 <input type="checkbox" id="prof-mkt" ${c.marketing ? 'checked' : ''} />
                 <span>Receber campanhas e promoções (RGPD)</span>
+              </label>
+              <label class="flex items-center gap-2 text-sm mb-3" style="cursor:pointer;">
+                <input type="checkbox" id="prof-gps" ${c.localizacao_segundo_plano ? 'checked' : ''} />
+                <span>Partilha de localização para entregas (RGPD)</span>
               </label>
               <button type="submit" class="btn btn-primary">Guardar Alterações do Perfil</button>
             </form>
@@ -226,9 +293,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
           <div class="card mb-3">
             <h3 style="margin:0 0 10px;font-weight:800;">🔐 Segurança & Palavra-passe</h3>
-            <form id="change-pw-form" class="grid-3">
-              ${data.tem_senha_definida ? `<input id="pw-atual" type="password" class="input" placeholder="Palavra-passe atual" />` : '<div></div>'}
+            <form id="change-pw-form" class="grid-2">
+              ${data.tem_senha_definida ? `<input id="pw-atual" type="password" class="input" placeholder="Palavra-passe atual *" required />` : ''}
               <input id="pw-nova" type="password" class="input" placeholder="Nova palavra-passe (mín. 6)" minlength="6" required />
+              <input id="pw-conf" type="password" class="input" placeholder="Confirmar nova palavra-passe" minlength="6" required />
               <button type="submit" class="btn btn-secondary">Alterar Senha</button>
             </form>
           </div>
@@ -241,15 +309,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
         document.getElementById('profile-edit-form')?.addEventListener('submit', async (e) => {
           e.preventDefault();
+          const dobVal = document.getElementById('prof-dob').value;
           try {
-            const upd = await window.API.patch('/api/v1/auth/profile/', {
+            const payload = {
               nome: document.getElementById('prof-nome').value.trim(),
               email: document.getElementById('prof-email').value.trim(),
               telemovel: document.getElementById('prof-tel').value.trim(),
               marketing: document.getElementById('prof-mkt').checked,
-            });
+              localizacao_segundo_plano: document.getElementById('prof-gps').checked,
+            };
+            if (dobVal) payload.data_nascimento = dobVal;
+            const upd = await window.API.patch('/api/v1/auth/profile/', payload);
             window.Auth.saveSession(null, upd.perfil);
             window.UI.toast('Perfil atualizado com sucesso!', 'success');
+            loadProfile();
           } catch (err) {
             window.UI.toast(err.message, 'error');
           }
@@ -257,13 +330,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
         document.getElementById('change-pw-form')?.addEventListener('submit', async (e) => {
           e.preventDefault();
+          const novaSenha = document.getElementById('pw-nova').value;
+          const confSenha = document.getElementById('pw-conf').value;
+          if (novaSenha !== confSenha) {
+            window.UI.toast('As novas palavras-passe não coincidem.', 'warning');
+            return;
+          }
           try {
             await window.API.post('/api/v1/auth/change-password/', {
               senha_atual: document.getElementById('pw-atual')?.value || '',
-              nova_senha: document.getElementById('pw-nova').value,
+              nova_senha: novaSenha,
             });
             window.UI.toast('Palavra-passe atualizada!', 'success');
-            e.target.reset();
+            loadProfile();
           } catch (err) {
             window.UI.toast(err.message, 'error');
           }
@@ -297,6 +376,10 @@ document.addEventListener('DOMContentLoaded', () => {
           pedSel.innerHTML = orders.length
             ? orders.map((o) => `<option value="${window.UI.escapeHtml(o.id)}">#${String(o.id).slice(0, 8).toUpperCase()} — ${window.UI.escapeHtml(o.loja_nome)} (${window.UI.formatKwanza(o.total_cobrado)})</option>`).join('')
             : '<option value="">Sem pedidos registados</option>';
+          const presetOrderId = new URLSearchParams(window.location.search).get('pedido_id');
+          if (presetOrderId && orders.some((o) => String(o.id) === String(presetOrderId))) {
+            pedSel.value = String(presetOrderId);
+          }
         }
 
         disputesList.innerHTML = tickets.length
@@ -325,6 +408,8 @@ document.addEventListener('DOMContentLoaded', () => {
         window.UI.toast('Selecione um pedido primeiro.', 'warning');
         return;
       }
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
       try {
         await window.API.post('/api/v1/support/disputes/', {
           pedido_id: pedidoId,
@@ -337,6 +422,8 @@ document.addEventListener('DOMContentLoaded', () => {
         loadHelpCenter();
       } catch (err) {
         window.UI.toast(err.message, 'error');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 

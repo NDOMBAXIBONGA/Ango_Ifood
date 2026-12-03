@@ -34,7 +34,10 @@ document.addEventListener('DOMContentLoaded', () => {
         );
         return;
       }
-      selectedMoradaId = moradas[0]?.id || null;
+      const savedAddrId = localStorage.getItem('ango_active_address_id');
+      const matchedMorada = savedAddrId ? moradas.find((m) => String(m.id) === String(savedAddrId)) : null;
+      selectedMoradaId = matchedMorada ? matchedMorada.id : (moradas[0]?.id || null);
+      window.addEventListener('beforeunload', () => clearInterval(ttlTimer));
       await refreshPreview();
     } catch (err) {
       root.innerHTML = window.UI.renderEmptyState('⚠️', 'Erro ao preparar checkout', err.message);
@@ -91,7 +94,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderCheckout() {
     const r = preview.resumo_precos || preview;
-    const isSurge = (preview.detalhes_entrega?.fator_dinamico || 1) > 1;
+    const isSurge = Boolean(preview.detalhes_entrega?.is_preco_dinamico_ativo) || (Number(preview.detalhes_entrega?.fator_preco_dinamico || preview.detalhes_entrega?.fator_dinamico || 1) > 1);
 
     root.innerHTML = `
       <div class="grid-2" style="align-items:start;">
@@ -102,9 +105,16 @@ document.addEventListener('DOMContentLoaded', () => {
               <h3 style="margin:0;font-weight:800;">📍 Endereço de Entrega</h3>
               <a href="/moradas/" class="btn btn-secondary btn-sm">Gerir Moradas</a>
             </div>
-            <select id="chk-morada" class="select">
-              ${moradas.map((m) => `<option value="${window.UI.escapeHtml(m.id)}" ${String(m.id) === String(selectedMoradaId) ? 'selected' : ''}>${window.UI.escapeHtml(m.texto_endereco)}</option>`).join('')}
-            </select>
+            ${moradas.length === 0 ? `
+              <div class="card mb-2" style="background:var(--warning-bg);padding:10px;border:1px solid var(--warning);">
+                <div class="text-xs font-bold mb-1">Nenhuma morada guardada na conta.</div>
+                <a href="/moradas/" class="btn btn-primary btn-sm">+ Adicionar Morada</a>
+              </div>
+            ` : `
+              <select id="chk-morada" class="select">
+                ${moradas.map((m) => `<option value="${window.UI.escapeHtml(m.id)}" ${String(m.id) === String(selectedMoradaId) ? 'selected' : ''}>${window.UI.escapeHtml(m.texto_endereco)}</option>`).join('')}
+              </select>
+            `}
             <div class="text-xs text-muted mt-1">${window.UI.escapeHtml(preview.morada_texto || '')}</div>
           </div>
 
@@ -114,6 +124,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="flex gap-2 mb-3">
               <input id="chk-coupon-input" type="text" class="input" value="${window.UI.escapeHtml(cupaoCodigo)}" placeholder="Código promocional (ex.: BEMVINDO)" />
               <button type="button" id="chk-apply-coupon" class="btn btn-secondary">Aplicar</button>
+              ${cupaoCodigo ? '<button type="button" id="chk-clear-coupon" class="btn btn-danger btn-sm" title="Remover cupão">✕</button>' : ''}
             </div>
 
             <div class="text-xs font-bold text-muted mb-1">Gorjeta ao Estafeta (100% repassada - RN-058)</div>
@@ -177,10 +188,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('chk-morada')?.addEventListener('change', (e) => {
       selectedMoradaId = e.target.value;
+      const m = moradas.find((x) => String(x.id) === String(selectedMoradaId));
+      if (m) {
+        localStorage.setItem('ango_active_address_id', String(m.id));
+        if (m.texto_endereco) localStorage.setItem('ango_active_address_label', m.texto_endereco);
+      }
       refreshPreview();
     });
     document.getElementById('chk-apply-coupon')?.addEventListener('click', () => {
       cupaoCodigo = document.getElementById('chk-coupon-input').value.trim().toUpperCase();
+      refreshPreview();
+    });
+    document.getElementById('chk-clear-coupon')?.addEventListener('click', () => {
+      cupaoCodigo = '';
       refreshPreview();
     });
     root.querySelectorAll('[data-tip]').forEach((b) => {

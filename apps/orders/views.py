@@ -282,11 +282,13 @@ class CheckoutViewSet(viewsets.GenericViewSet):
                 # Passo B: Cria as respetivas linhas de pedido (`LinhaPedido`) e opções (`LinhaPedidoOpcao`)
                 # congelando os preços unitários exatos do momento da cotação (RN-020, RN-042, RN-043, RN-045)
                 for item_cotado in cotacao.get("itens", []):
+                    preco_unit = int(item_cotado["preco_unitario_no_momento"])
                     linha_pedido = LinhaPedido.objects.create(
                         pedido=pedido,
                         item_id=item_cotado["item_id"],
                         quantidade=int(item_cotado["quantidade"]),
-                        preco_unitario_no_momento=int(item_cotado["preco_unitario_no_momento"]),
+                        preco_unitario_historico=preco_unit,
+                        preco_unitario_no_momento=preco_unit,
                         notas=str(item_cotado.get("notas") or "")[:255],
                     )
 
@@ -436,9 +438,17 @@ class CheckoutViewSet(viewsets.GenericViewSet):
             )
 
         eventos_uso_qs = EventoPedido.objects.filter(
-            tipo_evento=EventoPedido.TipoEvento.ORDER_CREATED,
+            tipo_evento__in=[
+                EventoPedido.TipoEvento.ORDER_CREATED,
+                EventoPedido.TipoEvento.ORDER_PAID,
+            ],
             dados_adicionais__cupao_codigo=cupao.codigo,
-        ).exclude(pedido__estado=Pedido.EstadoPedido.CANCELADO)
+        ).exclude(
+            pedido__estado__in=[
+                Pedido.EstadoPedido.CANCELADO,
+                Pedido.EstadoPedido.REJEITADO,
+            ]
+        )
 
         usos_globais = eventos_uso_qs.values("pedido_id").distinct().count()
         if usos_globais >= int(cupao.limite_global_uso):
@@ -497,12 +507,20 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
     @transaction.atomic
     def cancelar(self, request: Request, pk: str | None = None) -> Response:
         """Permite ao cliente cancelar o pedido enquanto ainda não entrou em preparação na cozinha."""
+        from apps.finance.models import LivroRazaoLedger
+        from apps.logistics.models import Entrega
+
         if not request.user or not request.user.is_authenticated:
             return Response(
                 {"erro": "autenticacao_obrigatoria", "detalhe": _("Inicie sessão para gerir pedidos.")},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
-        pedido: Pedido = self.get_object()
+        pedido_base: Pedido = self.get_object()
+        pedido = (
+            Pedido.objects.select_for_update()
+            .select_related("loja", "cliente", "entrega_logistica")
+            .get(pk=pedido_base.pk)
+        )
         if pedido.cliente_id != request.user.id and not request.user.is_staff:
             return Response(
                 {"erro": "acesso_negado", "detalhe": _("Não tem permissão para aceder a este pedido.")},
@@ -547,10 +565,52 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
                 dados_adicionais={"motivo_cancelamento": motivo, "origem": "app_cliente"},
             )
 
+        # Limpeza da entrega logística associada para não permanecer pendente no despacho
+        entrega = getattr(pedido, "entrega_logistica", None)
+        if entrega and entrega.estado_logistico in (
+            Entrega.EstadoEntrega.PENDENTE,
+            Entrega.EstadoEntrega.ATRIBUIDO,
+        ):
+            entrega.estado_logistico = Entrega.EstadoEntrega.FALHOU
+            entrega.estafeta = None
+            entrega.save(update_fields=["estado_logistico", "estafeta"])
+
+        # Reembolso contabilístico idempotente no Ledger para pagamentos não-numerário
+        reembolso_registado = False
+        if (
+            pedido.metodo_pagamento != Pedido.MetodoPagamento.NUMERARIO
+            and int(pedido.total_cobrado or 0) > 0
+        ):
+            ja_reembolsado = LivroRazaoLedger.objects.filter(
+                referencia_pedido=pedido,
+                conta_origem=LivroRazaoLedger.ContaContabil.PLATAFORMA,
+                conta_destino=LivroRazaoLedger.ContaContabil.CLIENTE,
+            ).exists()
+            if not ja_reembolsado:
+                LivroRazaoLedger.objects.create(
+                    referencia_pedido=pedido,
+                    conta_origem=LivroRazaoLedger.ContaContabil.PLATAFORMA,
+                    conta_destino=LivroRazaoLedger.ContaContabil.CLIENTE,
+                    debito=int(pedido.total_cobrado),
+                    credito=int(pedido.total_cobrado),
+                )
+                EventoPedido.objects.create(
+                    pedido=pedido,
+                    tipo_evento=EventoPedido.TipoEvento.PAYMENT_REFUNDED,
+                    autor=f"cliente:{request.user.id}",
+                    dados_adicionais={
+                        "motivo": motivo,
+                        "valor_reembolsado": int(pedido.total_cobrado),
+                        "metodo_pagamento": pedido.metodo_pagamento,
+                    },
+                )
+            reembolso_registado = True
+
         return Response(
             {
                 "sucesso": True,
                 "mensagem": _("Pedido cancelado com sucesso."),
+                "reembolso_registado": reembolso_registado,
                 "pedido": PedidoConfirmadoOutputSerializer(pedido).data,
             },
             status=status.HTTP_200_OK,
@@ -559,7 +619,7 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"], url_path="avaliar", url_name="avaliar")
     @transaction.atomic
     def avaliar(self, request: Request, pk: str | None = None) -> Response:
-        """RN-019: Regista a avaliação do cliente (1 a 5 estrelas) para o pedido e atualiza o score da loja."""
+        """RN-019: Regista a avaliação do cliente (1 a 5 estrelas) para o pedido e atualiza scores."""
         from decimal import Decimal
 
         if not request.user or not request.user.is_authenticated:
@@ -581,32 +641,78 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        if pedido.estado not in (Pedido.EstadoPedido.ENTREGUE, Pedido.EstadoPedido.CONCLUIDO):
+            return Response(
+                {
+                    "erro": "ORDER_NOT_DELIVERED",
+                    "detalhe": _("Só é possível avaliar pedidos entregues ou concluídos."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if EventoPedido.objects.filter(
+            pedido=pedido,
+            dados_adicionais__acao="avaliacao_cliente",
+        ).exists():
+            return Response(
+                {
+                    "erro": "ALREADY_RATED",
+                    "detalhe": _("Este pedido já foi avaliado."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
             estrelas = int(request.data.get("estrelas", 5))
         except (TypeError, ValueError):
             estrelas = 5
         estrelas = max(1, min(5, estrelas))
+
+        estrelas_estafeta: int | None = None
+        raw_est_estafeta = request.data.get("estrelas_estafeta")
+        if raw_est_estafeta not in (None, ""):
+            try:
+                estrelas_estafeta = max(1, min(5, int(raw_est_estafeta)))
+            except (TypeError, ValueError):
+                estrelas_estafeta = None
+
         comentario = str(request.data.get("comentario") or "").strip()[:500]
 
         loja = pedido.loja
         if loja:
             score_atual = Decimal(str(loja.score_reputacao or "5.00"))
             novo_score = ((score_atual * Decimal("4")) + Decimal(str(estrelas))) / Decimal("5")
-            loja.score_reputacao = novo_score.quantize(Decimal("0.01"))
+            novo_score = max(Decimal("1.00"), min(Decimal("5.00"), novo_score)).quantize(Decimal("0.01"))
+            loja.score_reputacao = novo_score
             loja.save(update_fields=["score_reputacao"])
+
+        novo_score_estafeta: float | None = None
+        entrega = getattr(pedido, "entrega_logistica", None)
+        if estrelas_estafeta is not None and entrega and entrega.estafeta:
+            estafeta = entrega.estafeta
+            score_est_atual = Decimal(str(estafeta.score_reputacao or "5.00"))
+            novo_est_score = ((score_est_atual * Decimal("4")) + Decimal(str(estrelas_estafeta))) / Decimal("5")
+            novo_est_score = max(Decimal("1.00"), min(Decimal("5.00"), novo_est_score)).quantize(Decimal("0.01"))
+            estafeta.score_reputacao = novo_est_score
+            estafeta.save(update_fields=["score_reputacao"])
+            novo_score_estafeta = float(estafeta.score_reputacao)
 
         user_id = getattr(request.user, "id", None) if getattr(request, "user", None) and request.user.is_authenticated else None
         autor_str = f"cliente:{user_id}" if user_id else f"cliente:{pedido.cliente_id or 'anonimo'}"
+
+        dados_avaliacao: dict[str, Any] = {
+            "acao": "avaliacao_cliente",
+            "estrelas": estrelas,
+            "comentario": comentario,
+        }
+        if estrelas_estafeta is not None:
+            dados_avaliacao["estrelas_estafeta"] = estrelas_estafeta
 
         EventoPedido.objects.create(
             pedido=pedido,
             tipo_evento=EventoPedido.TipoEvento.ORDER_COMPLETED,
             autor=autor_str,
-            dados_adicionais={
-                "acao": "avaliacao_cliente",
-                "estrelas": estrelas,
-                "comentario": comentario,
-            },
+            dados_adicionais=dados_avaliacao,
         )
 
         return Response(
@@ -614,8 +720,10 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
                 "sucesso": True,
                 "mensagem": _("Obrigado pela sua avaliação!"),
                 "estrelas": estrelas,
+                "estrelas_estafeta": estrelas_estafeta,
                 "comentario": comentario,
                 "novo_score_loja": float(loja.score_reputacao) if loja else 5.0,
+                "novo_score_estafeta": novo_score_estafeta,
             },
             status=status.HTTP_200_OK,
         )

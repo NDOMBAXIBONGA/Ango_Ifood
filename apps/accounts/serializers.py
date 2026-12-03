@@ -555,6 +555,16 @@ class MoradaSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "lat", "lng"]
 
+    def validate_latitude(self, value: float) -> float:
+        if value < -90 or value > 90:
+            raise serializers.ValidationError(_("A latitude deve estar entre -90 e 90 graus."))
+        return value
+
+    def validate_longitude(self, value: float) -> float:
+        if value < -180 or value > 180:
+            raise serializers.ValidationError(_("A longitude deve estar entre -180 e 180 graus."))
+        return value
+
     def get_lat(self, obj) -> float | None:
         if obj.geolocalizacao:
             return obj.geolocalizacao.y

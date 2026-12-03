@@ -63,7 +63,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <div class="flex items-center gap-2">
                 <button type="button" class="btn btn-secondary btn-sm" data-qty-id="${window.UI.escapeHtml(it.item_id)}" data-new-qty="${it.quantidade - 1}">−</button>
                 <strong style="min-width:22px;text-align:center;">${it.quantidade}</strong>
-                <button type="button" class="btn btn-secondary btn-sm" data-qty-id="${window.UI.escapeHtml(it.item_id)}" data-new-qty="${it.quantidade + 1}">+</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-qty-id="${window.UI.escapeHtml(it.item_id)}" data-new-qty="${it.quantidade + 1}" ${it.quantidade >= 20 ? 'disabled title="Limite máximo de 20 unidades (RN-042)"' : ''}>+</button>
                 <button type="button" class="btn btn-danger btn-sm" data-del-id="${window.UI.escapeHtml(it.item_id)}">✕</button>
               </div>
             </div>
@@ -136,8 +136,13 @@ document.addEventListener('DOMContentLoaded', () => {
       danger: true,
     });
     if (ok) {
-      await window.API.post('/api/v1/cart/clear/', {});
-      loadCart();
+      try {
+        await window.API.post('/api/v1/cart/clear/', {});
+        window.UI.toast('Carrinho esvaziado.', 'success');
+        loadCart();
+      } catch (err) {
+        window.UI.toast(err.message, 'error');
+      }
     }
   });
 

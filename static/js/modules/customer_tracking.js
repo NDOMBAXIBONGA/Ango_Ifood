@@ -4,9 +4,11 @@
 document.addEventListener('DOMContentLoaded', () => {
   const root = document.getElementById('tracking-root');
   if (!root) return;
+  if (!window.Auth.requireAuth({ reason: 'Inicie sessão para acompanhar o seu pedido em tempo real.' })) return;
   const orderId = root.dataset.orderId;
   const detailsPanel = document.getElementById('tracking-details-panel');
   const wsBadge = document.getElementById('ws-status-badge');
+  const TERMINAL_STATES = new Set(['ENTREGUE', 'CONCLUIDO', 'CANCELADO', 'REJEITADO', 'FALHA_ENTREGA', 'REEMBOLSADO']);
 
   let map = null;
   let markers = {};
@@ -25,12 +27,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function updateMapAndPanel(data) {
-    const lojaLat = Number(data.loja?.latitude || -8.8368);
-    const lojaLng = Number(data.loja?.longitude || 13.2343);
-    const cliLat = Number(data.cliente?.latitude || -8.8147);
-    const cliLng = Number(data.cliente?.longitude || 13.2343);
-    const estLat = Number(data.estafeta?.latitude || lojaLat);
-    const estLng = Number(data.estafeta?.longitude || lojaLng);
+    const lojaLat = Number(data.loja?.latitude ?? -8.8368);
+    const lojaLng = Number(data.loja?.longitude ?? 13.2343);
+    const cliLat = Number(data.cliente?.latitude ?? -8.8147);
+    const cliLng = Number(data.cliente?.longitude ?? 13.2343);
+    const estLat = Number(data.estafeta?.latitude ?? lojaLat);
+    const estLng = Number(data.estafeta?.longitude ?? lojaLng);
 
     if (!map && window.MapHelper.isAvailable()) {
       map = window.MapHelper.createMap('tracking-map', estLat, estLng, 14);
@@ -40,7 +42,7 @@ document.addEventListener('DOMContentLoaded', () => {
         markers.cliente = window.L.marker([cliLat, cliLng], { icon: window.MapHelper.divIcon('🏠', '#EA1D2C') })
           .addTo(map).bindPopup('<strong>Entrega:</strong> ' + window.UI.escapeHtml(data.cliente?.morada || ''));
         markers.estafeta = window.L.marker([estLat, estLng], { icon: window.MapHelper.divIcon('🛵', '#16A34A', 40) })
-          .addTo(map).bindPopup('<strong>Estafeta:</strong> ' + window.UI.escapeHtml(data.estafeta?.nome || ''));
+          .addTo(map).bindPopup('<strong>Estafeta:</strong> ' + window.UI.escapeHtml(data.estafeta?.nome || 'A aguardar'));
 
         const osrm = await window.MapHelper.fetchOsrmRoute(lojaLat, lojaLng, cliLat, cliLng);
         const pts = window.MapHelper.decodeRoutePoints(osrm, [[lojaLat, lojaLng], [estLat, estLng], [cliLat, cliLng]]);
@@ -49,6 +51,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } else if (map && markers.estafeta) {
       markers.estafeta.setLatLng([estLat, estLng]);
+      markers.estafeta.setPopupContent('<strong>Estafeta:</strong> ' + window.UI.escapeHtml(data.estafeta?.nome || 'A aguardar'));
+    }
+
+    if (TERMINAL_STATES.has(data.estado) && socket) {
+      socket.stop();
+      if (wsBadge) {
+        wsBadge.className = 'badge badge-neutral';
+        wsBadge.textContent = '● Pedido Finalizado';
+      }
     }
 
     document.getElementById('tracking-route-summary').textContent =
@@ -139,4 +150,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pollIntervalMs: 5000,
   });
   socket.start();
+  window.addEventListener('beforeunload', () => {
+    if (socket) socket.stop();
+  });
 });

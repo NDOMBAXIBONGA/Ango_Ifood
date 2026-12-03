@@ -14,6 +14,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group
+from django.contrib.gis.geos import Point
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
@@ -74,18 +75,23 @@ class DisputeResolutionTests(TestCase):
             nome="Outro Utilizador Regular",
         )
 
-        # Cria categoria e loja
-        self.categoria = Categoria.objects.create(
-            nome="Pizzaria",
-            slug="pizzaria",
-            taxa_comissao_base_percentagem=Decimal("15.00"),
-        )
-        self.loja = Loja.objects.create(
+        # Cria loja e categoria atualizadas
+        self.loja = ParceiroLoja.objects.create(
             nome="Pizzaria Napoli",
             nif="500123456",
             proprietario=self.parceiro_user,
-            categoria=self.categoria,
-            comissao_negociada_percentagem=Decimal("15.00"),
+            morada_texto="Rua da Baixa 123, Luanda",
+            contacto="+244923000999",
+            licenca_sanitaria="LIC-SUP-001",
+            alvara="ALV-SUP-001",
+            geolocalizacao=Point(13.2345, -8.8123, srid=4326),
+            estado=ParceiroLoja.EstadoLoja.ATIVO,
+            comissao_percentagem=Decimal("15.00"),
+        )
+        self.categoria = CategoriaItem.objects.create(
+            loja=self.loja,
+            nome="Pizzaria",
+            ordem_exibicao=1,
         )
 
         # Cria pedido alvo da disputa
@@ -95,12 +101,15 @@ class DisputeResolutionTests(TestCase):
             subtotal=850000,
             taxa_entrega=120000,
             taxa_servico=42500,
-            desconto_cupao=0,
-            gorjeta=0,
-            total=1012500,
+            taxa_pequeno_pedido=0,
+            gorjeta_estafeta=0,
+            descontos=0,
+            total_cobrado=1012500,
+            metodo_pagamento=Pedido.MetodoPagamento.CARTEIRA_DIGITAL,
             estado=Pedido.EstadoPedido.ENTREGUE,
         )
 
+        self.url_list = reverse("support:disputes-list")
         self.url_resolve = reverse("support:disputes-resolve")
 
     def test_agente_resolve_disputa_dentro_do_limite_3000kz(self):
@@ -132,9 +141,10 @@ class DisputeResolutionTests(TestCase):
         self.assertIsNone(ticket.supervisor_aprovador)
 
         # Verifica lançamento no Livro Razão (Ledger)
-        ledger_entry = LivroRazaoLedger.objects.filter(pedido=self.pedido).first()
+        ledger_entry = LivroRazaoLedger.objects.filter(referencia_pedido=self.pedido).first()
         self.assertIsNotNone(ledger_entry)
-        self.assertEqual(ledger_entry.montante, 200000)
+        self.assertEqual(ledger_entry.debito, 200000)
+        self.assertEqual(ledger_entry.credito, 200000)
 
     def test_agente_rejeitado_se_exceder_3000kz_sem_supervisor(self):
         """
@@ -246,4 +256,36 @@ class DisputeResolutionTests(TestCase):
         )
 
         mock_delay.assert_called_once_with(ticket_id=str(ticket.id))
+
+    def test_cliente_comum_bloqueado_ao_resolver_disputa_403(self):
+        """Segurança: Cliente comum NÃO pode auto-resolver disputa nem atribuir-se compensação."""
+        for user_obj in (self.cliente, self.outro_utilizador):
+            self.client.force_authenticate(user=user_obj)
+            payload = {
+                "pedido_id": str(self.pedido.id),
+                "decisao": "Procedente_Cliente",
+                "motivo_justificacao": "Tentativa não autorizada de auto-indemnização.",
+                "compensacao_valor": 200000,
+            }
+            response = self.client.post(self.url_resolve, data=payload, format="json")
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+            self.assertEqual(LivroRazaoLedger.objects.filter(referencia_pedido=self.pedido).count(), 0)
+
+    @patch("apps.support.tasks.task_escalar_alerta_incidente_seguranca_5min.delay")
+    def test_cliente_nao_pode_abrir_disputa_para_pedido_alheio_403(self, mock_delay):
+        """Segurança (IDOR): Cliente não pode abrir ticket para pedido de outro cliente."""
+        self.client.force_authenticate(user=self.outro_utilizador)
+        payload = {
+            "pedido_id": str(self.pedido.id),
+            "tipo_incidente": TicketDisputa.TipoIncidente.ATRASO_GRAVE,
+            "prioridade": TicketDisputa.PrioridadeTicket.ALTA,
+            "motivo": "Tentativa de abrir ticket em pedido de terceiros.",
+        }
+        response = self.client.post(self.url_list, data=payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Já o cliente proprietário do pedido consegue abrir com HTTP 201
+        self.client.force_authenticate(user=self.cliente)
+        res_ok = self.client.post(self.url_list, data=payload, format="json")
+        self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED)
 

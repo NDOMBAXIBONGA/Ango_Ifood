@@ -19,7 +19,7 @@ from rest_framework.test import APITestCase
 from apps.accounts.models import CustomUser
 from apps.cart.models import PreferenciaSubstituicao
 from apps.cart.services import CartService
-from apps.catalog.models import CategoriaItem, ItemMenu, ParceiroLoja
+from apps.catalog.models import CategoriaItem, GrupoOpcao, ItemMenu, OpcaoItem, ParceiroLoja
 
 
 class CartAPITests(APITestCase):
@@ -370,4 +370,78 @@ class CartAPITests(APITestCase):
         self.assertEqual(data["status"], "carrinho_limpo")
         self.assertEqual(data["carrinho"]["total_itens"], 0)
         self.assertIsNone(data["carrinho"]["loja_id"])
+
+    # =========================================================================
+    # TESTES DE OPÇÕES POR GRUPO, DISPONIBILIDADE E ESTADO DA LOJA (RN-014/015)
+    # =========================================================================
+
+    def test_rn014_opcao_via_grupo_e_regras_obrigatorio_e_disponibilidade(self) -> None:
+        """
+        RN-014 / RN-015:
+        - Aceita opção associada via GrupoOpcao (mesmo que OpcaoItem.item seja None).
+        - Rejeita se GrupoOpcao obrigatório não tiver opção selecionada (HTTP 400).
+        - Rejeita opção marcada como indisponível (HTTP 400).
+        - Rejeita item de loja não-ATIVO (HTTP 400).
+        """
+        self.client.force_authenticate(user=self.user_adulto)
+
+        grupo_massa = GrupoOpcao.objects.create(
+            item=self.item_pizza,
+            nome="Tipo de Massa",
+            is_obrigatorio=True,
+            minimo_escolhas=1,
+            maximo_escolhas=1,
+        )
+        op_fina = OpcaoItem.objects.create(
+            item=None,
+            grupo=grupo_massa,
+            nome="Massa Fina",
+            preco_adicional=500,
+            is_disponivel=True,
+        )
+        op_esgotada = OpcaoItem.objects.create(
+            item=None,
+            grupo=grupo_massa,
+            nome="Massa Integral",
+            preco_adicional=700,
+            is_disponivel=False,
+        )
+        # Simula um registo legado com item=None persistido em BD
+        OpcaoItem.objects.filter(pk=op_fina.pk).update(item=None)
+        OpcaoItem.objects.filter(pk=op_esgotada.pk).update(item=None)
+
+        # 1. Sem opção obrigatória -> 400
+        res_missing = self.client.post(
+            self.url_add_item,
+            {"item_id": str(self.item_pizza.id), "quantidade": 1},
+            format="json",
+        )
+        self.assertEqual(res_missing.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Com opção indisponível -> 400
+        res_unavail = self.client.post(
+            self.url_add_item,
+            {"item_id": str(self.item_pizza.id), "quantidade": 1, "opcoes": [str(op_esgotada.id)]},
+            format="json",
+        )
+        self.assertEqual(res_unavail.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Com opção válida associada via GrupoOpcao (item=None) -> 201
+        res_ok = self.client.post(
+            self.url_add_item,
+            {"item_id": str(self.item_pizza.id), "quantidade": 1, "opcoes": [str(op_fina.id)]},
+            format="json",
+        )
+        self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED, msg=res_ok.content.decode())
+        self.assertEqual(res_ok.json()["subtotal"], 5500)
+
+        # 4. Loja suspensa rejeita adição -> 400
+        self.loja_b.estado = ParceiroLoja.EstadoLoja.SUSPENSO
+        self.loja_b.save(update_fields=["estado"])
+        res_suspended = self.client.post(
+            self.url_add_item,
+            {"item_id": str(self.item_burger.id), "quantidade": 1, "substituir_carrinho_existente": True},
+            format="json",
+        )
+        self.assertEqual(res_suspended.status_code, status.HTTP_400_BAD_REQUEST)
 

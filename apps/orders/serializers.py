@@ -263,6 +263,8 @@ class PedidoConfirmadoOutputSerializer(serializers.ModelSerializer):
     estafeta_detalhes = serializers.SerializerMethodField(read_only=True)
     pin_entrega = serializers.SerializerMethodField(read_only=True)
     morada_entrega = serializers.SerializerMethodField(read_only=True)
+    ja_avaliado = serializers.SerializerMethodField(read_only=True)
+    avaliacao_cliente = serializers.SerializerMethodField(read_only=True)
     linhas = LinhaPedidoOutputSerializer(many=True, read_only=True)
     eventos = EventoPedidoOutputSerializer(many=True, read_only=True)
 
@@ -289,12 +291,34 @@ class PedidoConfirmadoOutputSerializer(serializers.ModelSerializer):
             "morada_entrega",
             "morada_detalhes",
             "estafeta_detalhes",
+            "ja_avaliado",
+            "avaliacao_cliente",
             "linhas",
             "eventos",
             "data_criacao",
             "data_atualizacao",
         ]
         read_only_fields = fields
+
+    def _obter_avaliacao_evento(self, obj: Pedido) -> dict[str, Any] | None:
+        try:
+            for ev in obj.eventos.all():
+                dados = getattr(ev, "dados_adicionais", None)
+                if isinstance(dados, dict) and dados.get("acao") == "avaliacao_cliente":
+                    return {
+                        "estrelas": dados.get("estrelas"),
+                        "estrelas_estafeta": dados.get("estrelas_estafeta"),
+                        "comentario": dados.get("comentario", ""),
+                    }
+        except Exception:
+            pass
+        return None
+
+    def get_ja_avaliado(self, obj: Pedido) -> bool:
+        return self._obter_avaliacao_evento(obj) is not None
+
+    def get_avaliacao_cliente(self, obj: Pedido) -> dict[str, Any] | None:
+        return self._obter_avaliacao_evento(obj)
 
     def get_pin_entrega(self, obj: Pedido) -> str:
         """RN-094 / RN-095: Devolve o PIN real de 4 dígitos da Entrega associada ao pedido."""
@@ -360,7 +384,18 @@ class PedidoConfirmadoOutputSerializer(serializers.ModelSerializer):
         lat = -8.8147
         lng = 13.2343
         try:
-            morada = obj.cliente.moradas.order_by("-id").first()
+            morada = None
+            morada_id_congelada = None
+            for ev in obj.eventos.all():
+                dados = getattr(ev, "dados_adicionais", None)
+                if isinstance(dados, dict) and dados.get("morada_id"):
+                    morada_id_congelada = dados.get("morada_id")
+                    break
+            if morada_id_congelada:
+                from apps.accounts.models import Morada
+                morada = Morada.objects.filter(pk=morada_id_congelada).first()
+            if morada is None and getattr(obj, "cliente", None):
+                morada = obj.cliente.moradas.order_by("-id").first()
             if morada:
                 ref = morada.referencia or ""
                 andar = morada.andar_porta or ""

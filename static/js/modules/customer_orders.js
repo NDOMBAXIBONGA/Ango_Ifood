@@ -130,7 +130,12 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="flex gap-2 flex-wrap">
               ${!isFinished ? `<a href="/pedidos/${window.UI.escapeHtml(o.id)}/rastrear/" class="btn btn-primary btn-sm">🗺️ Acompanhar ao Vivo</a>` : ''}
               ${canCancel ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-id="${window.UI.escapeHtml(o.id)}">Cancelar</button>` : ''}
-              ${isFinished && ['ENTREGUE', 'CONCLUIDO'].includes(o.estado) ? `<button type="button" class="btn btn-outline btn-sm" data-rate-id="${window.UI.escapeHtml(o.id)}">⭐ Avaliar</button>` : ''}
+              ${isFinished && ['ENTREGUE', 'CONCLUIDO'].includes(o.estado) ? (
+                o.ja_avaliado
+                  ? `<span class="badge badge-success">✓ Avaliado (${window.UI.escapeHtml(String(o.avaliacao_cliente?.estrelas || 5))} ★)</span>`
+                  : `<button type="button" class="btn btn-outline btn-sm" data-rate-id="${window.UI.escapeHtml(o.id)}">⭐ Avaliar</button>`
+              ) : ''}
+              <a href="/ajuda/?pedido_id=${window.UI.escapeHtml(o.id)}" class="btn btn-secondary btn-sm">🎧 Ajuda</a>
               ${linhas.length > 0 ? `<button type="button" class="btn btn-secondary btn-sm" data-reorder-id="${window.UI.escapeHtml(o.id)}">🔁 Repetir Pedido</button>` : ''}
             </div>
           </div>
@@ -165,34 +170,54 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.onclick = async () => {
         const order = allOrders.find((x) => String(x.id) === String(btn.dataset.reorderId));
         if (!order) return;
-        try {
-          for (let i = 0; i < order.linhas.length; i += 1) {
-            const l = order.linhas[i];
+        let addedCount = 0;
+        let skippedCount = 0;
+        for (let i = 0; i < order.linhas.length; i += 1) {
+          const l = order.linhas[i];
+          try {
             await window.API.post('/api/v1/cart/items/', {
               item_id: l.item,
               quantidade: l.quantidade,
               opcoes: (l.opcoes_selecionadas || []).map((op) => op.opcao).filter(Boolean),
               notas: l.notas || '',
-              substituir_carrinho_existente: i === 0,
+              substituir_carrinho_existente: addedCount === 0,
             });
+            addedCount += 1;
+          } catch {
+            skippedCount += 1;
           }
-          window.UI.toast('Itens adicionados ao carrinho!', 'success');
+        }
+        if (addedCount > 0) {
+          const msg = skippedCount > 0
+            ? `${addedCount} item(ns) adicionados e ${skippedCount} indisponível(eis).`
+            : 'Itens adicionados ao carrinho!';
+          window.UI.toast(msg, skippedCount > 0 ? 'warning' : 'success');
           window.location.href = '/carrinho/';
-        } catch (err) {
-          window.UI.toast(err.message, 'error');
+        } else {
+          window.UI.toast('Nenhum item deste pedido está disponível neste momento.', 'error');
         }
       };
     });
   }
 
   function openRatingModal(orderId) {
+    const order = allOrders.find((x) => String(x.id) === String(orderId));
+    const hasCourier = Boolean(order?.estafeta_detalhes?.atribuido);
     let stars = 5;
+    let courierStars = 5;
     window.UI.openModal({
       title: 'Avaliar Experiência (RN-019)',
       bodyHtml: `
+        <div class="text-xs font-bold text-muted mb-1">Restaurante / Comida</div>
         <div class="flex justify-center gap-2 mb-3" id="rate-stars-row">
           ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="btn btn-secondary" data-star="${n}" style="font-size:1.3rem;">⭐</button>`).join('')}
         </div>
+        ${hasCourier ? `
+          <div class="text-xs font-bold text-muted mb-1">Entrega / Estafeta (${window.UI.escapeHtml(order.estafeta_detalhes.nome || '')})</div>
+          <div class="flex justify-center gap-2 mb-3" id="rate-courier-stars-row">
+            ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="btn btn-secondary" data-courier-star="${n}" style="font-size:1.3rem;">🛵</button>`).join('')}
+          </div>
+        ` : ''}
         <div class="field">
           <label>Comentário (Opcional)</label>
           <textarea id="rate-comment" class="textarea" rows="3" placeholder="Como foi a comida e a entrega?"></textarea>
@@ -205,20 +230,30 @@ document.addEventListener('DOMContentLoaded', () => {
             const n = parseInt(b.dataset.star, 10);
             b.style.opacity = n <= stars ? '1' : '0.35';
           });
+          body.querySelectorAll('[data-courier-star]').forEach((b) => {
+            const n = parseInt(b.dataset.courierStar, 10);
+            b.style.opacity = n <= courierStars ? '1' : '0.35';
+          });
           body.querySelector('#rate-submit-btn').textContent = `Enviar Avaliação (${stars} ★)`;
         };
         updateBtns();
         body.querySelectorAll('[data-star]').forEach((b) => {
           b.onclick = () => { stars = parseInt(b.dataset.star, 10); updateBtns(); };
         });
+        body.querySelectorAll('[data-courier-star]').forEach((b) => {
+          b.onclick = () => { courierStars = parseInt(b.dataset.courierStar, 10); updateBtns(); };
+        });
         body.querySelector('#rate-submit-btn').onclick = async () => {
           try {
-            await window.API.post(`/api/v1/orders/${orderId}/avaliar/`, {
+            const payload = {
               estrelas: stars,
               comentario: body.querySelector('#rate-comment').value.trim(),
-            });
+            };
+            if (hasCourier) payload.estrelas_estafeta = courierStars;
+            await window.API.post(`/api/v1/orders/${orderId}/avaliar/`, payload);
             window.UI.closeModal();
             window.UI.toast('Obrigado pela sua avaliação!', 'success');
+            loadOrders();
           } catch (err) {
             window.UI.toast(err.message, 'error');
           }

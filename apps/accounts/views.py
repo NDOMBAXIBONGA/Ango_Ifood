@@ -16,6 +16,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, IntegrityError, InterfaceError, OperationalError, models, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -33,6 +34,7 @@ from apps.accounts.models import (
     PerfilConsentimento,
     RegistoOTP,
     RegistoOTPEmail,
+    validador_telemovel,
 )
 from apps.accounts.serializers import (
     ChangePasswordSerializer,
@@ -47,6 +49,7 @@ from apps.accounts.serializers import (
     RequestOTPSerializer,
     UtilizadorResumoSerializer,
     VerifyOTPSerializer,
+    calcular_idade,
     normalizar_telemovel_ao,
 )
 
@@ -1716,13 +1719,27 @@ class CustomerProfileView(APIView):
             campos_update.append("nome")
 
         if "telemovel" in dados:
-            tel = dados["telemovel"].strip() or None
-            if tel and CustomUser.objects.filter(telemovel=tel).exclude(pk=user.pk).exists():
-                return Response(
-                    {"erro": "telemovel_em_uso", "detalhe": _("Este número de telemóvel já está associado a outra conta.")},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            user.telemovel = tel
+            raw_tel = (dados["telemovel"] or "").strip()
+            if raw_tel:
+                tel_norm = normalizar_telemovel_ao(raw_tel) or raw_tel
+                try:
+                    validador_telemovel(tel_norm)
+                except DjangoValidationError:
+                    return Response(
+                        {
+                            "erro": "telemovel_invalido",
+                            "detalhe": _("Informe um número de telemóvel válido no formato E.164 (ex.: +244923000000)."),
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if CustomUser.objects.filter(telemovel=tel_norm).exclude(pk=user.pk).exists():
+                    return Response(
+                        {"erro": "telemovel_em_uso", "detalhe": _("Este número de telemóvel já está associado a outra conta.")},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                user.telemovel = tel_norm
+            else:
+                user.telemovel = None
             campos_update.append("telemovel")
 
         if "email" in dados and dados["email"].strip():
@@ -1736,7 +1753,22 @@ class CustomerProfileView(APIView):
             campos_update.append("email")
 
         if "data_nascimento" in dados and dados["data_nascimento"]:
-            user.data_nascimento = dados["data_nascimento"]
+            dob = dados["data_nascimento"]
+            hoje = timezone.localdate()
+            if dob > hoje:
+                return Response(
+                    {"erro": "data_nascimento_futura", "detalhe": _("A data de nascimento não pode ser no futuro.")},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if calcular_idade(dob, hoje) < 18:
+                return Response(
+                    {
+                        "erro": "menor_de_idade",
+                        "detalhe": _("RN-003: É necessário ter pelo menos 18 anos civis completos."),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            user.data_nascimento = dob
             campos_update.append("data_nascimento")
 
         if campos_update:
@@ -1788,12 +1820,20 @@ class ChangePasswordView(APIView):
         senha_atual = serializer.validated_data.get("senha_atual", "")
         nova_senha = serializer.validated_data["nova_senha"]
 
-        if user.has_usable_password() and senha_atual:
+        if user.has_usable_password():
+            if not senha_atual:
+                return Response(
+                    {
+                        "erro": "senha_atual_obrigatoria",
+                        "detalhe": _("Informe a sua palavra-passe atual."),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             if not user.check_password(senha_atual):
                 return Response(
                     {
-                        "erro": "senha_atual_incorreta",
-                        "detalhe": _("A palavra-passe atual informada está incorreta."),
+                        "erro": "senha_atual_invalida",
+                        "detalhe": _("A palavra-passe atual está incorreta."),
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )

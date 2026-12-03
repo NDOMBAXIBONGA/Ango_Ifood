@@ -13,16 +13,28 @@ import uuid
 from typing import Any
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied
 
 from apps.cart.models import PreferenciaSubstituicao
 from apps.cart.services import CartService
 from apps.catalog.models import ItemMenu, OpcaoItem, ParceiroLoja
 
 logger = logging.getLogger(__name__)
+
+
+class CartBusinessRuleError(Exception):
+    """
+    Exceção estruturada de regra de negócio do carrinho (RN-014, RN-040, RN-042, RN-044).
+    Evita o list-wrapping automático do DRF ValidationError em payloads JSON estruturados.
+    """
+
+    def __init__(self, payload: dict[str, Any], status_code: int = 400) -> None:
+        self.payload = payload
+        self.status_code = status_code
+        super().__init__(str(payload.get("erro") or payload.get("mensagem") or "Erro no carrinho"))
 
 # Parâmetro configurável da Secção 8 / RN-042: Quantidade máxima de unidades por item
 LIMITE_PADRAO_QUANTIDADE_ITEM: int = getattr(settings, "CART_MAX_QUANTIDADE_ITEM", 20)
@@ -170,6 +182,11 @@ class AdicionarItemCarrinhoSerializer(serializers.Serializer):
                 {"item_id": _("O estabelecimento parceiro associado a este produto é inválido.")}
             )
 
+        if loja_do_item.estado != ParceiroLoja.EstadoLoja.ATIVO:
+            raise serializers.ValidationError(
+                {"item_id": _("Este estabelecimento não está ativo para receber pedidos no momento.")}
+            )
+
         # ----------------------------------------------------------------------
         # 1. Validação de Loja Única (RN-040)
         # ----------------------------------------------------------------------
@@ -188,13 +205,15 @@ class AdicionarItemCarrinhoSerializer(serializers.Serializer):
             if str(loja_atual_id) != str(loja_do_item.id):
                 # Se não autorizou substituição explícita, rejeita com HTTP 400 estruturado (RN-040)
                 if not substituir_carrinho:
-                    raise serializers.ValidationError(
+                    raise CartBusinessRuleError(
                         {
                             "erro": "RN-040_LOJA_DIFERENTE",
                             "codigo": "STORE_CONFLICT",
-                            "mensagem": _(
-                                "O carrinho já contém itens de outro estabelecimento. "
-                                "Deseja limpar o carrinho anterior e iniciar um novo pedido nesta loja?"
+                            "mensagem": str(
+                                _(
+                                    "O carrinho já contém itens de outro estabelecimento. "
+                                    "Deseja limpar o carrinho anterior e iniciar um novo pedido nesta loja?"
+                                )
                             ),
                             "loja_atual": {
                                 "id": str(loja_atual_id),
@@ -205,11 +224,14 @@ class AdicionarItemCarrinhoSerializer(serializers.Serializer):
                                 "nome": loja_do_item.nome,
                             },
                             "acao_sugerida": "substituir_carrinho",
-                            "detalhe": _(
-                                "Para substituir o carrinho anterior, repita o pedido com "
-                                "'substituir_carrinho_existente': true."
+                            "detalhe": str(
+                                _(
+                                    "Para substituir o carrinho anterior, repita o pedido com "
+                                    "'substituir_carrinho_existente': true."
+                                )
                             ),
-                        }
+                        },
+                        status_code=400,
                     )
 
         # ----------------------------------------------------------------------
@@ -226,16 +248,19 @@ class AdicionarItemCarrinhoSerializer(serializers.Serializer):
 
         quantidade_acumulada_pretendida = quantidade_existente_no_carrinho + quantidade_solicitada
         if quantidade_acumulada_pretendida > limite_max_item:
-            raise serializers.ValidationError(
+            raise CartBusinessRuleError(
                 {
-                    "quantidade": _(
-                        f"RN-042: A quantidade total pretendida ({quantidade_acumulada_pretendida}) "
-                        f"ultrapassa o limite máximo de {limite_max_item} unidades por item no pedido."
+                    "quantidade": str(
+                        _(
+                            f"RN-042: A quantidade total pretendida ({quantidade_acumulada_pretendida}) "
+                            f"ultrapassa o limite máximo de {limite_max_item} unidades por item no pedido."
+                        )
                     ),
                     "limite_maximo_permitido": limite_max_item,
                     "quantidade_atual_no_carrinho": quantidade_existente_no_carrinho,
                     "quantidade_solicitada": quantidade_solicitada,
-                }
+                },
+                status_code=400,
             )
 
         # ----------------------------------------------------------------------
@@ -253,15 +278,18 @@ class AdicionarItemCarrinhoSerializer(serializers.Serializer):
         if is_item_restrito:
             data_nascimento = getattr(user, "data_nascimento", None)
             if not data_nascimento:
-                raise PermissionDenied(
+                raise CartBusinessRuleError(
                     {
                         "erro": "RN-044_DATA_NASCIMENTO_OBRIGATORIA",
                         "codigo": "BIRTHDATE_REQUIRED",
-                        "mensagem": _(
-                            "RN-044: Este artigo possui restrição legal de idade (Álcool/Tabaco). "
-                            "Tem de registar a sua data de nascimento no perfil para comprovar a maioridade."
+                        "mensagem": str(
+                            _(
+                                "RN-044: Este artigo possui restrição legal de idade (Álcool/Tabaco). "
+                                "Tem de registar a sua data de nascimento no perfil para comprovar a maioridade."
+                            )
                         ),
-                    }
+                    },
+                    status_code=403,
                 )
 
             hoje = timezone.now().date()
@@ -277,41 +305,75 @@ class AdicionarItemCarrinhoSerializer(serializers.Serializer):
                     user.id,
                     idade_anos,
                 )
-                raise PermissionDenied(
+                raise CartBusinessRuleError(
                     {
                         "erro": "RN-044_MENOR_DE_IDADE",
                         "codigo": "AGE_RESTRICTION_FORBIDDEN",
-                        "mensagem": _(
-                            "RN-044: Apenas utilizadores com idade legal igual ou superior a 18 anos civis "
-                            "podem adicionar e adquirir artigos regulados (Álcool/Tabaco)."
+                        "mensagem": str(
+                            _(
+                                "RN-044: Apenas utilizadores com idade legal igual ou superior a 18 anos civis "
+                                "podem adicionar e adquirir artigos regulados (Álcool/Tabaco)."
+                            )
                         ),
                         "idade_utilizador": idade_anos,
                         "idade_minima_legal": 18,
-                    }
+                    },
+                    status_code=403,
                 )
 
         # ----------------------------------------------------------------------
-        # B. Validação das Opções Selecionadas (RN-014)
+        # B. Validação das Opções Selecionadas (RN-014, RN-015)
         # ----------------------------------------------------------------------
-        opcoes_uuids = attrs.get("opcoes", [])
+        opcoes_uuids = list(dict.fromkeys(str(op_uuid) for op_uuid in attrs.get("opcoes", [])))
         opcoes_estruturadas: list[dict[str, Any]] = []
+        contagem_por_grupo: dict[str, int] = {}
 
         if opcoes_uuids:
-            opcoes_qs = OpcaoItem.objects.filter(pk__in=opcoes_uuids, item=item)
+            opcoes_qs = (
+                OpcaoItem.objects.filter(pk__in=opcoes_uuids)
+                .filter(Q(item=item) | Q(grupo__item=item))
+                .select_related("grupo")
+            )
             opcoes_encontradas = {str(op.id): op for op in opcoes_qs}
 
-            for op_uuid in opcoes_uuids:
-                op_str = str(op_uuid)
+            for op_str in opcoes_uuids:
                 if op_str not in opcoes_encontradas:
                     raise serializers.ValidationError(
                         {"opcoes": _(f"A opção '{op_str}' não pertence ao item selecionado (RN-014).")}
                     )
                 op_inst = opcoes_encontradas[op_str]
+                if not op_inst.is_disponivel:
+                    raise serializers.ValidationError(
+                        {"opcoes": _(f"A opção '{op_inst.nome}' encontra-se indisponível no momento (RN-015).")}
+                    )
+                if op_inst.grupo_id:
+                    gid = str(op_inst.grupo_id)
+                    contagem_por_grupo[gid] = contagem_por_grupo.get(gid, 0) + 1
                 opcoes_estruturadas.append(
                     {
                         "opcao_id": str(op_inst.id),
                         "nome": op_inst.nome if hasattr(op_inst, "nome") else f"Opção {op_inst.id}",
                         "preco_adicional": getattr(op_inst, "preco_adicional", 0) or 0,
+                    }
+                )
+
+        for grupo in item.grupos_opcoes.all():
+            qtd_escolhida = contagem_por_grupo.get(str(grupo.id), 0)
+            minimo_exigido = max(1 if grupo.is_obrigatorio else 0, int(grupo.minimo_escolhas or 0))
+            if minimo_exigido > 0 and qtd_escolhida < minimo_exigido:
+                raise serializers.ValidationError(
+                    {
+                        "opcoes": _(
+                            f"RN-014: O grupo '{grupo.nome}' exige pelo menos {minimo_exigido} opção(ões)."
+                        )
+                    }
+                )
+            if grupo.maximo_escolhas and qtd_escolhida > grupo.maximo_escolhas:
+                raise serializers.ValidationError(
+                    {
+                        "opcoes": _(
+                            f"RN-014: O grupo '{grupo.nome}' permite no máximo {grupo.maximo_escolhas} opção(ões)."
+                        )
                     }
                 )
 

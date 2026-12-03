@@ -1064,10 +1064,16 @@ class CheckoutPricingService:
             )
 
         # 3. Validação de limites de utilização global e por utilizador (RN-056)
-        # Conta pedidos não cancelados cujo histórico de eventos ou metadados registem o uso deste cupão
-        estados_excluidos = [Pedido.EstadoPedido.CANCELADO]
+        # Conta pedidos não cancelados/rejeitados cujo histórico de eventos registe o uso deste cupão
+        estados_excluidos = [
+            Pedido.EstadoPedido.CANCELADO,
+            Pedido.EstadoPedido.REJEITADO,
+        ]
         eventos_uso_qs = EventoPedido.objects.filter(
-            tipo_evento=EventoPedido.TipoEvento.ORDER_CREATED,
+            tipo_evento__in=[
+                EventoPedido.TipoEvento.ORDER_CREATED,
+                EventoPedido.TipoEvento.ORDER_PAID,
+            ],
             dados_adicionais__cupao_codigo=cupao.codigo,
         ).exclude(pedido__estado__in=estados_excluidos)
 

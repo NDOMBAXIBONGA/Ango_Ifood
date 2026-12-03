@@ -32,6 +32,19 @@ from apps.support.services import (
 logger = logging.getLogger("support.views")
 
 
+def _utilizador_pode_resolver_disputas(user: Any) -> bool:
+    """Verifica se o utilizador pertence à equipa de suporte, operações, finanças ou administração."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
+        return True
+    if getattr(user, "tipo_utilizador", "") in ("OPERACOES", "SUPORTE", "FINANCEIRO", "ADMIN"):
+        return True
+    return user.groups.filter(
+        name__in=("Agente", "Supervisor", "Supervisores", "Admin", "Administrador", "Gestor")
+    ).exists()
+
+
 class DisputeResolutionViewSet(viewsets.ModelViewSet):
     """
     ViewSet para consulta, abertura e resolução de disputas operacionais e incidentes de suporte.
@@ -59,7 +72,7 @@ class DisputeResolutionViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return TicketDisputa.objects.none()
-        if user.is_staff or getattr(user, "tipo_utilizador", "") in ("OPERACOES", "SUPORTE", "FINANCEIRO"):
+        if _utilizador_pode_resolver_disputas(user):
             return qs
         return qs.filter(pedido__cliente=user)
 
@@ -119,6 +132,15 @@ class DisputeResolutionViewSet(viewsets.ModelViewSet):
         - RN-142: Gravação imutável no modelo TicketDisputa, auditoria com o autor da decisão e evento no histórico do pedido.
         - Secção 7.3: Lançamento de compensação no livro-razão caso proceda indemnização financeira.
         """
+        if not _utilizador_pode_resolver_disputas(request.user):
+            return Response(
+                {
+                    "erro": "PERMISSION_DENIED",
+                    "detalhe": "Apenas agentes de suporte ou administradores podem resolver disputas.",
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer = DisputeResolutionInputSerializer(
             data=request.data, context={"request": request}
         )

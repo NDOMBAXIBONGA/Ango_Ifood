@@ -471,7 +471,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v14", sw_txt)
+        self.assertIn("ango-ifood-web-v15", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -1045,3 +1045,282 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         self.assertIn("isUrlCompatibleWithRole", auth_js)
         self.assertIn("getProfileUrlForRole", auth_js)
         self.assertIn("ignoreNext: true", auth_flow_js)
+
+    def _criar_loja_e_item(self):
+        from django.contrib.gis.geos import Point
+        from apps.catalog.models import CategoriaItem, HorarioFuncionamento, ItemMenu, ParceiroLoja
+        from datetime import time
+
+        loja = ParceiroLoja.objects.create(
+            nome="Restaurante Teste Cliente",
+            nif=f"500{uuid.uuid4().hex[:6].upper()}",
+            morada_texto="Ingombota, Luanda",
+            contacto="+244923000777",
+            licenca_sanitaria="LIC-WP-1",
+            alvara="ALV-WP-1",
+            geolocalizacao=Point(13.2345, -8.8123, srid=4326),
+            estado=ParceiroLoja.EstadoLoja.ATIVO,
+        )
+        for dia in range(7):
+            HorarioFuncionamento.objects.create(
+                loja=loja,
+                dia_semana=dia,
+                hora_abertura=time(0, 0),
+                hora_fecho=time(23, 59),
+            )
+        cat = CategoriaItem.objects.create(loja=loja, nome="Pratos Principais", ordem_exibicao=1)
+        item = ItemMenu.objects.create(
+            loja=loja,
+            categoria=cat,
+            nome="Mufete Especial",
+            preco=250000,
+            is_disponivel=True,
+        )
+        return loja, item
+
+    def test_customer_coupon_single_use_and_checkout_confirm(self) -> None:
+        """Cupão de uso único por cliente não pode ser reutilizado após confirmação do 1.º pedido."""
+        import json
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.promotions.models import CupaoDesconto
+        from apps.orders.models import LinhaPedido
+
+        loja, item = self._criar_loja_e_item()
+        cupao = CupaoDesconto.objects.create(
+            codigo="UNICO10",
+            tipo_desconto=CupaoDesconto.TipoDesconto.PERCENTAGEM,
+            valor=10,
+            validade_inicio=timezone.now() - timedelta(days=1),
+            validade_fim=timezone.now() + timedelta(days=30),
+            limite_global_uso=50,
+            limite_por_utilizador=1,
+            montante_minimo_pedido=1000,
+        )
+
+        tok = str(RefreshToken.for_user(self.customer).access_token)
+        payload_preview = {
+            "loja_id": str(loja.id),
+            "itens": [{"item_id": str(item.id), "quantidade": 1, "opcoes": [], "notas": ""}],
+            "cupao_codigo": cupao.codigo,
+        }
+        r_prev1 = self.client.post(
+            "/api/v1/orders/checkout/preview/",
+            data=json.dumps(payload_preview),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_prev1.status_code, 200, msg=r_prev1.content.decode())
+        cot_id = r_prev1.json()["id_cotacao"]
+
+        r_conf1 = self.client.post(
+            "/api/v1/orders/checkout/confirm/",
+            data=json.dumps({"id_cotacao": cot_id, "metodo_pagamento_id": "CARTEIRA_DIGITAL"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_conf1.status_code, 201, msg=r_conf1.content.decode())
+        ped_id = r_conf1.json()["pedido"]["id"]
+        linha = LinhaPedido.objects.filter(pedido_id=ped_id).first()
+        self.assertIsNotNone(linha)
+        self.assertEqual(linha.preco_unitario_historico, linha.preco_unitario_no_momento)
+
+        # 2.º pedido com o mesmo cupão -> deve bloquear por limite_por_utilizador=1
+        r_prev2 = self.client.post(
+            "/api/v1/orders/checkout/preview/",
+            data=json.dumps(payload_preview),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_prev2.status_code, 400, msg=r_prev2.content.decode())
+
+    def test_customer_change_password_and_profile_morada_validation(self) -> None:
+        """
+        - ChangePasswordView bloqueia senha_atual vazia quando há senha utilizável.
+        - CustomerProfileView.patch normaliza telemóvel e valida data_nascimento >= 18 anos.
+        - MoradaSerializer rejeita coordenadas fora de limites geográficos e suporta PATCH.
+        """
+        import json
+        from apps.accounts.models import Morada
+
+        self.customer.set_password("CurrentPass123!")
+        self.customer.save(update_fields=["password"])
+        tok = str(RefreshToken.for_user(self.customer).access_token)
+
+        # 1. Tentativa sem senha_atual -> 400
+        r_bypass = self.client.post(
+            "/api/v1/auth/change-password/",
+            data=json.dumps({"senha_atual": "", "nova_senha": "HackedPass456!"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_bypass.status_code, 400)
+        self.assertEqual(r_bypass.json().get("erro"), "senha_atual_obrigatoria")
+
+        # 2. Tentativa com senha_atual correta -> 200
+        r_pw_ok = self.client.post(
+            "/api/v1/auth/change-password/",
+            data=json.dumps({"senha_atual": "CurrentPass123!", "nova_senha": "NewValidPass456!"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_pw_ok.status_code, 200)
+
+        # 3. Perfil rejeita menor de idade e normaliza telemóvel
+        r_minor = self.client.patch(
+            "/api/v1/auth/profile/",
+            data=json.dumps({"data_nascimento": "2018-01-01"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_minor.status_code, 400)
+
+        r_prof_ok = self.client.patch(
+            "/api/v1/auth/profile/",
+            data=json.dumps({"telemovel": "923 666 777", "localizacao_segundo_plano": True}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_prof_ok.status_code, 200, msg=r_prof_ok.content.decode())
+        self.assertEqual(r_prof_ok.json()["perfil"]["telemovel"], "+244923666777")
+        self.assertTrue(r_prof_ok.json()["consentimentos"]["localizacao_segundo_plano"])
+
+        # 4. Morada rejeita lat > 90 e permite criar + editar via PATCH
+        r_bad_coord = self.client.post(
+            "/api/v1/auth/moradas/",
+            data=json.dumps({"texto_endereco": "Morada Inválida", "latitude": 120.0, "longitude": 13.2}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_bad_coord.status_code, 400)
+
+        r_addr = self.client.post(
+            "/api/v1/auth/moradas/",
+            data=json.dumps({"texto_endereco": "Maianga, Luanda", "latitude": -8.83, "longitude": 13.23}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_addr.status_code, 201)
+        addr_id = r_addr.json()["id"]
+
+        r_addr_patch = self.client.patch(
+            f"/api/v1/auth/moradas/{addr_id}/",
+            data=json.dumps({"texto_endereco": "Maianga Atualizada", "latitude": -8.84, "longitude": 13.24}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_addr_patch.status_code, 200)
+        self.assertEqual(r_addr_patch.json()["texto_endereco"], "Maianga Atualizada")
+
+    def test_customer_order_rating_and_cancellation_refund(self) -> None:
+        """
+        - avaliar rejeita pedido não entregue, aceita 1.ª avaliação (loja + estafeta) e bloqueia duplicada.
+        - cancelar pedido pago online regista reembolso idempotente no LivroRazaoLedger e marca Entrega como FALHOU.
+        """
+        import json
+        from apps.finance.models import LivroRazaoLedger
+        from apps.logistics.models import Entrega, Estafeta
+        from apps.orders.models import Pedido
+
+        loja, _item = self._criar_loja_e_item()
+        est_user = CustomUser.objects.create_user(
+            email="est.rate@angoifood.ao",
+            telemovel="+244923999111",
+            nome="Estafeta Avaliado",
+            tipo_utilizador=CustomUser.TipoUtilizador.ESTAFETA,
+        )
+        estafeta = Estafeta.objects.create(
+            utilizador=est_user,
+            tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
+            carta_conducao="CC-RATE-1",
+            status_onboarding=Estafeta.StatusOnboarding.APROVADO,
+        )
+
+        ped_cancel = Pedido.objects.create(
+            cliente=self.customer,
+            loja=loja,
+            subtotal=500000,
+            taxa_entrega=50000,
+            taxa_servico=25000,
+            total_cobrado=575000,
+            metodo_pagamento=Pedido.MetodoPagamento.CARTEIRA_DIGITAL,
+            estado=Pedido.EstadoPedido.AGUARDA_PARCEIRO,
+        )
+        ent_cancel = Entrega.objects.create(pedido=ped_cancel, distancia_metros=1500)
+
+        tok = str(RefreshToken.for_user(self.customer).access_token)
+
+        # 1. Não pode avaliar pedido pendente
+        r_rate_early = self.client.post(
+            f"/api/v1/orders/{ped_cancel.id}/avaliar/",
+            data=json.dumps({"estrelas": 5}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_rate_early.status_code, 400)
+        self.assertEqual(r_rate_early.json().get("erro"), "ORDER_NOT_DELIVERED")
+
+        # 2. Cancelar pedido pago online cria reembolso no Ledger e atualiza Entrega
+        r_canc = self.client.post(
+            f"/api/v1/orders/{ped_cancel.id}/cancelar/",
+            data=json.dumps({"motivo": "Teste de cancelamento"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_canc.status_code, 200, msg=r_canc.content.decode())
+        self.assertTrue(r_canc.json().get("reembolso_registado"))
+        ent_cancel.refresh_from_db()
+        self.assertEqual(ent_cancel.estado_logistico, Entrega.EstadoEntrega.FALHOU)
+        self.assertEqual(
+            LivroRazaoLedger.objects.filter(
+                referencia_pedido=ped_cancel,
+                conta_origem=LivroRazaoLedger.ContaContabil.PLATAFORMA,
+                conta_destino=LivroRazaoLedger.ContaContabil.CLIENTE,
+            ).count(),
+            1,
+        )
+
+        # 3. Pedido ENTREGUE aceita 1 avaliação (loja + estafeta) e bloqueia a 2.ª
+        ped_entregue = Pedido.objects.create(
+            cliente=self.customer,
+            loja=loja,
+            subtotal=500000,
+            taxa_entrega=50000,
+            taxa_servico=25000,
+            total_cobrado=575000,
+            metodo_pagamento=Pedido.MetodoPagamento.CARTEIRA_DIGITAL,
+            estado=Pedido.EstadoPedido.ENTREGUE,
+        )
+        Entrega.objects.create(
+            pedido=ped_entregue,
+            estafeta=estafeta,
+            estado_logistico=Entrega.EstadoEntrega.ENTREGUE,
+            distancia_metros=1500,
+        )
+
+        r_rate_ok = self.client.post(
+            f"/api/v1/orders/{ped_entregue.id}/avaliar/",
+            data=json.dumps({"estrelas": 4, "estrelas_estafeta": 3, "comentario": "Bom atendimento"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_rate_ok.status_code, 200, msg=r_rate_ok.content.decode())
+        self.assertEqual(r_rate_ok.json().get("estrelas"), 4)
+        self.assertEqual(r_rate_ok.json().get("estrelas_estafeta"), 3)
+        self.assertIsNotNone(r_rate_ok.json().get("novo_score_estafeta"))
+
+        r_ord_detail = self.client.get(
+            f"/api/v1/orders/{ped_entregue.id}/",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_ord_detail.status_code, 200)
+        self.assertTrue(r_ord_detail.json().get("ja_avaliado"))
+
+        r_rate_dup = self.client.post(
+            f"/api/v1/orders/{ped_entregue.id}/avaliar/",
+            data=json.dumps({"estrelas": 1}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok}",
+        )
+        self.assertEqual(r_rate_dup.status_code, 400)
+        self.assertEqual(r_rate_dup.json().get("erro"), "ALREADY_RATED")

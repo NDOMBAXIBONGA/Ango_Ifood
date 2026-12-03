@@ -13,6 +13,7 @@ import uuid
 from typing import Any
 
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from apps.accounts.models import CustomUser
 from apps.orders.models import Pedido
@@ -93,10 +94,27 @@ class TicketDisputaCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "data_criacao"]
 
     def validate_pedido_id(self, value: uuid.UUID) -> uuid.UUID:
-        if not Pedido.objects.filter(pk=value).exists():
+        pedido = Pedido.objects.select_related("loja").filter(pk=value).first()
+        if not pedido:
             raise serializers.ValidationError(
                 f"Pedido com ID '{value}' não foi encontrado."
             )
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user and getattr(user, "is_authenticated", False):
+            eh_suporte_ou_admin = (
+                getattr(user, "is_staff", False)
+                or getattr(user, "is_superuser", False)
+                or getattr(user, "tipo_utilizador", "") in ("OPERACOES", "SUPORTE", "FINANCEIRO", "ADMIN")
+                or user.groups.filter(
+                    name__in=("Agente", "Supervisor", "Supervisores", "Admin", "Administrador", "Gestor")
+                ).exists()
+            )
+            eh_proprietario_loja = bool(pedido.loja and pedido.loja.proprietario_id == user.id)
+            if pedido.cliente_id != user.id and not eh_proprietario_loja and not eh_suporte_ou_admin:
+                raise PermissionDenied(
+                    "Não tem permissão para abrir uma disputa para um pedido que não lhe pertence."
+                )
         return value
 
     def create(self, validated_data: dict[str, Any]) -> TicketDisputa:

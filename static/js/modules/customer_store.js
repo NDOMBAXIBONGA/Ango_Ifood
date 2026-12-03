@@ -248,6 +248,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.UI.openModal({
       title: item.nome,
       bodyHtml: `
+        ${storeData.is_aberta === false ? `<div class="card mb-2" style="background:var(--warning-bg);border-left:4px solid var(--warning);padding:10px 12px;font-size:0.82rem;"><strong>⚠️ Loja fechada neste momento:</strong> Pode adicionar itens ao carrinho, mas a loja só processará quando abrir.</div>` : ''}
         ${img ? `<img src="${window.UI.escapeHtml(img)}" style="width:100%;height:190px;object-fit:cover;border-radius:14px;margin-bottom:12px;" />` : ''}
         <p class="text-sm text-muted" style="margin:0 0 12px;">${window.UI.escapeHtml(item.descricao || '')}</p>
         ${(item.alergenos || []).length ? `<div class="mb-2 flex gap-1 flex-wrap">${item.alergenos.map((a) => `<span class="badge badge-warning">⚠ ${window.UI.escapeHtml(a)}</span>`).join('')}</div>` : ''}
@@ -276,7 +277,21 @@ document.addEventListener('DOMContentLoaded', () => {
           const total = ((item.preco || 0) + extra) * qty;
           body.querySelector('#modal-add-cart-btn').textContent = `Adicionar • ${window.UI.formatKwanza(total)}`;
         };
-        body.querySelectorAll('input[data-extra]').forEach((i) => i.addEventListener('change', calcTotal));
+        grupos.forEach((g, gi) => {
+          const maxAllowed = Number(g.maximo_escolhas || 0);
+          body.querySelectorAll(`input[name="grp-${gi}"]`).forEach((inp) => {
+            inp.addEventListener('change', () => {
+              if (maxAllowed > 0 && inp.type === 'checkbox') {
+                const checkedCount = body.querySelectorAll(`input[name="grp-${gi}"]:checked`).length;
+                if (checkedCount > maxAllowed) {
+                  inp.checked = false;
+                  window.UI.toast(`O grupo '${g.nome}' permite no máximo ${maxAllowed} opção(ões).`, 'warning');
+                }
+              }
+              calcTotal();
+            });
+          });
+        });
         body.querySelector('#modal-qty-minus').onclick = () => {
           if (qty > 1) { qty -= 1; body.querySelector('#modal-qty-val').textContent = qty; calcTotal(); }
         };
@@ -287,6 +302,21 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!window.Auth.requireAuth({ reason: 'Inicie sessão para adicionar artigos ao seu carrinho.' })) {
             return;
           }
+          for (let gi = 0; gi < grupos.length; gi += 1) {
+            const g = grupos[gi];
+            const minReq = Math.max(g.is_obrigatorio ? 1 : 0, Number(g.minimo_escolhas || 0));
+            const maxAllowed = Number(g.maximo_escolhas || 0);
+            const checkedCount = body.querySelectorAll(`input[name="grp-${gi}"]:checked`).length;
+            if (minReq > 0 && checkedCount < minReq) {
+              window.UI.toast(`Selecione pelo menos ${minReq} opção(ões) em '${g.nome}'.`, 'warning');
+              return;
+            }
+            if (maxAllowed > 0 && checkedCount > maxAllowed) {
+              window.UI.toast(`O grupo '${g.nome}' permite no máximo ${maxAllowed} opção(ões).`, 'warning');
+              return;
+            }
+          }
+
           const opcoesIds = Array.from(body.querySelectorAll('input[data-extra]:checked')).map((i) => i.value);
           const notas = body.querySelector('#modal-item-notes').value.trim();
 
@@ -306,14 +336,17 @@ document.addEventListener('DOMContentLoaded', () => {
             window.UI.toast(`${item.nome} adicionado ao carrinho!`, 'success');
             window.refreshCustomerCartBadge();
           } catch (err) {
-            if (err.data && (err.data.codigo === 'STORE_CONFLICT' || err.data.erro === 'RN-040_LOJA_DIFERENTE')) {
+            const errCode = Array.isArray(err.data?.codigo) ? err.data.codigo[0] : err.data?.codigo;
+            const errType = Array.isArray(err.data?.erro) ? err.data.erro[0] : err.data?.erro;
+            if (err.data && (errCode === 'STORE_CONFLICT' || errType === 'RN-040_LOJA_DIFERENTE')) {
               const ok = await window.UI.confirmDialog({
                 title: 'Substituir Carrinho?',
-                message: err.data.mensagem || 'O seu carrinho tem itens de outra loja. Deseja limpar e adicionar este artigo?',
+                message: (Array.isArray(err.data.mensagem) ? err.data.mensagem[0] : err.data.mensagem) || 'O seu carrinho tem itens de outra loja. Deseja limpar e adicionar este artigo?',
                 confirmLabel: 'Sim, Substituir',
               });
               if (ok) {
                 await sendAdd(true);
+                window.UI.closeModal();
                 window.UI.toast(`${item.nome} adicionado ao novo carrinho!`, 'success');
                 window.refreshCustomerCartBadge();
               }
@@ -361,10 +394,18 @@ document.addEventListener('DOMContentLoaded', () => {
           if (g.tipo === 'video') {
             return `<div class="gallery-tile"><video controls preload="metadata"><source src="${url}" type="video/mp4" /></video><div class="text-xs p-2" style="padding:6px;">${window.UI.escapeHtml(g.legenda || '')}</div></div>`;
           }
-          return `<div class="gallery-tile" onclick="window.open('${url}','_blank')"><img src="${url}" alt="${window.UI.escapeHtml(g.legenda || '')}" /><div class="text-xs" style="padding:6px;">${window.UI.escapeHtml(g.legenda || '')}</div></div>`;
+          return `<div class="gallery-tile" data-open-url="${url}" style="cursor:pointer;"><img src="${url}" alt="${window.UI.escapeHtml(g.legenda || '')}" /><div class="text-xs" style="padding:6px;">${window.UI.escapeHtml(g.legenda || '')}</div></div>`;
         }).join('')}
       </div>
     `;
+    container.querySelectorAll('[data-open-url]').forEach((tile) => {
+      tile.addEventListener('click', () => {
+        const targetUrl = tile.dataset.openUrl || '';
+        if (/^(https?:\/\/|\/)/i.test(targetUrl)) {
+          window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        }
+      });
+    });
   }
 
   function renderReservasTab(container, resCfg) {
@@ -431,8 +472,9 @@ document.addEventListener('DOMContentLoaded', () => {
           numero_pessoas: parseInt(document.getElementById('res-pessoas').value || '2', 10),
           zona_preferida: document.getElementById('res-zona').value,
           notas_especiais: document.getElementById('res-notas').value.trim(),
-        }, { skipAuth: true });
+        }, { skipAuth: !window.Auth.isAuthenticated() });
         window.UI.toast(res.mensagem || 'Reserva confirmada!', 'success');
+        e.target.reset();
       } catch (err) {
         window.UI.toast(err.message, 'error');
       }
@@ -500,7 +542,7 @@ document.addEventListener('DOMContentLoaded', () => {
           contacto: document.getElementById('msg-contacto').value.trim(),
           assunto: document.getElementById('msg-assunto').value.trim(),
           mensagem: document.getElementById('msg-texto').value.trim(),
-        }, { skipAuth: true });
+        }, { skipAuth: !window.Auth.isAuthenticated() });
         window.UI.toast(res.mensagem || 'Mensagem enviada!', 'success');
         e.target.reset();
       } catch (err) {

@@ -23,6 +23,7 @@ from apps.cart.serializers import (
     AdicionarItemCarrinhoSerializer,
     AtualizarQuantidadeItemSerializer,
     CarrinhoOutputSerializer,
+    CartBusinessRuleError,
     PreferenciaSubstituicaoSerializer,
 )
 from apps.cart.services import CartService
@@ -68,7 +69,10 @@ class CartViewSet(viewsets.ViewSet):
             data=request.data,
             context={"request": request},
         )
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except CartBusinessRuleError as exc:
+            return Response(exc.payload, status=exc.status_code)
 
         item = serializer.validated_data["_item_model"]
         loja = serializer.validated_data["_loja_model"]
