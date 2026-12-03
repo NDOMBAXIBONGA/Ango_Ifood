@@ -235,8 +235,9 @@ body:has(.auth-viewport) .app-main {
   flex-wrap: wrap;
 }
 
-/* Switcher Entrar <-> Criar Conta */
+/* Switcher Entrar <-> Criar Conta com Slider Deslizante em Tempo Real */
 .auth-mode-switch {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
@@ -247,7 +248,27 @@ body:has(.auth-viewport) .app-main {
   margin-bottom: 20px;
 }
 
+.auth-mode-slider {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: calc(50% - 8px);
+  height: calc(100% - 10px);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.auth-mode-switch[data-active-mode="register"] .auth-mode-slider {
+  transform: translateX(calc(100% + 6px));
+}
+
 .auth-mode-pill {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -256,7 +277,8 @@ body:has(.auth-viewport) .app-main {
   font-weight: 800;
   font-size: 0.88rem;
   color: var(--text-muted);
-  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  transition: color 0.18s ease;
+  cursor: pointer;
 }
 
 .auth-mode-pill:hover {
@@ -264,9 +286,32 @@ body:has(.auth-viewport) .app-main {
 }
 
 .auth-mode-pill.is-active {
-  background: var(--surface);
   color: var(--brand-primary);
-  box-shadow: var(--shadow-sm);
+}
+
+/* Transições em tempo real dos painéis (sem recarregar página) */
+@keyframes authPaneEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.auth-pane.is-entering,
+.auth-subview.is-entering,
+.brand-state.is-entering {
+  animation: authPaneEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-state {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
 }
 
 .auth-heading {
@@ -634,14 +679,27 @@ body:has(.auth-viewport) .app-main {
   background: var(--surface-alt);
 }
 
-.role-card:focus-within {
+.role-card:has(input:focus-visible) {
   outline: 2px solid var(--brand-primary);
   outline-offset: 2px;
 }
 
-.role-card.is-selected {
+.role-card.is-selected,
+.role-card:has(input:checked) {
   border-color: var(--brand-primary);
   background: var(--brand-primary-soft);
+}
+
+.role-card[data-role-card="PARCEIRO"].is-selected,
+.role-card[data-role-card="PARCEIRO"]:has(input:checked) {
+  border-color: #1E88E5;
+  background: rgba(30, 136, 229, 0.10);
+}
+
+.role-card[data-role-card="ESTAFETA"].is-selected,
+.role-card[data-role-card="ESTAFETA"]:has(input:checked) {
+  border-color: #10B981;
+  background: rgba(16, 185, 129, 0.12);
 }
 
 .role-card-check {
@@ -660,8 +718,41 @@ body:has(.auth-viewport) .app-main {
   justify-content: center;
 }
 
-.role-card.is-selected .role-card-check {
+.role-card[data-role-card="PARCEIRO"].is-selected .role-card-check,
+.role-card[data-role-card="PARCEIRO"]:has(input:checked) .role-card-check {
+  background: #1E88E5;
+}
+
+.role-card[data-role-card="ESTAFETA"].is-selected .role-card-check,
+.role-card[data-role-card="ESTAFETA"]:has(input:checked) .role-card-check {
+  background: #10B981;
+}
+
+.role-card.is-selected .role-card-check,
+.role-card:has(input:checked) .role-card-check {
   display: inline-flex;
+}
+
+.role-preview-pill {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  background: var(--brand-primary-soft);
+  color: var(--text);
+  border: 1px solid rgba(234, 29, 44, 0.18);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.role-preview-pill[data-role-theme="PARCEIRO"] {
+  background: rgba(30, 136, 229, 0.10);
+  border-color: rgba(30, 136, 229, 0.28);
+}
+
+.role-preview-pill[data-role-theme="ESTAFETA"] {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.30);
 }
 
 .role-card-icon {

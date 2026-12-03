@@ -136,9 +136,9 @@ def web_session_logout_view(request: HttpRequest) -> JsonResponse:
 def auth_login_view(request: HttpRequest) -> HttpResponse:
     return _render_portal(
         request,
-        "web_portal/auth/login.html",
+        "web_portal/auth/auth_portal.html",
         theme="theme-customer",
-        extra_context={"active_nav": "login"},
+        extra_context={"active_nav": "login", "initial_auth_mode": "login"},
         allow_during_maintenance=True,
     )
 
@@ -146,9 +146,9 @@ def auth_login_view(request: HttpRequest) -> HttpResponse:
 def auth_register_view(request: HttpRequest) -> HttpResponse:
     return _render_portal(
         request,
-        "web_portal/auth/register.html",
+        "web_portal/auth/auth_portal.html",
         theme="theme-customer",
-        extra_context={"active_nav": "register"},
+        extra_context={"active_nav": "register", "initial_auth_mode": "register"},
         allow_during_maintenance=True,
     )
 

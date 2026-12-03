@@ -3,7 +3,7 @@
 {% block title %}Escolher Portal — {{ site_brand_name }}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/auth.css' %}" />
+<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=4" />
 {% endblock %}
 
 {% block shell_header %}
@@ -70,5 +70,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/modules/auth_flow.js' %}"></script>
+<script src="{% static 'js/modules/auth_flow.js' %}?v=4"></script>
 {% endblock %}

@@ -433,7 +433,12 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_login = self.client.get("/entrar/")
         self.assertEqual(resp_login.status_code, 200)
         html_login = resp_login.content.decode("utf-8")
-        self.assertIn("css/auth.css", html_login)
+        self.assertIn("css/auth.css?v=4", html_login)
+        self.assertIn("auth_flow.js?v=4", html_login)
+        self.assertIn('data-initial-mode="login"', html_login)
+        self.assertIn("auth-pane-login", html_login)
+        self.assertIn("auth-pane-register", html_login)
+        self.assertIn("data-auth-switch", html_login)
         self.assertIn("form-login-password", html_login)
         self.assertIn("view-forgot-password", html_login)
         self.assertNotIn("Enviar Código SMS / OTP", html_login)
@@ -441,14 +446,24 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_reg = self.client.get("/registar/")
         self.assertEqual(resp_reg.status_code, 200)
         html_reg = resp_reg.content.decode("utf-8")
-        self.assertIn("css/auth.css", html_reg)
+        self.assertIn("css/auth.css?v=4", html_reg)
+        self.assertIn('data-initial-mode="register"', html_reg)
+        self.assertIn('data-role-card="CLIENTE"', html_reg)
+        self.assertIn('data-role-card="PARCEIRO"', html_reg)
+        self.assertIn('data-role-card="ESTAFETA"', html_reg)
         self.assertIn("reg-step-1", html_reg)
         self.assertIn("reg-step-2", html_reg)
         self.assertIn("reg-password-confirm", html_reg)
 
         resp_roles = self.client.get("/escolher-papel/")
         self.assertEqual(resp_roles.status_code, 200)
-        self.assertIn("css/auth.css", resp_roles.content.decode("utf-8"))
+        self.assertIn("css/auth.css?v=4", resp_roles.content.decode("utf-8"))
+
+        resp_sw = self.client.get("/sw.js")
+        self.assertEqual(resp_sw.status_code, 200)
+        sw_txt = resp_sw.content.decode("utf-8")
+        self.assertIn("ango-ifood-web-v4", sw_txt)
+        self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
         import json
@@ -567,3 +582,38 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(r_new_login.status_code, 200, msg=r_new_login.content.decode())
+
+    def test_register_all_account_roles_accessible(self) -> None:
+        import json
+
+        for role, phone, expected_field in [
+            ("PARCEIRO", "923 811 222", "loja_id"),
+            ("ESTAFETA", "923 822 333", "estafeta_id"),
+        ]:
+            email = f"role.{role.lower()}@angoifood.ao"
+            r_reg = self.client.post(
+                "/api/v1/auth/complete-registration/",
+                data=json.dumps({
+                    "nome": f"Utilizador {role}",
+                    "email": email,
+                    "telemovel": phone,
+                    "data_nascimento": "1993-07-10",
+                    "password": "Password123!",
+                    "tipo_utilizador": role,
+                    "termos_utilizacao": True,
+                    "politica_privacidade": True,
+                }),
+                content_type="application/json",
+            )
+            self.assertEqual(r_reg.status_code, 201, msg=r_reg.content.decode())
+            perfil = r_reg.json()["perfil"]
+            self.assertEqual(perfil["tipo_utilizador"], role)
+            self.assertIsNotNone(perfil.get(expected_field), msg=f"Perfil {role} sem {expected_field}: {perfil}")
+
+            r_log = self.client.post(
+                "/api/v1/auth/login/",
+                data=json.dumps({"identificador": phone, "password": "Password123!"}),
+                content_type="application/json",
+            )
+            self.assertEqual(r_log.status_code, 200, msg=r_log.content.decode())
+            self.assertEqual(r_log.json()["perfil"]["tipo_utilizador"], role)

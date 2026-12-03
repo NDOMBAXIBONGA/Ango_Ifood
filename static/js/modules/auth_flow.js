@@ -1,5 +1,6 @@
 /**
- * Fluxo UX-First de Autenticação, Registo em 2 Passos, Recuperação de Senha e Papéis (Ango_Ifood Web)
+ * Fluxo UX-First de Autenticação, Transição SPA em Tempo Real (Entrar <-> Criar Conta),
+ * Seleção de Perfis (Cliente / Parceiro / Estafeta), Registo em 2 Passos e Recuperação de Senha.
  */
 (() => {
   const PREFILL_IDENT_KEY = 'ango_auth_prefill_ident';
@@ -12,8 +13,21 @@
     SUPORTE: '🎧 Suporte',
     FINANCEIRO: '💳 Financeiro',
   };
+  const ROLE_DESCRIPTIONS = {
+    CLIENTE: '🍔 <strong>Cliente:</strong> Explore lojas em Luanda, faça pedidos e acompanhe a entrega em tempo real.',
+    PARCEIRO: '🏪 <strong>Parceiro:</strong> Cria a sua loja automaticamente com acesso ao Terminal KDS, Cardápio e Vitrine.',
+    ESTAFETA: '🛵 <strong>Estafeta:</strong> Ativa o Radar GPS em tempo real, múltiplas corridas e Carteira Digital.',
+  };
+  const ROLE_ACTION_NAME = {
+    CLIENTE: 'Cliente',
+    PARCEIRO: 'Parceiro',
+    ESTAFETA: 'Estafeta',
+  };
 
   const escape = (v) => (window.UI ? window.UI.escapeHtml(v) : String(v || ''));
+
+  let activeAuthMode = 'login';
+  let loginSubViewSwitch = null;
 
   function getNextParam() {
     if (window.UI && typeof window.UI.getQueryParam === 'function') {
@@ -34,14 +48,16 @@
   }
 
   function propagateNextLinks() {
-    ['header-register-link', 'switch-to-register-link'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.setAttribute('href', appendNextQuery('/registar/'));
-    });
-    ['header-login-link', 'switch-to-login-link'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.setAttribute('href', appendNextQuery('/entrar/'));
-    });
+    const loginHref = appendNextQuery('/entrar/');
+    const registerHref = appendNextQuery('/registar/');
+    const loginLink = document.getElementById('switch-to-login-link');
+    const regLink = document.getElementById('switch-to-register-link');
+    const hdrToggle = document.getElementById('header-mode-toggle');
+    if (loginLink) loginLink.setAttribute('href', loginHref);
+    if (regLink) regLink.setAttribute('href', registerHref);
+    if (hdrToggle) {
+      hdrToggle.setAttribute('href', activeAuthMode === 'register' ? loginHref : registerHref);
+    }
   }
 
   function savePrefillIdentifier(val) {
@@ -126,6 +142,13 @@
       age -= 1;
     }
     return age;
+  }
+
+  function triggerEnterAnimation(el) {
+    if (!el) return;
+    el.classList.remove('is-entering');
+    void el.offsetWidth;
+    el.classList.add('is-entering');
   }
 
   function setFieldState(inputEl, feedbackEl, state, message = '', wrapperEl = null) {
@@ -379,7 +402,132 @@
   }
 
   /* ==========================================================================
-     PÁGINA DE LOGIN (/entrar/)
+     TRANSITÃO SPA EM TEMPO REAL ENTRE ENTRAR <-> CRIAR CONTA (SEM RELOAD)
+     ========================================================================== */
+  function setAuthMode(mode, { pushHistory = true, prefillValue = '', resetSubView = false } = {}) {
+    const portalRoot = document.getElementById('auth-portal-root');
+    const loginPane = document.getElementById('auth-pane-login');
+    const regPane = document.getElementById('auth-pane-register');
+    if (!portalRoot || !loginPane || !regPane) return;
+
+    const targetMode = mode === 'register' ? 'register' : 'login';
+    const previousMode = activeAuthMode;
+    activeAuthMode = targetMode;
+
+    const alertBox = document.getElementById('auth-inline-alert');
+    hideInlineAlert(alertBox);
+
+    // Transfere identificador já digitado entre Login e Registo sem perder dados
+    const loginIdentEl = document.getElementById('login-identifier');
+    const regEmailEl = document.getElementById('reg-email');
+    const regPhoneEl = document.getElementById('reg-telemovel');
+    const carried = prefillValue || (
+      previousMode === 'login' && targetMode === 'register'
+        ? (loginIdentEl?.value || '').trim()
+        : previousMode === 'register' && targetMode === 'login'
+          ? (regEmailEl?.value || regPhoneEl?.value || '').trim()
+          : ''
+    );
+
+    if (carried) {
+      if (targetMode === 'register') {
+        if (carried.includes('@') && regEmailEl && !regEmailEl.value) {
+          regEmailEl.value = carried.toLowerCase();
+        } else if (!carried.includes('@') && regPhoneEl && !regPhoneEl.value) {
+          regPhoneEl.value = formatAngolaPhoneDisplay(carried);
+        }
+      } else if (loginIdentEl && !loginIdentEl.value) {
+        loginIdentEl.value = carried;
+      }
+    }
+
+    // Atualiza Switcher deslizante
+    const modeSwitch = document.getElementById('auth-mode-switch');
+    const switchLogin = document.getElementById('switch-to-login-link');
+    const switchReg = document.getElementById('switch-to-register-link');
+    if (modeSwitch) modeSwitch.setAttribute('data-active-mode', targetMode);
+    if (switchLogin) {
+      switchLogin.classList.toggle('is-active', targetMode === 'login');
+      switchLogin.setAttribute('aria-current', targetMode === 'login' ? 'page' : 'false');
+    }
+    if (switchReg) {
+      switchReg.classList.toggle('is-active', targetMode === 'register');
+      switchReg.setAttribute('aria-current', targetMode === 'register' ? 'page' : 'false');
+    }
+
+    // Atualiza botão no Header
+    const hdrToggle = document.getElementById('header-mode-toggle');
+    if (hdrToggle) {
+      if (targetMode === 'register') {
+        hdrToggle.textContent = 'Já tenho conta';
+        hdrToggle.setAttribute('data-auth-switch', 'login');
+        hdrToggle.setAttribute('href', appendNextQuery('/entrar/'));
+      } else {
+        hdrToggle.textContent = 'Criar Conta';
+        hdrToggle.setAttribute('data-auth-switch', 'register');
+        hdrToggle.setAttribute('href', appendNextQuery('/registar/'));
+      }
+    }
+
+    // Alterna painéis com transição em tempo real
+    if (targetMode === 'register') {
+      loginPane.classList.add('hidden');
+      regPane.classList.remove('hidden');
+      triggerEnterAnimation(regPane);
+    } else {
+      regPane.classList.add('hidden');
+      loginPane.classList.remove('hidden');
+      if (resetSubView && typeof loginSubViewSwitch === 'function') {
+        loginSubViewSwitch('password');
+      }
+      triggerEnterAnimation(loginPane);
+    }
+
+    // Alterna Painel Esquerdo (Brand Showcase) em tempo real
+    document.querySelectorAll('.brand-state[data-brand-mode]').forEach((el) => {
+      const isMatch = el.getAttribute('data-brand-mode') === targetMode;
+      el.classList.toggle('hidden', !isMatch);
+      el.classList.toggle('is-active', isMatch);
+      if (isMatch) triggerEnterAnimation(el);
+    });
+
+    // Atualiza título e URL sem recarregar a página
+    const brandName = document.querySelector('[data-brand-name]')?.textContent?.trim() || 'Ango_Ifood';
+    document.title = `${targetMode === 'register' ? 'Criar Conta' : 'Entrar'} — ${brandName}`;
+
+    if (pushHistory && window.history && typeof window.history.pushState === 'function') {
+      const targetUrl = appendNextQuery(targetMode === 'register' ? '/registar/' : '/entrar/');
+      if (window.location.pathname !== (targetMode === 'register' ? '/registar/' : '/entrar/')) {
+        window.history.pushState({ authMode: targetMode }, '', targetUrl);
+      }
+    }
+  }
+
+  function initSpaModeSwitcher() {
+    const portalRoot = document.getElementById('auth-portal-root');
+    if (!portalRoot) return;
+
+    const initial = portalRoot.getAttribute('data-initial-mode') === 'register' ? 'register' : 'login';
+    activeAuthMode = initial;
+    propagateNextLinks();
+
+    document.addEventListener('click', (e) => {
+      const switcher = e.target.closest('[data-auth-switch]');
+      if (!switcher) return;
+      e.preventDefault();
+      const target = switcher.getAttribute('data-auth-switch');
+      setAuthMode(target, { pushHistory: true, resetSubView: target === 'login' });
+    });
+
+    window.addEventListener('popstate', (e) => {
+      const fromState = e.state?.authMode;
+      const mode = fromState || (window.location.pathname.includes('registar') ? 'register' : 'login');
+      setAuthMode(mode, { pushHistory: false });
+    });
+  }
+
+  /* ==========================================================================
+     PAINEL DE LOGIN (/entrar/)
      ========================================================================== */
   function initLoginPage() {
     const formPwd = document.getElementById('form-login-password');
@@ -411,6 +559,7 @@
       [viewPwd, viewOtp, viewForgot].forEach((v) => v && v.classList.add('hidden'));
       if (mode === 'otp') {
         viewOtp.classList.remove('hidden');
+        triggerEnterAnimation(viewOtp);
         const currentIdent = identInput.value.trim();
         const otpEmail = document.getElementById('otp-login-email');
         if (currentIdent.includes('@') && otpEmail && !otpEmail.value) {
@@ -419,6 +568,7 @@
         otpEmail?.focus();
       } else if (mode === 'forgot') {
         viewForgot.classList.remove('hidden');
+        triggerEnterAnimation(viewForgot);
         const currentIdent = identInput.value.trim();
         const forgotEmail = document.getElementById('forgot-email');
         if (currentIdent.includes('@') && forgotEmail && !forgotEmail.value) {
@@ -427,9 +577,11 @@
         forgotEmail?.focus();
       } else {
         viewPwd.classList.remove('hidden');
+        triggerEnterAnimation(viewPwd);
         identInput.focus();
       }
     }
+    loginSubViewSwitch = switchView;
 
     document.getElementById('btn-open-otp-login')?.addEventListener('click', () => switchView('otp'));
     document.getElementById('btn-open-forgot')?.addEventListener('click', () => switchView('forgot'));
@@ -482,10 +634,7 @@
             actions: [
               {
                 label: 'Criar conta com estes dados',
-                onClick: () => {
-                  savePrefillIdentifier(ident);
-                  window.location.href = appendNextQuery('/registar/');
-                },
+                onClick: () => setAuthMode('register', { pushHistory: true, prefillValue: ident }),
               },
             ],
           });
@@ -495,14 +644,8 @@
             title: 'Defina uma palavra-passe para esta conta',
             message: detail,
             actions: [
-              {
-                label: 'Definir palavra-passe por E-mail',
-                onClick: () => switchView('forgot'),
-              },
-              {
-                label: 'Entrar com Código OTP',
-                onClick: () => switchView('otp'),
-              },
+              { label: 'Definir palavra-passe por E-mail', onClick: () => switchView('forgot') },
+              { label: 'Entrar com Código OTP', onClick: () => switchView('otp') },
             ],
           });
         } else if (code === 'credenciais_invalidas') {
@@ -511,19 +654,10 @@
             type: 'error',
             title: 'Palavra-passe incorreta',
             message: detail,
-            actions: [
-              {
-                label: 'Recuperar palavra-passe',
-                onClick: () => switchView('forgot'),
-              },
-            ],
+            actions: [{ label: 'Recuperar palavra-passe', onClick: () => switchView('forgot') }],
           });
         } else {
-          showInlineAlert(alertBox, {
-            type: 'error',
-            title: 'Falha ao iniciar sessão',
-            message: detail,
-          });
+          showInlineAlert(alertBox, { type: 'error', title: 'Falha ao iniciar sessão', message: detail });
         }
       } finally {
         setButtonLoading(btnPwdLogin, false, 'A entrar...', 'Entrar na Conta');
@@ -570,9 +704,8 @@
         if (res.tokens) {
           await completeSessionAndRedirect(res, 'E-mail confirmado com sucesso!');
         } else {
-          savePrefillIdentifier(activeOtpEmail);
           if (window.UI) window.UI.toast('E-mail verificado! Conclua o seu registo.', 'info');
-          window.location.href = appendNextQuery('/registar/');
+          setAuthMode('register', { pushHistory: true, prefillValue: activeOtpEmail });
         }
       } catch (err) {
         const msg = err?.data?.detalhe || err.message || 'Código inválido ou expirado.';
@@ -587,9 +720,7 @@
       }
     };
 
-    const otpGroup = initOtpGroup('otp-login-digits', (code) => {
-      verifyOtpLogin(code);
-    });
+    const otpGroup = initOtpGroup('otp-login-digits', (code) => verifyOtpLogin(code));
 
     async function sendLoginOtp(email) {
       hideInlineAlert(alertBox);
@@ -650,9 +781,7 @@
     const btnForgotSubmit = document.getElementById('btn-forgot-submit');
     const btnForgotResend = document.getElementById('btn-forgot-resend');
     const forgotCooldown = createCooldownController(btnForgotResend, 60);
-    const forgotOtpGroup = initOtpGroup('forgot-otp-digits', () => {
-      forgotNewPwd?.focus();
-    });
+    const forgotOtpGroup = initOtpGroup('forgot-otp-digits', () => forgotNewPwd?.focus());
     let activeForgotEmail = '';
 
     async function sendForgotOtp(email) {
@@ -752,7 +881,7 @@
   }
 
   /* ==========================================================================
-     PÁGINA DE REGISTO EM 2 PASSOS (/registar/)
+     PAINEL DE REGISTO EM 2 PASSOS (/registar/)
      ========================================================================== */
   function initRegisterPage() {
     const form = document.getElementById('form-register');
@@ -787,8 +916,8 @@
     const btnBack = document.getElementById('btn-reg-back');
     const btnEditStep1 = document.getElementById('btn-reg-edit-step1');
     const btnSubmit = document.getElementById('btn-reg-submit');
+    const rolePreviewEl = document.getElementById('reg-role-preview');
 
-    // Pre-preenchimento vindo do login caso utilizador tenha clicado em "Criar conta"
     const prefill = consumePrefillIdentifier();
     if (prefill) {
       if (prefill.includes('@') && !emailInput.value) {
@@ -798,7 +927,6 @@
       }
     }
 
-    // Limite máximo de 18 anos no seletor de data
     if (dobInput) {
       dobInput.max = getMaxDobDate();
     }
@@ -811,26 +939,52 @@
       upper: document.getElementById('rule-upper'),
     });
 
-    // Cartões de papel com feedback acessível
-    const roleCards = document.querySelectorAll('#role-selector-cards .role-card');
-    function syncRoleCards() {
-      roleCards.forEach((card) => {
-        const radio = card.querySelector('input[type="radio"]');
-        card.classList.toggle('is-selected', Boolean(radio && radio.checked));
-      });
-    }
-    roleCards.forEach((card) => {
-      const radio = card.querySelector('input[type="radio"]');
-      radio?.addEventListener('change', syncRoleCards);
-      card.addEventListener('click', syncRoleCards);
-    });
-    syncRoleCards();
-
     function getSelectedRole() {
       return form.querySelector('input[name="tipo_utilizador"]:checked')?.value || 'CLIENTE';
     }
 
-    // Formatação ao vivo de telemóvel angolano
+    // Cartões de papel à prova de falhas (clique + change + delegação + preview ao vivo)
+    const roleContainer = document.getElementById('role-selector-cards');
+    const roleCards = Array.from(document.querySelectorAll('#role-selector-cards .role-card'));
+
+    function syncRoleCards() {
+      const selectedRole = getSelectedRole();
+      roleCards.forEach((card) => {
+        const radio = card.querySelector('input[type="radio"]');
+        const isChecked = Boolean(radio && radio.checked);
+        card.classList.toggle('is-selected', isChecked);
+        card.setAttribute('aria-checked', isChecked ? 'true' : 'false');
+      });
+
+      if (rolePreviewEl) {
+        rolePreviewEl.setAttribute('data-role-theme', selectedRole);
+        rolePreviewEl.innerHTML = ROLE_DESCRIPTIONS[selectedRole] || ROLE_DESCRIPTIONS.CLIENTE;
+      }
+      if (btnNext) {
+        btnNext.textContent = `Continuar como ${ROLE_ACTION_NAME[selectedRole] || 'Cliente'} →`;
+      }
+      if (btnSubmit && !btnSubmit.disabled) {
+        btnSubmit.textContent = `Criar Conta de ${ROLE_ACTION_NAME[selectedRole] || 'Cliente'} e Entrar`;
+      }
+    }
+
+    roleContainer?.addEventListener('click', (e) => {
+      const card = e.target.closest('.role-card');
+      if (!card) return;
+      const radio = card.querySelector('input[type="radio"]');
+      if (radio && !radio.checked) {
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      syncRoleCards();
+    });
+
+    roleCards.forEach((card) => {
+      const radio = card.querySelector('input[type="radio"]');
+      radio?.addEventListener('change', syncRoleCards);
+    });
+    syncRoleCards();
+
     phoneInput?.addEventListener('input', () => {
       const formatted = formatAngolaPhoneDisplay(phoneInput.value);
       if (phoneInput.value !== formatted) {
@@ -939,13 +1093,16 @@
         }
         step1El.classList.add('hidden');
         step2El.classList.remove('hidden');
+        triggerEnterAnimation(step2El);
         pill1.classList.remove('is-active');
         pill1.classList.add('is-done');
         pill2.classList.add('is-active');
+        syncRoleCards();
         dobInput?.focus();
       } else {
         step2El.classList.add('hidden');
         step1El.classList.remove('hidden');
+        triggerEnterAnimation(step1El);
         pill2.classList.remove('is-active');
         pill1.classList.remove('is-done');
         pill1.classList.add('is-active');
@@ -1002,10 +1159,12 @@
         return;
       }
 
+      const selectedRole = getSelectedRole();
+      const defaultSubmitLabel = `Criar Conta de ${ROLE_ACTION_NAME[selectedRole] || 'Cliente'} e Entrar`;
       const email = emailInput.value.trim().toLowerCase();
       const telemovelNorm = phoneInput.value.trim() ? normalizeAngolaPhoneForApi(phoneInput.value) : '';
       const payload = {
-        tipo_utilizador: getSelectedRole(),
+        tipo_utilizador: selectedRole,
         nome: nomeInput.value.trim(),
         email,
         data_nascimento: dobInput.value,
@@ -1018,7 +1177,7 @@
         payload.telemovel = telemovelNorm;
       }
 
-      setButtonLoading(btnSubmit, true, 'A criar a sua conta...', 'Criar Conta e Entrar');
+      setButtonLoading(btnSubmit, true, 'A criar a sua conta...', defaultSubmitLabel);
       try {
         const res = await window.API.post('/api/v1/auth/complete-registration/', payload, { skipAuth: true });
         await completeSessionAndRedirect(res, 'Conta criada com sucesso! Bem-vindo ao Ango_Ifood.');
@@ -1038,10 +1197,7 @@
             actions: [
               {
                 label: 'Entrar com este e-mail',
-                onClick: () => {
-                  savePrefillIdentifier(email);
-                  window.location.href = appendNextQuery('/entrar/');
-                },
+                onClick: () => setAuthMode('login', { pushHistory: true, prefillValue: email, resetSubView: true }),
               },
             ],
           });
@@ -1056,10 +1212,7 @@
             actions: [
               {
                 label: 'Entrar com este telemóvel',
-                onClick: () => {
-                  savePrefillIdentifier(telemovelNorm || phoneInput.value.trim());
-                  window.location.href = appendNextQuery('/entrar/');
-                },
+                onClick: () => setAuthMode('login', { pushHistory: true, prefillValue: telemovelNorm || phoneInput.value.trim(), resetSubView: true }),
               },
             ],
           });
@@ -1075,7 +1228,7 @@
           showInlineAlert(alertBox, { type: 'error', title: 'Não foi possível concluir o registo', message: detail });
         }
       } finally {
-        setButtonLoading(btnSubmit, false, 'A criar a sua conta...', 'Criar Conta e Entrar');
+        setButtonLoading(btnSubmit, false, 'A criar a sua conta...', defaultSubmitLabel);
       }
     });
   }
@@ -1099,7 +1252,6 @@
     }
   }
 
-  // Callback Google Sign-In
   window.handleGoogleCredentialResponse = async (response) => {
     if (!response || !response.credential) return;
     const alertBox = document.getElementById('auth-inline-alert');
@@ -1119,7 +1271,7 @@
   };
 
   document.addEventListener('DOMContentLoaded', () => {
-    propagateNextLinks();
+    initSpaModeSwitcher();
     initSessionBanner('already-auth-banner');
     initLoginPage();
     initRegisterPage();
