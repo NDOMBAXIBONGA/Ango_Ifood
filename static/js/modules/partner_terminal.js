@@ -294,8 +294,15 @@
     document.body.addEventListener('click', () => window.AudioAlert.ensureContext(), { once: true });
 
     refreshKds();
-    pollTimer = setInterval(refreshKds, 4000);
-    slaTimer = setInterval(updateSlaCountdownsInPlace, 1000);
+    pollTimer = setInterval(() => {
+      if (!document.hidden) refreshKds();
+    }, 4000);
+    slaTimer = setInterval(() => {
+      if (!document.hidden) updateSlaCountdownsInPlace();
+    }, 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshKds();
+    });
 
     window.addEventListener('beforeunload', () => {
       if (pollTimer) clearInterval(pollTimer);

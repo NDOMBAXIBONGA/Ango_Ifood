@@ -437,6 +437,31 @@ class OrderStateMachineManager:
         """
         pedido_id_str = str(pedido.id)
 
+        def _disparar_task_segura(task_fn: Any, *, args: list[Any] | None = None, kwargs: dict[str, Any] | None = None) -> None:
+            """Dispara tarefas Celery de forma resiliente sem bloquear nem derrubar pedidos HTTP se o broker estiver offline."""
+            try:
+                from django.conf import settings as django_settings
+                # Se não houver REDIS_URL real configurado e não estiver em eager mode, evita hang de conexão no broker
+                redis_url = getattr(django_settings, "REDIS_URL", None)
+                always_eager = bool(getattr(django_settings, "CELERY_TASK_ALWAYS_EAGER", False))
+                if not always_eager and (
+                    not redis_url
+                    or str(redis_url).startswith("redis://127.0.0.1")
+                    or str(redis_url).startswith("redis://localhost")
+                ):
+                    return
+                task_fn.apply_async(
+                    args=args or [],
+                    kwargs=kwargs or {},
+                    retry=False,
+                )
+            except Exception as task_exc:
+                logger.warning(
+                    "Aviso: tarefa assíncrona %s não agendada (broker indisponível): %s",
+                    getattr(task_fn, "name", str(task_fn)),
+                    task_exc,
+                )
+
         def _executar_pos_commit() -> None:
             # 1. Sinal genérico de transição concluída
             signals.order_state_transitioned.send(
@@ -449,11 +474,24 @@ class OrderStateMachineManager:
                 dados_adicionais=dados_adicionais,
             )
 
+            # 1b. Difusão instantânea em tempo real via Django Channels WebSockets
+            try:
+                from apps.logistics.realtime import broadcast_order_realtime
+                broadcast_order_realtime(
+                    pedido_id=pedido_id_str,
+                    estado=novo_estado,
+                    event="order.status_updated",
+                    extra={"estado_anterior": estado_anterior, "ator": ator},
+                )
+            except Exception as rt_exc:
+                logger.debug("Aviso broadcast realtime pedido %s: %s", pedido_id_str, rt_exc)
+
             # 2. Efeitos secundários específicos por estado de destino (Secção 5 e 6.7)
             if novo_estado == Pedido.EstadoPedido.AGUARDA_PARCEIRO:
                 # Inicia o timer de aceitação pelo parceiro comercial (SLA de 3 min / 180s - Secção 8)
                 signals.order_awaiting_partner.send(sender=cls, pedido=pedido, evento=evento)
-                iniciar_timer_aceitacao_parceiro.apply_async(
+                _disparar_task_segura(
+                    iniciar_timer_aceitacao_parceiro,
                     args=[pedido_id_str],
                     kwargs={"timeout_segundos": 180},
                 )
@@ -461,7 +499,10 @@ class OrderStateMachineManager:
             elif novo_estado == Pedido.EstadoPedido.ACEITE:
                 # Inicia o motor de despacho logístico para matching de estafetas (RN-090)
                 signals.order_accepted.send(sender=cls, pedido=pedido, evento=evento)
-                iniciar_motor_despacho_logistico.delay(pedido_id=pedido_id_str)
+                _disparar_task_segura(
+                    iniciar_motor_despacho_logistico,
+                    kwargs={"pedido_id": pedido_id_str},
+                )
 
             elif novo_estado == Pedido.EstadoPedido.EM_PREPARACAO:
                 # Notifica cliente e atualiza previsões de cozinha
@@ -470,7 +511,10 @@ class OrderStateMachineManager:
             elif novo_estado == Pedido.EstadoPedido.PRONTO:
                 # Notifica o estafeta para levantamento imediato na loja
                 signals.order_ready_for_pickup.send(sender=cls, pedido=pedido, evento=evento)
-                notificar_estafeta_pronto_recolha.delay(pedido_id=pedido_id_str)
+                _disparar_task_segura(
+                    notificar_estafeta_pronto_recolha,
+                    kwargs={"pedido_id": pedido_id_str},
+                )
 
             elif novo_estado == Pedido.EstadoPedido.RECOLHIDO:
                 # Notifica cliente que o pedido está a caminho
@@ -487,19 +531,28 @@ class OrderStateMachineManager:
             elif novo_estado == Pedido.EstadoPedido.CONCLUIDO:
                 # Desencadeia lançamentos no Livro Razão Ledger de dupla entrada (Secção 7.3, RN-150)
                 signals.order_completed.send(sender=cls, pedido=pedido, evento=evento)
-                processar_liquidacao_ledger_pedido.delay(pedido_id=pedido_id_str)
+                _disparar_task_segura(
+                    processar_liquidacao_ledger_pedido,
+                    kwargs={"pedido_id": pedido_id_str},
+                )
 
             elif novo_estado == Pedido.EstadoPedido.CANCELADO:
                 # Desencadeia estorno/reembolso no gateway e no livro razão (RN-066)
                 signals.order_cancelled.send(sender=cls, pedido=pedido, evento=evento)
                 motivo = str(dados_adicionais.get("motivo", "Cancelado pelo cliente/sistema"))
-                processar_estorno_cancelamento_pedido.delay(pedido_id=pedido_id_str, motivo=motivo)
+                _disparar_task_segura(
+                    processar_estorno_cancelamento_pedido,
+                    kwargs={"pedido_id": pedido_id_str, "motivo": motivo},
+                )
 
             elif novo_estado == Pedido.EstadoPedido.REJEITADO:
                 # Desencadeia estorno/reembolso e notificação ao cliente (RN-070)
                 signals.order_rejected.send(sender=cls, pedido=pedido, evento=evento)
                 motivo = str(dados_adicionais.get("motivo", "Rejeitado pelo parceiro ou timeout de aceitação"))
-                processar_estorno_cancelamento_pedido.delay(pedido_id=pedido_id_str, motivo=motivo)
+                _disparar_task_segura(
+                    processar_estorno_cancelamento_pedido,
+                    kwargs={"pedido_id": pedido_id_str, "motivo": motivo},
+                )
 
             elif novo_estado == Pedido.EstadoPedido.FALHA_ENTREGA:
                 # Falha operacional no trajeto; aciona suporte e reversão logística

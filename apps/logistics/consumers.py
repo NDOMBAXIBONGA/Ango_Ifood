@@ -612,3 +612,11 @@ class TrackingEntregaConsumer(AsyncJsonWebsocketConsumer):
             "timestamp": event.get("timestamp"),
         })
 
+    async def order_status_updated(self, event):
+        """Notifica imediatamente mudanças de estado do pedido/entrega na sala."""
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        await self.send_json({
+            "tipo": "estado_atualizado",
+            **data,
+        })
+

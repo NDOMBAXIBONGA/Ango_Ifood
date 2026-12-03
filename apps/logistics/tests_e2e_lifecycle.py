@@ -1,0 +1,355 @@
+"""
+Testes End-to-End do Ciclo Completo de Entrega e Atualização em Tempo Real.
+Valida toda a cadeia ponta a ponta:
+  Cliente (Checkout) -> Parceiro (KDS Accept & Ready) -> Despacho/Radar ->
+  Estafeta (Accept, Concorrência 409, Arrive Store, Pickup, GPS, Arrive Client, Verify PIN) ->
+  Liquidação Financeira (Carteira + Ledger) -> Rastreio Dinâmico (ETA/Distância) ->
+  WebSockets em Tempo Real (ASGI JwtAuthMiddlewareStack + broadcast_order_realtime).
+"""
+from __future__ import annotations
+
+from datetime import time
+from decimal import Decimal
+from unittest.mock import patch
+
+from asgiref.sync import async_to_sync
+from channels.testing import WebsocketCommunicator
+from django.contrib.auth import get_user_model
+from django.contrib.gis.geos import Point
+from django.core.cache import cache
+from django.test import TransactionTestCase
+from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from apps.accounts.models import Morada
+from apps.catalog.models import CategoriaItem, HorarioFuncionamento, ItemMenu, ParceiroLoja
+from apps.finance.models import LivroRazaoLedger
+from apps.logistics.models import Entrega, Estafeta
+from apps.logistics.realtime import broadcast_order_realtime
+from apps.orders.models import EventoPedido, Pedido
+from config.asgi import application as asgi_application
+
+User = get_user_model()
+
+
+class EndToEndDeliveryLifecycleTest(TransactionTestCase):
+    """Testa o fluxo completo de entrega de ponta a ponta sem erros, atrasos ou inconsistências."""
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.cliente = User.objects.create_user(
+            email="cliente.e2e@angola.ao",
+            telemovel="+244923100001",
+            password="Password123!",
+            nome="Cliente E2E",
+            tipo_utilizador="CLIENTE",
+        )
+        self.morada = Morada.objects.create(
+            utilizador=self.cliente,
+            texto_endereco="Rua Rainha Ginga 100, Ingombota, Luanda",
+            geolocalizacao=Point(13.2350, -8.8150, srid=4326),
+        )
+
+        self.parceiro_user = User.objects.create_user(
+            email="parceiro.e2e@angola.ao",
+            telemovel="+244923100002",
+            password="Password123!",
+            nome="Dono Restaurante E2E",
+            tipo_utilizador="PARCEIRO",
+        )
+        self.loja = ParceiroLoja.objects.create(
+            proprietario=self.parceiro_user,
+            nome="Churrasqueira Luanda E2E",
+            nif="5401999888",
+            morada_texto="Av. 4 de Fevereiro, Marginal, Luanda",
+            geolocalizacao=Point(13.2343, -8.8368, srid=4326),
+            estado=ParceiroLoja.EstadoLoja.ATIVO,
+            raio_entrega_km=Decimal("10.00"),
+            comissao_percentagem=Decimal("20.00"),
+        )
+        self.categoria = CategoriaItem.objects.create(loja=self.loja, nome="Grelhados")
+        for dia in range(7):
+            HorarioFuncionamento.objects.create(
+                loja=self.loja,
+                dia_semana=dia,
+                hora_abertura=time(0, 0),
+                hora_fecho=time(23, 59),
+            )
+        self.item = ItemMenu.objects.create(
+            categoria=self.categoria,
+            nome="Frango no Churrasco",
+            preco=350000,
+        )
+
+        self.estafeta1_user = User.objects.create_user(
+            email="estafeta1.e2e@angola.ao",
+            telemovel="+244923100003",
+            password="Password123!",
+            nome="Estafeta Rápido",
+            tipo_utilizador="ESTAFETA",
+        )
+        self.estafeta1 = Estafeta.objects.create(
+            utilizador=self.estafeta1_user,
+            tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
+            status_onboarding=Estafeta.StatusOnboarding.APROVADO,
+            is_online=True,
+            ultima_geolocalizacao=Point(13.2340, -8.8360, srid=4326),
+            saldo_carteira=0,
+        )
+
+        self.estafeta2_user = User.objects.create_user(
+            email="estafeta2.e2e@angola.ao",
+            telemovel="+244923100004",
+            password="Password123!",
+            nome="Estafeta Concorrente",
+            tipo_utilizador="ESTAFETA",
+        )
+        self.estafeta2 = Estafeta.objects.create(
+            utilizador=self.estafeta2_user,
+            tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
+            status_onboarding=Estafeta.StatusOnboarding.APROVADO,
+            is_online=True,
+            ultima_geolocalizacao=Point(13.2345, -8.8365, srid=4326),
+            saldo_carteira=0,
+        )
+
+        self.client_api = APIClient()
+        self.partner_api = APIClient()
+        self.courier1_api = APIClient()
+        self.courier2_api = APIClient()
+        self.client_api.force_authenticate(user=self.cliente)
+        self.partner_api.force_authenticate(user=self.parceiro_user)
+        self.courier1_api.force_authenticate(user=self.estafeta1_user)
+        self.courier2_api.force_authenticate(user=self.estafeta2_user)
+
+    def _criar_pedido_via_checkout(self) -> tuple[Pedido, Entrega]:
+        prev_resp = self.client_api.post(
+            "/api/v1/orders/checkout/preview/",
+            {
+                "loja_id": str(self.loja.id),
+                "morada_id": str(self.morada.id),
+                "itens": [{"item_id": str(self.item.id), "quantidade": 2}],
+                "gorjeta_estafeta": 50000,
+            },
+            format="json",
+        )
+        self.assertEqual(prev_resp.status_code, 200, prev_resp.content)
+        id_cotacao = prev_resp.data["id_cotacao"]
+
+        conf_resp = self.client_api.post(
+            "/api/v1/orders/checkout/confirm/",
+            {
+                "id_cotacao": id_cotacao,
+                "metodo_pagamento_id": "CARTEIRA_DIGITAL",
+            },
+            format="json",
+        )
+        self.assertEqual(conf_resp.status_code, 201, conf_resp.content)
+        pedido_id = conf_resp.data["pedido"]["id"]
+        pedido = Pedido.objects.get(pk=pedido_id)
+        entrega = Entrega.objects.get(pedido=pedido)
+        return pedido, entrega
+
+    def test_ciclo_completo_entrega_cliente_parceiro_estafeta_ledger(self) -> None:
+        # 1. Cliente faz o pedido no Checkout
+        pedido, entrega = self._criar_pedido_via_checkout()
+        self.assertEqual(pedido.estado, Pedido.EstadoPedido.AGUARDA_PARCEIRO)
+        self.assertEqual(entrega.estado_logistico, Entrega.EstadoEntrega.PENDENTE)
+        self.assertEqual(len(entrega.pin_entrega), 4)
+
+        # 2. Parceiro vê o pedido no Terminal KDS
+        kds_resp = self.partner_api.get("/api/v1/partner/store/orders/")
+        self.assertEqual(kds_resp.status_code, 200)
+        kds_ids = [o["pedido_id"] for o in kds_resp.data]
+        self.assertIn(str(pedido.id), kds_ids)
+        kds_item = next(o for o in kds_resp.data if o["pedido_id"] == str(pedido.id))
+        self.assertIn("entrega", kds_item)
+        self.assertFalse(kds_item["entrega"]["estafeta_atribuido"])
+
+        # 3. Parceiro aceita o pedido -> EM_PREPARACAO
+        acc_resp = self.partner_api.post(
+            f"/api/v1/partner/store/orders/{pedido.id}/accept/",
+            {"tempo_preparacao_minutos": 20},
+            format="json",
+        )
+        self.assertEqual(acc_resp.status_code, 200, acc_resp.content)
+        pedido.refresh_from_db()
+        self.assertEqual(pedido.estado, Pedido.EstadoPedido.EM_PREPARACAO)
+
+        # 4. Parceiro marca pedido como PRONTO para recolha
+        ready_resp = self.partner_api.post(
+            f"/api/v1/partner/store/orders/{pedido.id}/ready/",
+            {},
+            format="json",
+        )
+        self.assertEqual(ready_resp.status_code, 200, ready_resp.content)
+        pedido.refresh_from_db()
+        self.assertEqual(pedido.estado, Pedido.EstadoPedido.PRONTO)
+
+        # 5. Estafeta 1 vê a corrida disponível no Radar (prioridade PRONTO)
+        radar_resp = self.courier1_api.get("/api/v1/logistics/trips/available/")
+        self.assertEqual(radar_resp.status_code, 200)
+        self.assertGreaterEqual(len(radar_resp.data), 1)
+        self.assertEqual(radar_resp.data[0]["pedido_id"], str(pedido.id))
+        self.assertEqual(radar_resp.data[0]["estado_pedido"], Pedido.EstadoPedido.PRONTO)
+
+        # 6. Estafeta 1 aceita a corrida atomicamente
+        trip_acc = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
+        self.assertEqual(trip_acc.status_code, 200, trip_acc.content)
+        self.assertTrue(trip_acc.data["sucesso"])
+
+        # Estafeta 2 tenta aceitar a mesma corrida -> 409 CONFLICT (proteção anti-corrida)
+        trip_acc_dup = self.courier2_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
+        self.assertEqual(trip_acc_dup.status_code, 409)
+        self.assertEqual(trip_acc_dup.data["codigo"], "TRIP_ALREADY_TAKEN")
+
+        # 7. Estafeta 1 chega ao restaurante (RN-089)
+        arr_store = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/arrive-store/", {}, format="json")
+        self.assertEqual(arr_store.status_code, 200)
+        self.assertIsNotNone(arr_store.data["chegada_loja_em"])
+
+        # 8. Estafeta 1 confirma recolha (RN-093) -> EM_TRANSITO
+        pickup_resp = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/pickup/", {}, format="json")
+        self.assertEqual(pickup_resp.status_code, 200, pickup_resp.content)
+        pedido.refresh_from_db()
+        entrega.refresh_from_db()
+        self.assertEqual(pedido.estado, Pedido.EstadoPedido.EM_TRANSITO)
+        self.assertEqual(entrega.estado_logistico, Entrega.EstadoEntrega.EM_TRANSITO)
+
+        # 9. Cliente consulta telemetria de rastreamento em tempo real (ETA dinâmico + PIN)
+        track_resp = self.client_api.get(f"/api/v1/logistics/orders/{pedido.id}/tracking/")
+        self.assertEqual(track_resp.status_code, 200)
+        self.assertTrue(track_resp.data["estafeta"]["atribuido"])
+        self.assertEqual(track_resp.data["pin_entrega"], entrega.pin_entrega)
+        self.assertGreater(track_resp.data["distancia_km"], 0)
+        self.assertGreaterEqual(track_resp.data["eta_minutos"], 2)
+
+        # 10. Estafeta 1 chega ao endereço do cliente (RN-096)
+        arr_cli = self.courier1_api.post(
+            "/api/v1/logistics/delivery/arrive/",
+            {"pedido_id": str(pedido.id), "latitude": -8.8150, "longitude": 13.2350},
+            format="json",
+        )
+        self.assertEqual(arr_cli.status_code, 200)
+        self.assertEqual(arr_cli.data["tolerancia_total_segundos"], 420)
+
+        # ETA dinâmico cai para 1 min à porta do cliente
+        track_at_door = self.client_api.get(f"/api/v1/logistics/orders/{pedido.id}/tracking/")
+        self.assertEqual(track_at_door.data["eta_minutos"], 1)
+
+        # 11. Validação de PIN errado é rejeitada
+        wrong_pin = "0000" if entrega.pin_entrega != "0000" else "9999"
+        bad_pin_resp = self.courier1_api.post(
+            "/api/v1/logistics/delivery/verify-pin/",
+            {"pedido_id": str(pedido.id), "pin_introduzido": wrong_pin},
+            format="json",
+        )
+        self.assertEqual(bad_pin_resp.status_code, 400)
+        self.assertEqual(bad_pin_resp.data["codigo"], "INVALID_PIN")
+
+        # 12. Validação do PIN correto conclui a entrega e liquida carteira + Ledger
+        ok_pin_resp = self.courier1_api.post(
+            "/api/v1/logistics/delivery/verify-pin/",
+            {
+                "pedido_id": str(pedido.id),
+                "pin_introduzido": entrega.pin_entrega,
+                "latitude": -8.8150,
+                "longitude": 13.2350,
+            },
+            format="json",
+        )
+        self.assertEqual(ok_pin_resp.status_code, 200, ok_pin_resp.content)
+        self.assertTrue(ok_pin_resp.data["pin_validado"])
+
+        pedido.refresh_from_db()
+        entrega.refresh_from_db()
+        self.estafeta1.refresh_from_db()
+        self.assertEqual(pedido.estado, Pedido.EstadoPedido.ENTREGUE)
+        self.assertEqual(entrega.estado_logistico, Entrega.EstadoEntrega.ENTREGUE)
+        esperado_estafeta = (pedido.taxa_entrega or 60000) + (pedido.gorjeta_estafeta or 0)
+        self.assertEqual(self.estafeta1.saldo_carteira, esperado_estafeta)
+        self.assertTrue(
+            LivroRazaoLedger.objects.filter(
+                referencia_pedido=pedido,
+                conta_destino=LivroRazaoLedger.ContaContabil.ESTAFETA,
+            ).exists()
+        )
+        self.assertTrue(
+            LivroRazaoLedger.objects.filter(
+                referencia_pedido=pedido,
+                conta_destino=LivroRazaoLedger.ContaContabil.PARCEIRO,
+            ).exists()
+        )
+
+        # Telemetria após entrega indica concluído com ETA 0
+        track_done = self.client_api.get(f"/api/v1/logistics/orders/{pedido.id}/tracking/")
+        self.assertEqual(track_done.data["eta_minutos"], 0)
+        self.assertEqual(track_done.data["distancia_km"], 0.0)
+
+        # Re-submissão de PIN após entrega é bloqueada (idempotência)
+        dup_pin_resp = self.courier1_api.post(
+            "/api/v1/logistics/delivery/verify-pin/",
+            {"pedido_id": str(pedido.id), "pin_introduzido": entrega.pin_entrega},
+            format="json",
+        )
+        self.assertEqual(dup_pin_resp.status_code, 400)
+        self.assertEqual(dup_pin_resp.data["codigo"], "ALREADY_DELIVERED")
+
+    def test_recolha_antecipada_em_preparacao_mantem_auditoria_state_machine(self) -> None:
+        """Se o estafeta recolher enquanto o pedido ainda está em EM_PREPARACAO, o OMS transita corretamente até EM_TRANSITO."""
+        pedido, entrega = self._criar_pedido_via_checkout()
+        self.partner_api.post(
+            f"/api/v1/partner/store/orders/{pedido.id}/accept/",
+            {"tempo_preparacao_minutos": 15},
+            format="json",
+        )
+        self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
+        pickup_resp = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/pickup/", {}, format="json")
+        self.assertEqual(pickup_resp.status_code, 200)
+
+        pedido.refresh_from_db()
+        self.assertEqual(pedido.estado, Pedido.EstadoPedido.EM_TRANSITO)
+        tipos_eventos = set(EventoPedido.objects.filter(pedido=pedido).values_list("tipo_evento", flat=True))
+        self.assertIn(EventoPedido.TipoEvento.ORDER_READY, tipos_eventos)
+        self.assertIn(EventoPedido.TipoEvento.ORDER_PICKED_UP, tipos_eventos)
+        self.assertIn(EventoPedido.TipoEvento.ORDER_IN_TRANSIT, tipos_eventos)
+
+    def test_websocket_jwt_auth_e_broadcast_status_tempo_real(self) -> None:
+        """Valida que JwtAuthMiddlewareStack autentica JWT e que broadcast_order_realtime entrega eventos instantaneamente."""
+        pedido, _entrega = self._criar_pedido_via_checkout()
+        token = str(RefreshToken.for_user(self.cliente).access_token)
+
+        async def _fluxo_ws() -> dict:
+            communicator = WebsocketCommunicator(
+                asgi_application,
+                f"/ws/v1/orders/tracking/{pedido.id}/?token={token}",
+            )
+            connected, _ = await communicator.connect()
+            self.assertTrue(connected, "Cliente autenticado via JWT deve conectar ao WebSocket de rastreio")
+
+            # Consome mensagem inicial de confirmação de conexão
+            first_msg = await communicator.receive_json_from(timeout=3)
+            self.assertEqual(first_msg.get("event"), "connection_established")
+
+            # Emite broadcast de transição de estado
+            from channels.layers import get_channel_layer
+            layer = get_channel_layer()
+            await layer.group_send(
+                f"group_order_tracking_{pedido.id}",
+                {
+                    "type": "order_status_updated",
+                    "data": {
+                        "event": "order.status_updated",
+                        "pedido_id": str(pedido.id),
+                        "estado": Pedido.EstadoPedido.PRONTO,
+                    },
+                },
+            )
+            msg = await communicator.receive_json_from(timeout=3)
+            await communicator.disconnect()
+            return msg
+
+        received = async_to_sync(_fluxo_ws)()
+        self.assertEqual(received["event"], "order.status_updated")
+        self.assertEqual(received["pedido_id"], str(pedido.id))
+        self.assertEqual(received["estado"], Pedido.EstadoPedido.PRONTO)

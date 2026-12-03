@@ -410,7 +410,17 @@
   document.addEventListener('DOMContentLoaded', () => {
     loadActiveDeliveries();
     document.getElementById('btn-sos-incident').onclick = openSosModal;
-    pollTimer = setInterval(loadActiveDeliveries, 6000);
+    pollTimer = setInterval(() => {
+      if (!document.hidden) loadActiveDeliveries();
+    }, 6000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) loadActiveDeliveries();
+    });
+    window.addEventListener('courier:coords', () => {
+      if (activeData && activeData.loja && activeData.cliente) {
+        renderMap(activeData.loja, activeData.cliente);
+      }
+    });
   });
 
   window.addEventListener('beforeunload', () => {

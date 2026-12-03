@@ -32,6 +32,8 @@ from rest_framework.views import APIView
 from apps.finance.models import EventoPedido, LivroRazaoLedger
 from apps.finance.payment_service import PaymentGatewayIntegrationService
 from apps.logistics.models import Entrega, Estafeta
+from apps.logistics.realtime import broadcast_order_realtime
+from apps.logistics.services.routing import calcular_distancia_haversine
 from apps.logistics.serializers import (
     DeliveryArrivalInputSerializer,
     DeliveryReportAbsenceInputSerializer,
@@ -171,6 +173,14 @@ class DeliveryArrivalView(APIView):
             estafeta.id,
             pedido_id,
             tempo_restante,
+        )
+
+        broadcast_order_realtime(
+            pedido_id=pedido_id,
+            estado=entrega.pedido.estado,
+            estado_logistico=entrega.estado_logistico,
+            event="delivery.arrived_at_client",
+            extra={"chegada_cliente_em": entrega.chegada_cliente_em.isoformat()},
         )
 
         return Response(
@@ -396,10 +406,6 @@ class DeliveryVerifyPinView(APIView):
             if not ja_liquidado or ponto_gps_input is not None:
                 estafeta.save(update_fields=["saldo_carteira", "ultima_geolocalizacao"])
 
-            ja_liquidado = LivroRazaoLedger.objects.filter(
-                referencia_pedido=pedido,
-                conta_destino=LivroRazaoLedger.ContaContabil.ESTAFETA,
-            ).exists()
             if not ja_liquidado:
                 if pago_parceiro > 0:
                     try:
@@ -425,6 +431,16 @@ class DeliveryVerifyPinView(APIView):
                         logger.warning("Aviso Ledger Estafeta pedido %s: %s", pedido.id, led_err)
 
             cache.delete(f"delivery:arrived_at:{pedido.id}")
+
+            transaction.on_commit(
+                lambda pid=str(pedido.id), est_p=pedido.estado, est_l=entrega.estado_logistico: broadcast_order_realtime(
+                    pedido_id=pid,
+                    estado=est_p,
+                    estado_logistico=est_l,
+                    event="order.delivered",
+                    extra={"pin_validado": True},
+                )
+            )
 
             return Response(
                 {
@@ -678,6 +694,15 @@ class DeliveryReportAbsenceView(APIView):
                         logger.warning("Aviso Ledger Estafeta (ausência) pedido %s: %s", pedido.id, led_err)
 
             cache.delete(cache_key)
+
+            transaction.on_commit(
+                lambda pid=str(pedido.id), est_p=pedido.estado, est_l=entrega.estado_logistico: broadcast_order_realtime(
+                    pedido_id=pid,
+                    estado=est_p,
+                    estado_logistico=est_l,
+                    event="order.delivery_failed",
+                )
+            )
 
             return Response(
                 {
@@ -1469,6 +1494,11 @@ class CourierActiveTripView(APIView):
 
         entregas_ativas = list(
             Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente")
+            .prefetch_related(
+                "pedido__linhas__item",
+                "pedido__linhas__opcoes_selecionadas__opcao",
+                "pedido__cliente__moradas",
+            )
             .filter(
                 estafeta=estafeta,
                 estado_logistico__in=[
@@ -1496,15 +1526,14 @@ class CourierActiveTripView(APIView):
             or request.query_params.get("pedido_id")
             or ""
         ).strip()
-        entrega_principal = entregas_ativas[0]
+        todas_serializadas = [_serializar_corrida_ativa(e, estafeta) for e in entregas_ativas]
+        payload_principal = dict(todas_serializadas[0])
         if selected_id:
-            for e in entregas_ativas:
-                if str(e.id) == selected_id or str(e.pedido_id) == selected_id:
-                    entrega_principal = e
+            for item_ser in todas_serializadas:
+                if item_ser["entrega_id"] == selected_id or item_ser["pedido_id"] == selected_id:
+                    payload_principal = dict(item_ser)
                     break
 
-        todas_serializadas = [_serializar_corrida_ativa(e, estafeta) for e in entregas_ativas]
-        payload_principal = _serializar_corrida_ativa(entrega_principal, estafeta)
         payload_principal["total_active_trips"] = len(todas_serializadas)
         payload_principal["active_trips"] = todas_serializadas
         return Response(payload_principal, status=status.HTTP_200_OK)
@@ -1532,7 +1561,7 @@ class CourierTripsListView(APIView):
         if not estafeta.is_online:
             return Response([], status=status.HTTP_200_OK)
 
-        pedidos_disponiveis = (
+        pedidos_disponiveis = list(
             Pedido.objects.filter(
                 estado__in=[
                     Pedido.EstadoPedido.PRONTO,
@@ -1540,13 +1569,25 @@ class CourierTripsListView(APIView):
                     Pedido.EstadoPedido.ACEITE,
                 ]
             )
-            .select_related("loja", "cliente")
+            .select_related("loja", "cliente", "entrega_logistica")
+            .prefetch_related("linhas__item", "cliente__moradas")
             .order_by("-data_criacao")[:20]
         )
 
+        # Prioriza pedidos PRONTO no topo do Radar para recolha imediata
+        prioridade_estado = {
+            Pedido.EstadoPedido.PRONTO: 0,
+            Pedido.EstadoPedido.EM_PREPARACAO: 1,
+            Pedido.EstadoPedido.ACEITE: 2,
+        }
+        pedidos_disponiveis.sort(key=lambda p: prioridade_estado.get(p.estado, 9))
+
         trips = []
         for p in pedidos_disponiveis:
-            entrega, _ = Entrega.objects.get_or_create(pedido=p)
+            try:
+                entrega = p.entrega_logistica
+            except Entrega.DoesNotExist:
+                entrega, _ = Entrega.objects.get_or_create(pedido=p)
             if entrega.estado_logistico in (
                 Entrega.EstadoEntrega.ENTREGUE,
                 Entrega.EstadoEntrega.FALHOU,
@@ -1579,9 +1620,8 @@ class CourierTripsListView(APIView):
             lat_loja = float(loja.geolocalizacao.y) if loja and loja.geolocalizacao else -8.8368
             lng_loja = float(loja.geolocalizacao.x) if loja and loja.geolocalizacao else 13.2343
 
-            morada_cliente_obj = (
-                cliente.moradas.order_by("-id").first() if cliente and hasattr(cliente, "moradas") else None
-            )
+            moradas_cli = list(cliente.moradas.all()) if cliente and hasattr(cliente, "moradas") else []
+            morada_cliente_obj = max(moradas_cli, key=lambda m: str(m.id)) if moradas_cli else None
             lat_cliente = (
                 float(morada_cliente_obj.geolocalizacao.y)
                 if morada_cliente_obj and morada_cliente_obj.geolocalizacao
@@ -1598,14 +1638,17 @@ class CourierTripsListView(APIView):
                 or "Rua Rainha Ginga, Ingombota, Luanda"
             )
 
-            dist_km = round((entrega.distancia_metros or 2600) / 1000.0, 1)
+            if entrega.distancia_metros and entrega.distancia_metros > 0:
+                dist_km = round(entrega.distancia_metros / 1000.0, 1)
+            else:
+                dist_km = round(calcular_distancia_haversine(lat_loja, lng_loja, lat_cliente, lng_cliente), 1)
             if dist_km <= 0:
-                dist_km = 2.6
+                dist_km = 0.5
 
             itens_resumo = []
             num_itens = 0
             if hasattr(p, "linhas"):
-                for l_item in p.linhas.select_related("item").all():
+                for l_item in p.linhas.all():
                     q_it = int(l_item.quantidade or 1)
                     num_itens += q_it
                     n_it = l_item.item.nome if l_item.item else "Artigo"
@@ -1720,6 +1763,16 @@ class CourierTripActionView(APIView):
                 entrega.save(update_fields=["estafeta", "estado_logistico", "estado_entrega"])
                 cache.set(f"logistics:offer:{entrega.id}:{estafeta.id}", "ACEITE", timeout=3600)
 
+                transaction.on_commit(
+                    lambda pid=str(entrega.pedido_id), est_p=entrega.pedido.estado, est_l=entrega.estado_logistico, cid=str(estafeta.id): broadcast_order_realtime(
+                        pedido_id=pid,
+                        estado=est_p,
+                        estado_logistico=est_l,
+                        event="delivery.courier_assigned",
+                        extra={"estafeta_id": cid},
+                    )
+                )
+
             entrega.refresh_from_db()
             entregas_ativas_qs = (
                 Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente")
@@ -1808,6 +1861,13 @@ class CourierTripActionView(APIView):
             if not entrega.estafeta_id:
                 entrega.estafeta = estafeta
             entrega.save(update_fields=["chegada_loja_em", "estafeta"])
+            broadcast_order_realtime(
+                pedido_id=str(entrega.pedido_id),
+                estado=entrega.pedido.estado,
+                estado_logistico=entrega.estado_logistico,
+                event="delivery.arrived_at_store",
+                extra={"chegada_loja_em": entrega.chegada_loja_em.isoformat()},
+            )
             return Response(
                 {
                     "sucesso": True,
@@ -1855,12 +1915,24 @@ class CourierTripActionView(APIView):
                 entrega.save()
 
                 try:
+                    if pedido_locked.estado == Pedido.EstadoPedido.ACEITE:
+                        pedido_locked = OrderStateMachineManager.transitar_estado(
+                            pedido_id=str(pedido_locked.id),
+                            novo_estado=Pedido.EstadoPedido.EM_PREPARACAO,
+                            ator=f"estafeta:{estafeta.id}",
+                        ).pedido
+                    if pedido_locked.estado == Pedido.EstadoPedido.EM_PREPARACAO:
+                        pedido_locked = OrderStateMachineManager.transitar_estado(
+                            pedido_id=str(pedido_locked.id),
+                            novo_estado=Pedido.EstadoPedido.PRONTO,
+                            ator=f"estafeta:{estafeta.id}",
+                        ).pedido
                     if pedido_locked.estado == Pedido.EstadoPedido.PRONTO:
-                        OrderStateMachineManager.transitar_estado(
+                        pedido_locked = OrderStateMachineManager.transitar_estado(
                             pedido_id=str(pedido_locked.id),
                             novo_estado=Pedido.EstadoPedido.RECOLHIDO,
                             ator=f"estafeta:{estafeta.id}",
-                        )
+                        ).pedido
                     OrderStateMachineManager.transitar_estado(
                         pedido_id=str(pedido_locked.id),
                         novo_estado=Pedido.EstadoPedido.EM_TRANSITO,
@@ -1869,6 +1941,15 @@ class CourierTripActionView(APIView):
                 except Exception:
                     pedido_locked.estado = Pedido.EstadoPedido.EM_TRANSITO
                     pedido_locked.save(update_fields=["estado"])
+
+                transaction.on_commit(
+                    lambda pid=str(pedido_locked.id): broadcast_order_realtime(
+                        pedido_id=pid,
+                        estado=Pedido.EstadoPedido.EM_TRANSITO,
+                        estado_logistico=Entrega.EstadoEntrega.EM_TRANSITO,
+                        event="order.in_transit",
+                    )
+                )
 
             entrega.refresh_from_db()
             return Response(
@@ -1959,7 +2040,7 @@ class OrderTrackingTelemetryView(APIView):
         try:
             pedido = (
                 Pedido.objects.select_related("loja", "cliente")
-                .prefetch_related("linhas__item")
+                .prefetch_related("linhas__item", "cliente__moradas")
                 .get(pk=pk)
             )
         except Exception:
@@ -1986,7 +2067,8 @@ class OrderTrackingTelemetryView(APIView):
         lng_loja = float(pedido.loja.geolocalizacao.x) if pedido.loja and pedido.loja.geolocalizacao else 13.2343
 
         cliente = pedido.cliente
-        morada_cli = cliente.moradas.order_by("-id").first() if cliente and hasattr(cliente, "moradas") else None
+        moradas_cli = list(cliente.moradas.all()) if cliente and hasattr(cliente, "moradas") else []
+        morada_cli = max(moradas_cli, key=lambda m: str(m.id)) if moradas_cli else None
         lat_cli = float(morada_cli.geolocalizacao.y) if morada_cli and morada_cli.geolocalizacao else -8.8147
         lng_cli = float(morada_cli.geolocalizacao.x) if morada_cli and morada_cli.geolocalizacao else 13.2343
 
@@ -1998,9 +2080,32 @@ class OrderTrackingTelemetryView(APIView):
             Pedido.EstadoPedido.RECOLHIDO,
             Pedido.EstadoPedido.EM_TRANSITO,
         }
-        dist_km = round((entrega.distancia_metros or 2500) / 1000.0, 2)
-        if dist_km <= 0:
-            dist_km = 2.5
+        # Cálculo dinâmico de distância e ETA em tempo real conforme posição GPS e etapa atual
+        if entrega.estado_logistico == Entrega.EstadoEntrega.ENTREGUE or pedido.estado in (
+            Pedido.EstadoPedido.ENTREGUE,
+            Pedido.EstadoPedido.CONCLUIDO,
+        ):
+            dist_km = 0.0
+            eta_minutos_dinamico = 0
+        elif entrega.chegada_cliente_em is not None:
+            dist_km = 0.05
+            eta_minutos_dinamico = 1
+        elif is_atribuido and estafeta and estafeta.ultima_geolocalizacao:
+            if entrega.recolhido_em is not None or entrega.estado_logistico in (
+                Entrega.EstadoEntrega.RECOLHIDO,
+                Entrega.EstadoEntrega.EM_TRANSITO,
+            ):
+                dist_km = round(calcular_distancia_haversine(lat_estafeta, lng_estafeta, lat_cli, lng_cli), 2)
+            else:
+                d_ate_loja = calcular_distancia_haversine(lat_estafeta, lng_estafeta, lat_loja, lng_loja)
+                d_loja_cli = calcular_distancia_haversine(lat_loja, lng_loja, lat_cli, lng_cli)
+                dist_km = round(d_ate_loja + d_loja_cli, 2)
+            eta_minutos_dinamico = max(2, int(round(dist_km * 3.5)) + (0 if entrega.recolhido_em else 3))
+        else:
+            dist_km = round((entrega.distancia_metros or 2500) / 1000.0, 2)
+            if dist_km <= 0:
+                dist_km = round(calcular_distancia_haversine(lat_loja, lng_loja, lat_cli, lng_cli), 2) or 2.5
+            eta_minutos_dinamico = max(5, int(round(dist_km * 4))) if (pedido.estado in estados_em_rota or is_atribuido) else 12
 
         if entrega.estado_logistico == Entrega.EstadoEntrega.ENTREGUE:
             etapa_logistica = "Entregue ao Cliente"
@@ -2095,7 +2200,7 @@ class OrderTrackingTelemetryView(APIView):
                 },
                 "pin_entrega": entrega.pin_entrega if (is_cliente or is_parceiro or is_staff) else None,
                 "distancia_km": dist_km,
-                "eta_minutos": max(5, int(dist_km * 4)) if (pedido.estado in estados_em_rota or is_atribuido) else 12,
+                "eta_minutos": eta_minutos_dinamico,
             },
             status=status.HTTP_200_OK,
         )

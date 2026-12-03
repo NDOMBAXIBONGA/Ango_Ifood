@@ -134,7 +134,8 @@ document.addEventListener('DOMContentLoaded', () => {
       wsBadge.textContent = connected ? '● Ao Vivo (WebSocket)' : '● Atualização Contínua (HTTP)';
     },
     onMessage: (msg) => {
-      if (msg && (msg.latitude !== undefined || msg.lat !== undefined) && markers.estafeta) {
+      if (!msg) return;
+      if ((msg.latitude !== undefined || msg.lat !== undefined) && markers.estafeta) {
         const lat = Number(msg.latitude ?? msg.lat);
         const lng = Number(msg.longitude ?? msg.lng);
         if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
@@ -144,6 +145,17 @@ document.addEventListener('DOMContentLoaded', () => {
             latestTelemetry.estafeta.longitude = lng;
           }
         }
+      }
+      // Atualização instantânea em tempo real (0 ms lag) quando estado do pedido/entrega muda
+      const evt = String(msg.event || msg.tipo || '');
+      if (
+        evt.startsWith('order.')
+        || evt.startsWith('delivery.') && evt !== 'delivery.location_updated'
+        || evt === 'estado_atualizado'
+        || msg.estado !== undefined
+        || msg.estado_logistico !== undefined
+      ) {
+        fetchTelemetry();
       }
     },
     pollFn: fetchTelemetry,

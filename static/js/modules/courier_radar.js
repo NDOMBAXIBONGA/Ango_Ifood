@@ -258,7 +258,12 @@
     document.body.addEventListener('click', () => window.AudioAlert.ensureContext(), { once: true });
 
     pollRadar();
-    pollTimer = setInterval(pollRadar, 4000);
+    pollTimer = setInterval(() => {
+      if (!document.hidden) pollRadar();
+    }, 4000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) pollRadar();
+    });
   });
 
   window.addEventListener('beforeunload', () => {

@@ -329,6 +329,24 @@ class OrderTrackingConsumer(AsyncWebsocketConsumer):
         }
         await self.send(text_data=json.dumps(payload_saida))
 
+    async def order_status_updated(self, event: dict[str, Any]) -> None:
+        """
+        Handler invocado pelo Channel Layer quando o estado do pedido ou da entrega muda.
+        Notifica instantaneamente o cliente/parceiro/estafeta sem aguardar polling HTTP.
+        """
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        payload_saida = {
+            "event": data.get("event", "order.status_updated"),
+            "pedido_id": data.get("pedido_id", self.pedido_id),
+            "estado": data.get("estado"),
+            "estado_logistico": data.get("estado_logistico"),
+            "timestamp": data.get("timestamp", timezone.now().isoformat()),
+        }
+        for k, v in data.items():
+            if k not in payload_saida:
+                payload_saida[k] = v
+        await self.send(text_data=json.dumps(payload_saida))
+
     # ==========================================================================
     # 5. MÉTODOS DE BASE DE DADOS E SEGURANÇA (ASYNC TO SYNC)
     # ==========================================================================

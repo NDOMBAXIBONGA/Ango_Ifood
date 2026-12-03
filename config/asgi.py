@@ -86,10 +86,10 @@ class JwtAuthMiddleware:
                             token = parts[1]
                             break
 
-            # Valida e atribui o utilizador ao scope da conexão WebSocket
+            # Valida e atribui o utilizador ao scope da conexão WebSocket (preserva sessão Django se não houver JWT)
             if token:
                 scope["user"] = await get_user_from_jwt_token(token)
-            else:
+            elif "user" not in scope or scope["user"] is None:
                 scope["user"] = AnonymousUser()
 
         return await self.inner(scope, receive, send)
@@ -99,8 +99,9 @@ def JwtAuthMiddlewareStack(inner):
     """
     Combina a pilha de autenticação padrão (AuthMiddlewareStack) com o JwtAuthMiddleware,
     assegurando suporte simultâneo a sessões tradicionais de backoffice e tokens JWT móveis/web.
+    AuthMiddlewareStack corre primeiro e JwtAuthMiddleware sobrepõe quando um token JWT é fornecido.
     """
-    return JwtAuthMiddleware(AuthMiddlewareStack(inner))
+    return AuthMiddlewareStack(JwtAuthMiddleware(inner))
 
 
 # ==============================================================================

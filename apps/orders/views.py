@@ -803,7 +803,7 @@ class PartnerOrderViewSet(viewsets.ViewSet):
             ]
         pedidos_qs = (
             Pedido.objects.filter(loja=loja, estado__in=estados_kds)
-            .select_related("cliente")
+            .select_related("cliente", "entrega_logistica__estafeta__utilizador")
             .prefetch_related("linhas__item", "linhas__opcoes_selecionadas__opcao")
             .order_by("-data_criacao")[:50]
         )
@@ -844,6 +844,16 @@ class PartnerOrderViewSet(viewsets.ViewSet):
             data_cri = getattr(p, "data_criacao", None) or getattr(p, "criado_em", None) or timezone.now()
             expira_em = data_cri + timezone.timedelta(seconds=sla_total_segundos)
 
+            entrega_obj = getattr(p, "entrega_logistica", None)
+            estafeta_obj = getattr(entrega_obj, "estafeta", None) if entrega_obj else None
+            estafeta_nome = None
+            if estafeta_obj and getattr(estafeta_obj, "utilizador", None):
+                estafeta_nome = (
+                    getattr(estafeta_obj.utilizador, "nome", None)
+                    or getattr(estafeta_obj.utilizador, "email", None)
+                    or "Estafeta"
+                )
+
             dados_pedidos.append({
                 "pedido_id": str(p.id),
                 "numero_pedido_exibicao": num_exibicao,
@@ -861,6 +871,13 @@ class PartnerOrderViewSet(viewsets.ViewSet):
                 "is_pronto": p.estado == Pedido.EstadoPedido.PRONTO,
                 "is_entregue": p.estado in (Pedido.EstadoPedido.ENTREGUE, Pedido.EstadoPedido.CONCLUIDO),
                 "is_cancelado": p.estado in (Pedido.EstadoPedido.CANCELADO, Pedido.EstadoPedido.REJEITADO),
+                "entrega": {
+                    "entrega_id": str(entrega_obj.id) if entrega_obj else None,
+                    "estado_logistico": entrega_obj.estado_logistico if entrega_obj else "PENDENTE",
+                    "estafeta_atribuido": estafeta_obj is not None,
+                    "estafeta_nome": estafeta_nome,
+                    "chegada_loja_em": entrega_obj.chegada_loja_em.isoformat() if entrega_obj and entrega_obj.chegada_loja_em else None,
+                },
                 "itens": itens_lista,
             })
 
@@ -926,6 +943,10 @@ class PartnerOrderViewSet(viewsets.ViewSet):
                 ator="parceiro:kds",
                 dados_adicionais={"tempo_preparacao_minutos": tempo_min},
             )
+
+        # Garante que a Entrega já existe imediatamente ao aceitar para despacho rápido ao Radar de Estafetas
+        from apps.logistics.models import Entrega
+        Entrega.objects.get_or_create(pedido=pedido, defaults={"distancia_metros": 2600})
 
         return Response({
             "mensagem": f"Pedido #{str(pedido.id)[:8]} aceite! Em preparação ({tempo_min} min).",

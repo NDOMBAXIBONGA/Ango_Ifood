@@ -48,13 +48,10 @@ class OrderTrackingConsumerTests(TransactionTestCase):
             estado=User.EstadoConta.ATIVO,
         )
         self.loja = ParceiroLoja.objects.create(
-            responsavel=self.user_parceiro,
+            proprietario=self.user_parceiro,
             nome="Restaurante WS Test",
             nif="540223344",
             morada_texto="Avenida Marginal, Luanda",
-            contacto="+244923111002",
-            licenca_sanitaria="LIC-WS-001",
-            alvara="ALV-WS-001",
             geolocalizacao=Point(13.2345, -8.8123, srid=4326),
             comissao_percentagem=Decimal("20.00"),
             estado=ParceiroLoja.EstadoLoja.ATIVO,
