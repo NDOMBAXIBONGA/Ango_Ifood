@@ -83,11 +83,18 @@
   <div class="card">
     <div class="flex justify-between items-center" style="flex-wrap:wrap;gap:10px;">
       <div>
+        {% if is_staff_user %}
         <div class="font-bold">Sessão &amp; Troca de Papel</div>
         <div class="text-xs text-muted">Alterne entre Cliente, Parceiro ou Estafeta.</div>
+        {% else %}
+        <div class="font-bold">Sessão da Conta</div>
+        <div class="text-xs text-muted">Termine a sessão neste dispositivo quando desejar.</div>
+        {% endif %}
       </div>
       <div class="flex gap-2">
-        <a href="/escolher-papel/" class="btn btn-secondary btn-sm">⇄ Trocar Portal</a>
+        {% if is_staff_user %}
+        <a href="/escolher-papel/" class="btn btn-secondary btn-sm" data-staff-only>⇄ Trocar Portal</a>
+        {% endif %}
         <button type="button" id="btn-courier-logout" class="btn btn-danger btn-sm">Terminar Sessão</button>
       </div>
     </div>

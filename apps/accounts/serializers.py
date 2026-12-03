@@ -300,6 +300,8 @@ class UtilizadorResumoSerializer(serializers.ModelSerializer):
             "email",
             "estado",
             "tipo_utilizador",
+            "is_staff",
+            "is_superuser",
             "loja_id",
             "estafeta_id",
             "data_nascimento",

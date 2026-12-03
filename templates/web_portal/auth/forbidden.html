@@ -1,0 +1,37 @@
+{% extends "web_portal/base.html" %}
+{% load static %}
+{% block title %}Acesso Restrito — {{ site_brand_name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=4" />
+{% endblock %}
+
+{% block shell_header %}
+<header class="app-header">
+  <div class="app-header-inner">
+    <a href="/" class="brand-link">
+      <span class="brand-badge">A</span>
+      <span data-brand-name>{{ site_brand_name }}</span>
+    </a>
+    <div id="header-auth-slot" class="header-actions"></div>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="auth-viewport">
+  <div class="auth-form-panel" style="max-width:500px;">
+    <div class="auth-card text-center">
+      <div style="font-size:2.6rem;margin-bottom:10px;">🔒</div>
+      <h1 class="auth-heading">Acesso Restrito (403)</h1>
+      <p class="auth-subheading" style="margin-bottom:20px;">
+        A área de troca e administração de portais é exclusiva para utilizadores com estatuto de <strong>Staff</strong> ou <strong>Superuser</strong>.
+      </p>
+      <div class="flex gap-2 justify-center flex-wrap">
+        <a href="/" class="btn btn-primary">Voltar ao Início</a>
+        <a href="/perfil/" class="btn btn-secondary">Ver Meu Perfil</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -24,7 +24,9 @@
         🛒 Carrinho <span id="desktop-cart-count" class="badge badge-danger hidden">0</span>
       </a>
       <a href="/perfil/" class="header-nav-link {% if active_nav == 'profile' %}active{% endif %}">👤 Perfil</a>
-      <a href="/escolher-papel/" class="header-nav-link" title="Trocar Portal">⇄ Portais</a>
+      {% if is_staff_user %}
+      <a href="/escolher-papel/" class="header-nav-link" data-staff-only title="Trocar Portal">⇄ Portais</a>
+      {% endif %}
     </nav>
 
     <div class="header-actions">

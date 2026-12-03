@@ -23,7 +23,9 @@
       <a href="/estafeta/entregas/" class="header-nav-link {% if active_nav == 'deliveries' %}active{% endif %}">🛵 Entregas Ativas</a>
       <a href="/estafeta/carteira/" class="header-nav-link {% if active_nav == 'wallet' %}active{% endif %}">💰 Carteira</a>
       <a href="/estafeta/perfil/" class="header-nav-link {% if active_nav == 'profile' %}active{% endif %}">🪪 Perfil</a>
-      <a href="/escolher-papel/" class="header-nav-link">⇄ Portais</a>
+      {% if is_staff_user %}
+      <a href="/escolher-papel/" class="header-nav-link" data-staff-only>⇄ Portais</a>
+      {% endif %}
     </nav>
 
     <div class="header-actions">

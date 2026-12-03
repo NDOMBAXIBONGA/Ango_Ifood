@@ -44,7 +44,6 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             "/manutencao/",
             "/entrar/",
             "/registar/",
-            "/escolher-papel/",
             "/",
             "/moradas/",
             f"/loja/{sample_uuid}/",
@@ -455,14 +454,16 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         self.assertIn("reg-step-2", html_reg)
         self.assertIn("reg-password-confirm", html_reg)
 
+        self.client.force_login(self.ops_admin)
         resp_roles = self.client.get("/escolher-papel/")
         self.assertEqual(resp_roles.status_code, 200)
         self.assertIn("css/auth.css?v=4", resp_roles.content.decode("utf-8"))
+        self.client.logout()
 
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v4", sw_txt)
+        self.assertIn("ango-ifood-web-v5", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -617,3 +618,78 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             )
             self.assertEqual(r_log.status_code, 200, msg=r_log.content.decode())
             self.assertEqual(r_log.json()["perfil"]["tipo_utilizador"], role)
+
+    def test_portais_restricted_to_staff_and_superuser(self) -> None:
+        # 1. Visitante anonimo: oculta botao Portais e redireciona /escolher-papel/ -> /entrar/
+        r_home_anon = self.client.get("/")
+        self.assertEqual(r_home_anon.status_code, 200)
+        self.assertNotIn("/escolher-papel/", r_home_anon.content.decode("utf-8"))
+        self.assertNotIn("⇄ Portais", r_home_anon.content.decode("utf-8"))
+
+        r_role_anon = self.client.get("/escolher-papel/")
+        self.assertEqual(r_role_anon.status_code, 302)
+        self.assertEqual(r_role_anon["Location"], "/entrar/?next=/escolher-papel/")
+
+        # 2. Utilizadores comuns (CLIENTE, PARCEIRO, ESTAFETA sem is_staff/is_superuser)
+        partner = CustomUser.objects.create_user(
+            email="parceiro.comum@angoifood.ao",
+            telemovel="+244923300301",
+            nome="Parceiro Comum",
+            tipo_utilizador=CustomUser.TipoUtilizador.PARCEIRO,
+        )
+        courier = CustomUser.objects.create_user(
+            email="estafeta.comum@angoifood.ao",
+            telemovel="+244923300302",
+            nome="Estafeta Comum",
+            tipo_utilizador=CustomUser.TipoUtilizador.ESTAFETA,
+        )
+
+        for user_obj, check_urls in [
+            (self.customer, ["/"]),
+            (partner, ["/parceiro/terminal/", "/parceiro/perfil/"]),
+            (courier, ["/estafeta/radar/", "/estafeta/perfil/"]),
+        ]:
+            self.client.force_login(user_obj)
+            for u in check_urls:
+                r_page = self.client.get(u)
+                self.assertEqual(r_page.status_code, 200)
+                body = r_page.content.decode("utf-8")
+                self.assertNotIn("/escolher-papel/", body, msg=f"Rota {u} expôs /escolher-papel/ para não-staff")
+                self.assertNotIn("⇄ Portais", body)
+                self.assertNotIn("⇄ Trocar Portal", body)
+            r_forbidden = self.client.get("/escolher-papel/")
+            self.assertEqual(r_forbidden.status_code, 403, msg=f"Utilizador {user_obj.email} acedeu /escolher-papel/")
+            self.assertIn("Acesso Restrito", r_forbidden.content.decode("utf-8"))
+            self.client.logout()
+
+        # 3. Utilizador is_staff=True acede e visualiza normalmente
+        self.client.force_login(self.ops_admin)
+        self.assertIn("/escolher-papel/", self.client.get("/").content.decode("utf-8"))
+        self.assertEqual(self.client.get("/escolher-papel/").status_code, 200)
+        self.client.logout()
+
+        # 4. Utilizador is_superuser=True (mesmo com is_staff=False) acede e visualiza normalmente
+        super_user = CustomUser.objects.create_user(
+            email="super.admin@angoifood.ao",
+            telemovel="+244923300399",
+            nome="Super User",
+            tipo_utilizador=CustomUser.TipoUtilizador.ADMIN,
+            is_staff=False,
+            is_superuser=True,
+        )
+        self.client.force_login(super_user)
+        self.assertIn("/escolher-papel/", self.client.get("/").content.decode("utf-8"))
+        self.assertEqual(self.client.get("/escolher-papel/").status_code, 200)
+
+        # 5. API /api/v1/auth/profile/ devolve flags exatas is_staff e is_superuser
+        cust_tok = str(RefreshToken.for_user(self.customer).access_token)
+        sup_tok = str(RefreshToken.for_user(super_user).access_token)
+        r_prof_cust = self.client.get("/api/v1/auth/profile/", HTTP_AUTHORIZATION=f"Bearer {cust_tok}")
+        self.assertEqual(r_prof_cust.status_code, 200)
+        self.assertFalse(r_prof_cust.json()["perfil"]["is_staff"])
+        self.assertFalse(r_prof_cust.json()["perfil"]["is_superuser"])
+
+        r_prof_sup = self.client.get("/api/v1/auth/profile/", HTTP_AUTHORIZATION=f"Bearer {sup_tok}")
+        self.assertEqual(r_prof_sup.status_code, 200)
+        self.assertFalse(r_prof_sup.json()["perfil"]["is_staff"])
+        self.assertTrue(r_prof_sup.json()["perfil"]["is_superuser"])

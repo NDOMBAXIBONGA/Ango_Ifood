@@ -19,7 +19,9 @@
       <a href="/operacoes/risco/" class="header-nav-link {% if active_nav == 'risk' %}active{% endif %}">🛡️ Risco &amp; Despacho</a>
       <a href="/operacoes/suporte/" class="header-nav-link {% if active_nav == 'support' %}active{% endif %}">🎧 Consola Suporte</a>
       <a href="/admin/" class="header-nav-link" target="_blank" rel="noopener">⚙️ Django Admin</a>
-      <a href="/escolher-papel/" class="header-nav-link">⇄ Portais</a>
+      {% if is_staff_user %}
+      <a href="/escolher-papel/" class="header-nav-link" data-staff-only>⇄ Portais</a>
+      {% endif %}
     </nav>
 
     <div class="header-actions">

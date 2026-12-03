@@ -154,6 +154,16 @@ def auth_register_view(request: HttpRequest) -> HttpResponse:
 
 
 def auth_role_select_view(request: HttpRequest) -> HttpResponse:
+    user = getattr(request, "user", None)
+    if not (user and getattr(user, "is_authenticated", False)):
+        return redirect("/entrar/?next=/escolher-papel/")
+    if not (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)):
+        return render(
+            request,
+            "web_portal/auth/forbidden.html",
+            {"page_theme": "theme-customer", "active_nav": "role"},
+            status=403,
+        )
     return _render_portal(
         request,
         "web_portal/auth/role_select.html",

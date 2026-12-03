@@ -234,7 +234,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
 
           <div class="card flex justify-between items-center flex-wrap gap-2">
-            <a href="/escolher-papel/" class="btn btn-outline">⇄ Trocar de Portal (Cliente / Parceiro / Estafeta)</a>
+            ${(p.is_staff || p.is_superuser) ? '<a href="/escolher-papel/" class="btn btn-outline">⇄ Trocar de Portal (Cliente / Parceiro / Estafeta)</a>' : '<div><div class="font-bold text-sm">Sessão da Conta</div><div class="text-xs text-muted">Gerir autenticação neste dispositivo</div></div>'}
             <button type="button" id="prof-logout-btn" class="btn btn-danger">Terminar Sessão</button>
           </div>
         `;

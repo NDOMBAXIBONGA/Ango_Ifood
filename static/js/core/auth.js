@@ -19,6 +19,12 @@ window.Auth = (() => {
     return Boolean(localStorage.getItem(ACCESS_KEY));
   }
 
+  function isStaffOrSuperuser() {
+    if (!isAuthenticated()) return false;
+    const user = getUser();
+    return Boolean(user && (user.is_staff === true || user.is_superuser === true));
+  }
+
   function saveSession(tokens, perfil) {
     if (tokens && tokens.access) {
       localStorage.setItem(ACCESS_KEY, tokens.access);
@@ -137,6 +143,11 @@ window.Auth = (() => {
   }
 
   function updateHeaderUserUI() {
+    const canSeeStaffPortals = isStaffOrSuperuser();
+    document.querySelectorAll('[data-staff-only]').forEach((el) => {
+      el.classList.toggle('hidden', !canSeeStaffPortals);
+    });
+
     const authSlot = document.getElementById('header-auth-slot');
     if (!authSlot) return;
     const user = getUser();
@@ -171,6 +182,7 @@ window.Auth = (() => {
   return {
     getUser,
     isAuthenticated,
+    isStaffOrSuperuser,
     saveSession,
     syncDjangoSession,
     refreshProfile,

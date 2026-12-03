@@ -1431,6 +1431,8 @@ class EmailPasswordLoginView(APIView):
                     "telemovel": getattr(user, "telemovel", "") or "",
                     "nome": getattr(user, "nome", "") or "",
                     "tipo_utilizador": getattr(user, "tipo_utilizador", CustomUser.TipoUtilizador.CLIENTE),
+                    "is_staff": bool(getattr(user, "is_staff", False)),
+                    "is_superuser": bool(getattr(user, "is_superuser", False)),
                     "estado": getattr(user, "estado", ""),
                 }
 

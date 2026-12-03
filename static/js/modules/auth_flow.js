@@ -1239,9 +1239,13 @@
   function initRoleSelectPage() {
     const banner = document.getElementById('role-select-user-banner');
     if (!banner) return;
+    const user = window.Auth && window.Auth.getUser();
+    if (window.Auth && window.Auth.isAuthenticated() && typeof window.Auth.isStaffOrSuperuser === 'function' && !window.Auth.isStaffOrSuperuser()) {
+      window.location.replace(window.Auth.getHomeUrlForRole(user?.tipo_utilizador));
+      return;
+    }
     initSessionBanner('role-select-user-banner');
 
-    const user = window.Auth && window.Auth.getUser();
     const role = String(user?.tipo_utilizador || '').toUpperCase();
     if (role) {
       document.querySelectorAll('[data-portal-role]').forEach((card) => {
