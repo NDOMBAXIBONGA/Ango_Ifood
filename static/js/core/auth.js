@@ -1,10 +1,24 @@
 /**
  * Gestão de Autenticação Web (JWT + Sessão Django + Modal Visitante + RBAC)
+ * - Utilizadores comuns: sessão persistente contínua até logout manual.
+ * - Contas Staff / Superuser: encerramento automático após 5 minutos de inatividade.
  */
 window.Auth = (() => {
   const USER_KEY = 'ango_user_profile';
   const ACCESS_KEY = 'ango_access_token';
   const REFRESH_KEY = 'ango_refresh_token';
+  const REFRESH_TS_KEY = 'ango_jwt_refreshed_ms';
+  const STAFF_LAST_ACT_KEY = 'ango_staff_last_activity_ms';
+  const STAFF_IDLE_LIMIT_MS = 5 * 60 * 1000;
+  const STAFF_WARN_MS = 4 * 60 * 1000;
+
+  let staffIntervalId = null;
+  let staffListenersBound = false;
+  let staffWarnedAtMs = 0;
+  let lastActivityWriteMs = 0;
+  let keepAliveIntervalId = null;
+  let lastSilentRefreshMs = 0;
+  let isLoggingOut = false;
 
   function getUser() {
     try {
@@ -16,7 +30,7 @@ window.Auth = (() => {
   }
 
   function isAuthenticated() {
-    return Boolean(localStorage.getItem(ACCESS_KEY));
+    return Boolean(localStorage.getItem(ACCESS_KEY) || localStorage.getItem(REFRESH_KEY));
   }
 
   function isStaffOrSuperuser() {
@@ -25,9 +39,161 @@ window.Auth = (() => {
     return Boolean(user && (user.is_staff === true || user.is_superuser === true));
   }
 
+  function getTokenExpiryMs(jwtToken) {
+    if (!jwtToken || typeof jwtToken !== 'string') return 0;
+    try {
+      const parts = jwtToken.split('.');
+      if (parts.length !== 3) return 0;
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(b64));
+      return payload && payload.exp ? Number(payload.exp) * 1000 : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function recordStaffActivity(force = false) {
+    if (!isStaffOrSuperuser() || isLoggingOut) return;
+    const now = Date.now();
+    if (!force && now - lastActivityWriteMs < 5000) return;
+    lastActivityWriteMs = now;
+    staffWarnedAtMs = 0;
+    localStorage.setItem(STAFF_LAST_ACT_KEY, String(now));
+  }
+
+  function stopStaffInactivityGuard() {
+    if (staffIntervalId) {
+      clearInterval(staffIntervalId);
+      staffIntervalId = null;
+    }
+  }
+
+  function stopPersistentKeepAlive() {
+    if (keepAliveIntervalId) {
+      clearInterval(keepAliveIntervalId);
+      keepAliveIntervalId = null;
+    }
+  }
+
+  async function checkStaffIdleState() {
+    if (!isStaffOrSuperuser() || isLoggingOut) {
+      stopStaffInactivityGuard();
+      return;
+    }
+    const now = Date.now();
+    let lastAct = Number(localStorage.getItem(STAFF_LAST_ACT_KEY) || 0);
+    if (!lastAct) {
+      lastAct = now;
+      localStorage.setItem(STAFF_LAST_ACT_KEY, String(now));
+    }
+
+    const idleMs = now - lastAct;
+    if (idleMs >= STAFF_IDLE_LIMIT_MS) {
+      await logout('/entrar/?reason=staff_timeout', {
+        reason: 'Sessão encerrada automaticamente após 5 minutos de inatividade.',
+        toastType: 'warning',
+      });
+      return;
+    }
+
+    if (idleMs >= STAFF_WARN_MS && staffWarnedAtMs < lastAct) {
+      staffWarnedAtMs = lastAct;
+      window.UI?.toast(
+        'Atenção: a sua sessão Staff/Superuser será encerrada em 1 minuto por inatividade.',
+        'warning',
+        7000
+      );
+    }
+
+    // Se o administrador estiver ativo, renova silenciosamente JWT e sessão Django a cada ~3 min
+    const accessExpMs = getTokenExpiryMs(localStorage.getItem(ACCESS_KEY));
+    const refreshedMs = Number(localStorage.getItem(REFRESH_TS_KEY) || 0);
+    const needsRefresh = (accessExpMs && accessExpMs - now < 120000) || (now - Math.max(refreshedMs, lastSilentRefreshMs) > 180000);
+    if (idleMs < STAFF_IDLE_LIMIT_MS && needsRefresh && window.API?.refreshAccessToken) {
+      lastSilentRefreshMs = now;
+      const newTok = await window.API.refreshAccessToken();
+      if (newTok) {
+        await syncDjangoSession();
+      }
+    }
+  }
+
+  function startStaffInactivityGuard() {
+    if (!isStaffOrSuperuser()) return;
+    stopPersistentKeepAlive();
+
+    if (!localStorage.getItem(STAFF_LAST_ACT_KEY)) {
+      localStorage.setItem(STAFF_LAST_ACT_KEY, String(Date.now()));
+    }
+
+    if (!staffListenersBound) {
+      staffListenersBound = true;
+      ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach((evt) => {
+        window.addEventListener(evt, () => recordStaffActivity(false), { passive: true });
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isStaffOrSuperuser()) {
+          checkStaffIdleState();
+        }
+      });
+      window.addEventListener('storage', (e) => {
+        if (e.key === ACCESS_KEY && !e.newValue && !isLoggingOut) {
+          stopStaffInactivityGuard();
+          updateHeaderUserUI();
+        }
+      });
+    }
+
+    if (!staffIntervalId) {
+      staffIntervalId = setInterval(checkStaffIdleState, 10000);
+    }
+    checkStaffIdleState();
+  }
+
+  async function ensurePersistentSessionFresh() {
+    if (!isAuthenticated() || isStaffOrSuperuser() || isLoggingOut) return;
+    const now = Date.now();
+    const accessExpMs = getTokenExpiryMs(localStorage.getItem(ACCESS_KEY));
+    if (!accessExpMs || accessExpMs - now < 10 * 60 * 1000) {
+      if (window.API?.refreshAccessToken && window.API.getRefreshToken()) {
+        await window.API.refreshAccessToken();
+      }
+    }
+  }
+
+  function startPersistentKeepAlive() {
+    if (!isAuthenticated() || isStaffOrSuperuser()) return;
+    stopStaffInactivityGuard();
+    localStorage.removeItem(STAFF_LAST_ACT_KEY);
+
+    if (!keepAliveIntervalId) {
+      keepAliveIntervalId = setInterval(ensurePersistentSessionFresh, 20 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isAuthenticated() && !isStaffOrSuperuser()) {
+          ensurePersistentSessionFresh();
+        }
+      });
+    }
+    ensurePersistentSessionFresh();
+  }
+
+  function applySessionLifecyclePolicy() {
+    if (!isAuthenticated()) {
+      stopStaffInactivityGuard();
+      stopPersistentKeepAlive();
+      return;
+    }
+    if (isStaffOrSuperuser()) {
+      startStaffInactivityGuard();
+    } else {
+      startPersistentKeepAlive();
+    }
+  }
+
   function saveSession(tokens, perfil) {
     if (tokens && tokens.access) {
       localStorage.setItem(ACCESS_KEY, tokens.access);
+      localStorage.setItem(REFRESH_TS_KEY, String(Date.now()));
     }
     if (tokens && tokens.refresh) {
       localStorage.setItem(REFRESH_KEY, tokens.refresh);
@@ -35,8 +201,14 @@ window.Auth = (() => {
     if (perfil) {
       localStorage.setItem(USER_KEY, JSON.stringify(perfil));
       if (perfil.loja_id) localStorage.setItem('ango_partner_store_id', perfil.loja_id);
+      if (perfil.is_staff === true || perfil.is_superuser === true) {
+        localStorage.setItem(STAFF_LAST_ACT_KEY, String(Date.now()));
+      } else {
+        localStorage.removeItem(STAFF_LAST_ACT_KEY);
+      }
     }
     updateHeaderUserUI();
+    applySessionLifecyclePolicy();
   }
 
   async function syncDjangoSession() {
@@ -60,15 +232,11 @@ window.Auth = (() => {
     try {
       const data = await window.API.get('/api/v1/auth/profile/');
       if (data && data.perfil) {
-        localStorage.setItem(USER_KEY, JSON.stringify(data.perfil));
-        if (data.perfil.loja_id) {
-          localStorage.setItem('ango_partner_store_id', data.perfil.loja_id);
-        }
-        updateHeaderUserUI();
+        saveSession(null, data.perfil);
         return data;
       }
     } catch (err) {
-      if (err && err.status === 401) {
+      if (err && err.status === 401 && !localStorage.getItem(REFRESH_KEY)) {
         clearLocalSession();
       }
     }
@@ -76,19 +244,32 @@ window.Auth = (() => {
   }
 
   function clearLocalSession() {
+    stopStaffInactivityGuard();
+    stopPersistentKeepAlive();
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    localStorage.removeItem(REFRESH_TS_KEY);
+    localStorage.removeItem(STAFF_LAST_ACT_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem('ango_partner_store_id');
     updateHeaderUserUI();
   }
 
-  async function logout(redirectTo = '/') {
+  async function logout(redirectTo = '/', options = {}) {
+    if (isLoggingOut) return;
+    isLoggingOut = true;
+    const refresh = localStorage.getItem(REFRESH_KEY) || '';
     try {
-      await fetch('/api/v1/web-session/logout/', { method: 'POST' });
+      await fetch('/api/v1/web-session/logout/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh }),
+      });
     } catch {}
     clearLocalSession();
-    window.UI.toast('Sessão terminada com segurança.', 'success');
+    if (window.UI) {
+      window.UI.toast(options.reason || 'Sessão terminada com segurança.', options.toastType || 'success');
+    }
     window.location.href = redirectTo;
   }
 
@@ -169,14 +350,23 @@ window.Auth = (() => {
 
   document.addEventListener('DOMContentLoaded', () => {
     updateHeaderUserUI();
+    applySessionLifecyclePolicy();
     if (isAuthenticated()) {
       refreshProfile();
     }
   });
 
   window.addEventListener('auth:expired', () => {
+    const wasStaff = isStaffOrSuperuser();
     clearLocalSession();
-    window.UI.toast('A sua sessão expirou. Inicie sessão novamente.', 'warning');
+    if (wasStaff) {
+      window.UI?.toast('Sessão administrativa encerrada por inatividade. Inicie sessão novamente.', 'warning');
+      if (!window.location.pathname.startsWith('/entrar')) {
+        window.location.href = '/entrar/?reason=staff_timeout';
+      }
+      return;
+    }
+    window.UI?.toast('A sua sessão expirou. Inicie sessão novamente.', 'warning');
   });
 
   return {
@@ -193,5 +383,6 @@ window.Auth = (() => {
     openGuestAuthModal,
     requireAuth,
     updateHeaderUserUI,
+    recordStaffActivity,
   };
 })();

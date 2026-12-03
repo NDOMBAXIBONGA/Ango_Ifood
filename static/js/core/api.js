@@ -23,20 +23,24 @@ window.API = (() => {
       body: JSON.stringify({ refresh }),
     })
       .then(async (res) => {
-        if (!res.ok) throw new Error('Refresh failed');
-        const data = await res.json();
-        if (data.access) {
+        if (res.status === 400 || res.status === 401) {
+          localStorage.removeItem('ango_access_token');
+          localStorage.removeItem('ango_refresh_token');
+          return null;
+        }
+        if (!res.ok) {
+          return null;
+        }
+        const data = await res.json().catch(() => null);
+        if (data && data.access) {
           localStorage.setItem('ango_access_token', data.access);
           if (data.refresh) localStorage.setItem('ango_refresh_token', data.refresh);
+          localStorage.setItem('ango_jwt_refreshed_ms', String(Date.now()));
           return data.access;
         }
         return null;
       })
-      .catch(() => {
-        localStorage.removeItem('ango_access_token');
-        localStorage.removeItem('ango_refresh_token');
-        return null;
-      })
+      .catch(() => null)
       .finally(() => {
         refreshPromise = null;
       });
@@ -219,6 +223,7 @@ window.API = (() => {
     delete: (url, opts = {}) => request(url, { ...opts, method: 'DELETE' }),
     request,
     compressImageFile,
+    refreshAccessToken,
     getAccessToken,
     getRefreshToken,
   };

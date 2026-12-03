@@ -463,7 +463,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v5", sw_txt)
+        self.assertIn("ango-ifood-web-v6", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -693,3 +693,125 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         self.assertEqual(r_prof_sup.status_code, 200)
         self.assertFalse(r_prof_sup.json()["perfil"]["is_staff"])
         self.assertTrue(r_prof_sup.json()["perfil"]["is_superuser"])
+
+    def test_regular_user_session_and_jwt_are_persistent(self) -> None:
+        import json
+        import time
+        from rest_framework_simplejwt.tokens import AccessToken as SAccessToken, RefreshToken as SRefreshToken
+
+        self.customer.set_password("PersistPass123!")
+        self.customer.save(update_fields=["password"])
+
+        r_login = self.client.post(
+            "/api/v1/auth/login/",
+            data=json.dumps({"identificador": self.customer.email, "password": "PersistPass123!"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_login.status_code, 200)
+        tokens = r_login.json()["tokens"]
+
+        ref_obj = SRefreshToken(tokens["refresh"])
+        ttl_seconds = int(ref_obj["exp"]) - int(ref_obj["iat"])
+        self.assertGreaterEqual(ttl_seconds, 3600 * 86400)
+
+        # Sincroniza sessao Web Django e confirma persistencia
+        r_sync = self.client.post(
+            "/api/v1/web-session/sync/",
+            data={},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+        self.assertEqual(r_sync.status_code, 200)
+        self.assertIsNone(r_sync.json()["inactivity_timeout_seconds"])
+        self.assertGreaterEqual(self.client.session.get_expiry_age(), 365 * 86400)
+        self.assertNotIn("staff_last_activity_ts", self.client.session)
+
+        # Refresh token devolve novo refresh igualmente persistente (~10 anos)
+        r_ref = self.client.post(
+            "/api/v1/auth/token/refresh/",
+            data=json.dumps({"refresh": tokens["refresh"]}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_ref.status_code, 200, msg=r_ref.content.decode())
+        self.assertFalse(r_ref.json()["is_staff_session"])
+        new_ref = SRefreshToken(r_ref.json()["refresh"])
+        self.assertGreaterEqual(int(new_ref["exp"]) - int(new_ref["iat"]), 3600 * 86400)
+
+        # Simula 10 minutos sem interacao: utilizador comum permanece autenticado
+        session = self.client.session
+        session["custom_check_ts"] = time.time() - 600
+        session.save()
+        r_home = self.client.get("/perfil/")
+        self.assertEqual(r_home.status_code, 200)
+        self.assertIn("_auth_user_id", self.client.session)
+
+    def test_staff_and_superuser_auto_logout_after_5_minutes_inactivity(self) -> None:
+        import json
+        import time
+        from rest_framework_simplejwt.tokens import AccessToken as SAccessToken, RefreshToken as SRefreshToken
+
+        super_user = CustomUser.objects.create_user(
+            email="super.timeout@angoifood.ao",
+            telemovel="+244923300388",
+            nome="Super Timeout",
+            tipo_utilizador=CustomUser.TipoUtilizador.ADMIN,
+            is_staff=False,
+            is_superuser=True,
+        )
+        for priv_user in (self.ops_admin, super_user):
+            priv_user.set_password("AdminPass123!")
+            priv_user.save(update_fields=["password"])
+
+            r_login = self.client.post(
+                "/api/v1/auth/login/",
+                data=json.dumps({"identificador": priv_user.email, "password": "AdminPass123!"}),
+                content_type="application/json",
+            )
+            self.assertEqual(r_login.status_code, 200)
+            tokens = r_login.json()["tokens"]
+
+            # JWT de staff/superuser tem vida curta de 5 minutos (300s)
+            ref_obj = SRefreshToken(tokens["refresh"])
+            acc_obj = SAccessToken(tokens["access"])
+            self.assertLessEqual(int(ref_obj["exp"]) - int(ref_obj["iat"]), 310)
+            self.assertLessEqual(int(acc_obj["exp"]) - int(acc_obj["iat"]), 310)
+
+            # Sync cria timestamp de atividade e expiracao de 5 minutos
+            r_sync = self.client.post(
+                "/api/v1/web-session/sync/",
+                data={},
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+            )
+            self.assertEqual(r_sync.status_code, 200)
+            self.assertEqual(r_sync.json()["inactivity_timeout_seconds"], 300)
+            self.assertIn("staff_last_activity_ts", self.client.session)
+            self.assertLessEqual(self.client.session.get_expiry_age(), 305)
+
+            # Com 4 minutos sem atividade (240s <= 300s): continua ativo e renova timestamp
+            sess = self.client.session
+            sess["staff_last_activity_ts"] = time.time() - 240
+            sess.save()
+            r_ok = self.client.get("/escolher-papel/")
+            self.assertEqual(r_ok.status_code, 200)
+            self.assertGreater(self.client.session["staff_last_activity_ts"], time.time() - 15)
+
+            # Com 5 minutos e 10 segundos sem atividade (310s > 300s):
+            # 1) API retorna 401 sessao_expirada_inatividade e limpa sessao
+            sess = self.client.session
+            sess["staff_last_activity_ts"] = time.time() - 310
+            sess.save()
+            r_api_expired = self.client.get("/api/v1/auth/profile/")
+            self.assertEqual(r_api_expired.status_code, 401)
+            self.assertEqual(r_api_expired.json()["erro"], "sessao_expirada_inatividade")
+            self.assertNotIn("_auth_user_id", self.client.session)
+
+            # 2) Rota HTML redireciona para /entrar/?reason=staff_timeout quando excede 5 min
+            self.client.force_login(priv_user)
+            sess = self.client.session
+            sess["staff_last_activity_ts"] = time.time() - 310
+            sess.save()
+            r_html_expired = self.client.get("/escolher-papel/")
+            self.assertEqual(r_html_expired.status_code, 302)
+            self.assertEqual(r_html_expired["Location"], "/entrar/?reason=staff_timeout")
+            self.assertNotIn("_auth_user_id", self.client.session)

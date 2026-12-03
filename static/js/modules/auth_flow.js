@@ -549,6 +549,17 @@
       identInput.value = prefill;
     }
 
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('reason') === 'staff_timeout') {
+        showInlineAlert(alertBox, {
+          type: 'warning',
+          title: '🔒 Sessão encerrada por inatividade (5 min)',
+          message: 'Para proteger a sua conta Staff/Superuser, a sessão foi terminada automaticamente após 5 minutos sem atividade. Inicie sessão novamente.',
+        });
+      }
+    } catch {}
+
     initPasswordToggle('toggle-login-pwd', 'login-password');
     initPasswordToggle('toggle-forgot-pwd', 'forgot-new-password');
     initPasswordToggle('toggle-forgot-confirm', 'forgot-confirm-password');

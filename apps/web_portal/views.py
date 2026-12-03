@@ -4,6 +4,7 @@ Views HTML, PWA e Sincronização de Sessão Web para a Aplicação 100% Web Ang
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -112,11 +113,23 @@ class WebSessionSyncView(APIView):
         django_login(request._request, user, backend="django.contrib.auth.backends.ModelBackend")
         from apps.accounts.serializers import UtilizadorResumoSerializer
 
+        is_privileged = bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+        timeout = int(getattr(settings, "STAFF_INACTIVITY_TIMEOUT_SECONDS", 300))
+        if is_privileged:
+            request._request.session["staff_last_activity_ts"] = time.time()
+            request._request.session.set_expiry(timeout)
+        else:
+            request._request.session.pop("staff_last_activity_ts", None)
+            request._request.session.set_expiry(
+                int(getattr(settings, "SESSION_COOKIE_AGE", 60 * 60 * 24 * 365 * 5))
+            )
+
         return Response(
             {
                 "sucesso": True,
                 "perfil": UtilizadorResumoSerializer(user).data,
-                "is_staff": bool(user.is_staff or user.is_superuser),
+                "is_staff": is_privileged,
+                "inactivity_timeout_seconds": timeout if is_privileged else None,
             },
             status=status.HTTP_200_OK,
         )
@@ -124,7 +137,17 @@ class WebSessionSyncView(APIView):
 
 @csrf_exempt
 def web_session_logout_view(request: HttpRequest) -> JsonResponse:
-    """POST /api/v1/web-session/logout/ — Encerra a sessão Django."""
+    """POST /api/v1/web-session/logout/ — Revoga refresh token (se enviado) e encerra a sessão Django."""
+    try:
+        if request.body:
+            payload = json.loads(request.body.decode("utf-8"))
+            refresh_raw = payload.get("refresh") if isinstance(payload, dict) else None
+            if refresh_raw:
+                from rest_framework_simplejwt.tokens import RefreshToken
+
+                RefreshToken(str(refresh_raw)).blacklist()
+    except Exception:
+        pass
     django_logout(request)
     return JsonResponse({"sucesso": True, "mensagem": "Sessão encerrada com sucesso."})
 

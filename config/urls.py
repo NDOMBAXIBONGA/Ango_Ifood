@@ -9,9 +9,10 @@ from django.urls import include, path
 from django.utils import timezone
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
-    TokenRefreshView,
     TokenVerifyView,
 )
+
+from apps.accounts.views import RoleAwareTokenRefreshView
 
 from apps.catalog.urls import partner_router as partner_catalog_router
 from apps.logistics.views import CalcularFreteView
@@ -302,7 +303,7 @@ urlpatterns = [
     path("api/v1/support/", include("apps.support.urls", namespace="support")),
     # Endpoints de Gestão de Tokens JWT (SimpleJWT)
     path("api/v1/auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
-    path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("api/v1/auth/token/refresh/", RoleAwareTokenRefreshView.as_view(), name="token_refresh"),
     path("api/v1/auth/token/verify/", TokenVerifyView.as_view(), name="token_verify"),
     # Aplicação 100% Web Ango_Ifood (Cliente, Parceiro, Estafeta, Operações e PWA)
     path("", include("apps.web_portal.urls")),

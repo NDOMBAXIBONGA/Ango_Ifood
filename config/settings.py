@@ -22,8 +22,9 @@ env = environ.Env(
     DJANGO_LOG_LEVEL=(str, "INFO"),
     DB_CONN_MAX_AGE=(int, 60),
     DB_SSL_REQUIRE=(bool, False),
-    JWT_ACCESS_TOKEN_LIFETIME_MINUTES=(int, 15),
-    JWT_REFRESH_TOKEN_LIFETIME_DAYS=(int, 7),
+    JWT_ACCESS_TOKEN_LIFETIME_MINUTES=(int, 60),
+    JWT_REFRESH_TOKEN_LIFETIME_DAYS=(int, 3650),
+    STAFF_INACTIVITY_TIMEOUT_SECONDS=(int, 300),
     JWT_ROTATE_REFRESH_TOKENS=(bool, True),
     JWT_BLACKLIST_AFTER_ROTATION=(bool, True),
     DJANGO_SECURE_SSL_REDIRECT=(bool, False),
@@ -111,6 +112,12 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
 
+# Política de Sessão: Persistente para utilizadores comuns (5 anos) e 5 min de inatividade para Staff/Superuser
+STAFF_INACTIVITY_TIMEOUT_SECONDS = env.int("STAFF_INACTIVITY_TIMEOUT_SECONDS", default=300)
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 365 * 5
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+
 # ==============================================================================
 # 3. APLICAÇÕES INSTALADAS (INSTALLED_APPS)
 # ==============================================================================
@@ -178,6 +185,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "core.middleware.ResilientAuthenticationMiddleware",
+    "core.middleware.StaffInactivityTimeoutMiddleware",
     # Middleware de Auditoria e Proteção Antifraude (Secção 6.14, RN-130 a RN-135)
     "apps.orders.fraud_engine.FraudRiskAssessmentEngine",
     "django.contrib.messages.middleware.MessageMiddleware",

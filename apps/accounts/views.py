@@ -208,8 +208,26 @@ def gerar_tokens_jwt_para_utilizador(user: CustomUser) -> dict[str, str]:
     refresh["nome"] = getattr(user, "nome", "") or ""
     refresh["tipo_utilizador"] = getattr(user, "tipo_utilizador", CustomUser.TipoUtilizador.CLIENTE)
     refresh["role"] = getattr(user, "tipo_utilizador", CustomUser.TipoUtilizador.CLIENTE).lower()
+    is_staff = bool(getattr(user, "is_staff", False))
+    is_superuser = bool(getattr(user, "is_superuser", False))
+    refresh["is_staff"] = is_staff
+    refresh["is_superuser"] = is_superuser
+
+    if is_staff or is_superuser:
+        staff_ttl = timedelta(seconds=int(getattr(settings, "STAFF_INACTIVITY_TIMEOUT_SECONDS", 300)))
+        refresh.set_exp(lifetime=staff_ttl)
+        access = refresh.access_token
+        access.set_exp(lifetime=staff_ttl)
+    else:
+        persistent_ttl = max(
+            settings.SIMPLE_JWT.get("REFRESH_TOKEN_LIFETIME", timedelta(days=3650)),
+            timedelta(days=3650),
+        )
+        refresh.set_exp(lifetime=persistent_ttl)
+        access = refresh.access_token
+
     return {
-        "access": str(refresh.access_token),
+        "access": str(access),
         "refresh": str(refresh),
     }
 
@@ -1774,6 +1792,80 @@ class ChangePasswordView(APIView):
             {
                 "sucesso": True,
                 "mensagem": _("Palavra-passe atualizada com sucesso."),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class RoleAwareTokenRefreshView(APIView):
+    """
+    Endpoint: `POST /api/v1/auth/token/refresh/`
+    Renova os tokens JWT aplicando a política de segurança por perfil:
+    - Utilizadores comuns (`is_staff=False` e `is_superuser=False`): Refresh persistente (10 anos).
+    - Utilizadores `is_staff` ou `is_superuser`: TTL curto de 5 minutos de inatividade.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_classes = []
+
+    def post(self, request: Request) -> Response:
+        from rest_framework_simplejwt.exceptions import TokenError
+        from rest_framework_simplejwt.settings import api_settings
+
+        refresh_raw = request.data.get("refresh") if isinstance(request.data, dict) else None
+        if not refresh_raw:
+            return Response(
+                {
+                    "erro": "refresh_obrigatorio",
+                    "detalhe": _("O token de atualização (refresh) é obrigatório."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            old_refresh = RefreshToken(str(refresh_raw))
+            user_id = old_refresh.get(api_settings.USER_ID_CLAIM)
+        except TokenError:
+            return Response(
+                {
+                    "erro": "token_expirado_ou_invalido",
+                    "detalhe": _("Sessão expirada ou token inválido. Inicie sessão novamente."),
+                },
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        except Exception:
+            return Response(
+                {
+                    "erro": "token_invalido",
+                    "detalhe": _("Token inválido."),
+                },
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        user = CustomUser.objects.filter(pk=user_id).first() if user_id else None
+        if not user or not user.is_active or user.estado == CustomUser.EstadoConta.SUSPENSO:
+            return Response(
+                {
+                    "erro": "utilizador_invalido",
+                    "detalhe": _("Conta inativa ou suspensa."),
+                },
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if settings.SIMPLE_JWT.get("ROTATE_REFRESH_TOKENS", True) and settings.SIMPLE_JWT.get(
+            "BLACKLIST_AFTER_ROTATION", True
+        ):
+            try:
+                old_refresh.blacklist()
+            except Exception:
+                pass
+
+        tokens = gerar_tokens_jwt_para_utilizador(user)
+        return Response(
+            {
+                **tokens,
+                "is_staff_session": bool(user.is_staff or user.is_superuser),
             },
             status=status.HTTP_200_OK,
         )
