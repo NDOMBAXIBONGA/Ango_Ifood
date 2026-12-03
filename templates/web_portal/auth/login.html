@@ -2,6 +2,10 @@
 {% load static %}
 {% block title %}Entrar — {{ site_brand_name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/auth.css' %}" />
+{% endblock %}
+
 {% block shell_header %}
 <header class="app-header">
   <div class="app-header-inner">
@@ -11,101 +15,317 @@
     </a>
     <div class="header-actions">
       <a href="/" class="btn btn-secondary btn-sm">Explorar Lojas</a>
-      <a href="/registar/" class="btn btn-outline btn-sm">Criar Conta</a>
+      <a href="/registar/" id="header-register-link" class="btn btn-primary btn-sm">Criar Conta</a>
     </div>
   </div>
 </header>
 {% endblock %}
 
 {% block content %}
-<div style="max-width:460px;margin:20px auto;">
-  <div class="card card-lg">
-    <div style="text-align:center;margin-bottom:18px;">
-      <div class="brand-badge" style="width:52px;height:52px;font-size:1.4rem;margin:0 auto 10px;">A</div>
-      <h1 style="margin:0;font-size:1.35rem;font-weight:900;">Bem-vindo ao Ango_Ifood</h1>
-      <p class="text-sm text-muted" style="margin:4px 0 0;">Entre com Código OTP (E-mail/Telemóvel) ou Senha</p>
-    </div>
+<div class="auth-viewport">
+  <div class="auth-split">
+    <!-- Coluna Esquerda (Desktop): Proposta de Valor -->
+    <aside class="auth-brand-panel" aria-label="Sobre o Ango_Ifood">
+      <div>
+        <span class="auth-brand-kicker">🇦🇴 Plataforma Web Ango_Ifood</span>
+        <h2 class="auth-brand-title">Peça, venda ou entregue com velocidade e segurança.</h2>
+        <p class="auth-brand-lead">
+          Uma única conta liga clientes, restaurantes parceiros e estafetas numa experiência Web rápida em qualquer telemóvel ou computador.
+        </p>
 
-    <div class="tabs-bar" id="auth-method-tabs">
-      <button type="button" class="tab-btn active" data-tab="email-otp">E-mail OTP</button>
-      <button type="button" class="tab-btn" data-tab="phone-otp">Telemóvel +244</button>
-      <button type="button" class="tab-btn" data-tab="password">Palavra-passe</button>
-    </div>
-
-    <!-- TAB 1: E-MAIL OTP -->
-    <div id="tab-email-otp" class="auth-tab-pane">
-      <form id="email-otp-request-form">
-        <div class="field">
-          <label for="login-email-otp">Endereço de E-mail</label>
-          <input id="login-email-otp" type="email" class="input" placeholder="exemplo@email.com" required />
-        </div>
-        <button type="submit" class="btn btn-primary btn-lg w-full">Receber Código de 6 Dígitos</button>
-      </form>
-    </div>
-
-    <!-- TAB 2: TELEMÓVEL +244 OTP -->
-    <div id="tab-phone-otp" class="auth-tab-pane hidden">
-      <form id="phone-otp-request-form">
-        <div class="field">
-          <label for="login-phone-otp">Telemóvel Angola (E.164)</label>
-          <input id="login-phone-otp" type="tel" class="input" value="+244" placeholder="+244923000000" required />
-          <span class="text-xs text-muted">Formato: +244 seguido dos 9 dígitos (ex.: +244923111222).</span>
-        </div>
-        <button type="submit" class="btn btn-primary btn-lg w-full">Enviar Código SMS / OTP</button>
-      </form>
-    </div>
-
-    <!-- TAB 3: PALAVRA-PASSE -->
-    <div id="tab-password" class="auth-tab-pane hidden">
-      <form id="password-login-form">
-        <div class="field">
-          <label for="login-identifier">E-mail ou Telemóvel</label>
-          <input id="login-identifier" type="text" class="input" placeholder="email@exemplo.com ou +244..." required />
-        </div>
-        <div class="field">
-          <label for="login-password">Palavra-passe</label>
-          <div class="flex gap-1">
-            <input id="login-password" type="password" class="input" placeholder="••••••••" required />
-            <button type="button" class="btn btn-secondary btn-sm" id="toggle-pw-vis">👁</button>
+        <div class="auth-highlights">
+          <div class="auth-highlight-item">
+            <div class="auth-highlight-icon">🍔</div>
+            <div>
+              <strong>Pedidos &amp; Rastreamento ao Vivo</strong>
+              <span>Acompanhe o seu pedido no mapa minuto a minuto com PIN de segurança.</span>
+            </div>
+          </div>
+          <div class="auth-highlight-item">
+            <div class="auth-highlight-icon">🏪</div>
+            <div>
+              <strong>Terminal Parceiro &amp; KDS</strong>
+              <span>Gira cardápio, preços, horários e encomendas sem instalar apps pesadas.</span>
+            </div>
+          </div>
+          <div class="auth-highlight-item">
+            <div class="auth-highlight-icon">🛵</div>
+            <div>
+              <strong>Radar de Entregas para Estafetas</strong>
+              <span>Aceite múltiplas corridas, receba notificações e controle os seus ganhos.</span>
+            </div>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary btn-lg w-full">Entrar na Conta</button>
-      </form>
-    </div>
-
-    <!-- PASSO DE VERIFICAÇÃO OTP 6 DÍGITOS (COMUM A EMAIL/TELEMÓVEL) -->
-    <div id="otp-verify-panel" class="hidden" style="margin-top:16px;">
-      <div class="badge badge-info mb-2" id="otp-target-badge">Código enviado</div>
-      <p class="text-sm text-muted" style="margin:0 0 8px;">Introduza o código de 6 dígitos enviado para <strong id="otp-target-text"></strong>:</p>
-      <div class="code-boxes" id="otp-boxes">
-        <input type="text" inputmode="numeric" maxlength="1" class="code-box" />
-        <input type="text" inputmode="numeric" maxlength="1" class="code-box" />
-        <input type="text" inputmode="numeric" maxlength="1" class="code-box" />
-        <input type="text" inputmode="numeric" maxlength="1" class="code-box" />
-        <input type="text" inputmode="numeric" maxlength="1" class="code-box" />
-        <input type="text" inputmode="numeric" maxlength="1" class="code-box" />
       </div>
-      <button type="button" id="verify-otp-btn" class="btn btn-primary btn-lg w-full">Verificar Código</button>
-      <div class="flex justify-between items-center mt-2">
-        <button type="button" id="otp-back-btn" class="btn btn-secondary btn-sm">Alterar Destino</button>
-        <button type="button" id="otp-resend-btn" class="btn btn-secondary btn-sm" disabled>Reenviar em 60s</button>
+
+      <div class="auth-brand-footer">
+        <span>🔒 Acesso protegido JWT + RGPD</span>
+        <span>Suporte Luanda &amp; Províncias</span>
       </div>
-    </div>
+    </aside>
 
-    {% if google_web_client_id %}
-    <div style="margin:18px 0;text-align:center;border-top:1px solid var(--border);padding-top:16px;">
-      <div id="g_id_onload"
-           data-client_id="{{ google_web_client_id }}"
-           data-callback="handleGoogleCredentialResponse"
-           data-auto_prompt="false"></div>
-      <div class="g_id_signin" data-type="standard" data-size="large" data-theme="outline" data-text="continue_with" data-shape="rectangular"></div>
-    </div>
-    <script src="https://accounts.google.com/gsi/client" async defer></script>
-    {% endif %}
+    <!-- Coluna Direita: Cartão de Autenticação -->
+    <section class="auth-form-panel">
+      <div class="auth-card">
+        <div class="auth-mobile-hero">
+          <div class="brand-badge">A</div>
+          <div>
+            <div class="font-bold">{{ site_brand_name }}</div>
+            <div class="text-xs text-muted">Acesso rápido em qualquer dispositivo</div>
+          </div>
+        </div>
 
-    <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);text-align:center;" class="text-sm">
-      Ainda não tem conta? <a href="/registar/" class="font-bold" style="color:var(--brand-primary);">Criar Conta Grátis</a>
-    </div>
+        <!-- Banner se já existir sessão ativa -->
+        <div id="already-auth-banner" class="auth-session-banner hidden" role="status"></div>
+
+        <!-- Seletor Entrar / Criar Conta -->
+        <nav class="auth-mode-switch" aria-label="Modo de acesso">
+          <a href="/entrar/" class="auth-mode-pill is-active" aria-current="page">Entrar</a>
+          <a href="/registar/" id="switch-to-register-link" class="auth-mode-pill">Criar Conta</a>
+        </nav>
+
+        <!-- Alerta Inline Contextual -->
+        <div id="auth-inline-alert" class="auth-alert hidden" role="alert" aria-live="polite"></div>
+
+        <!-- MODO 1 (PADRÃO): LOGIN INSTANTÂNEO COM PALAVRA-PASSE -->
+        <div id="view-login-password">
+          <h1 class="auth-heading">Aceder à sua conta</h1>
+          <p class="auth-subheading">Entre de imediato com o seu e-mail ou número de telemóvel.</p>
+
+          <form id="form-login-password" novalidate>
+            <div class="auth-field">
+              <label class="auth-label" for="login-identifier">E-mail ou Telemóvel (+244)</label>
+              <div class="input-wrap">
+                <input
+                  id="login-identifier"
+                  name="identificador"
+                  type="text"
+                  class="input"
+                  autocomplete="username"
+                  placeholder="exemplo@email.com ou 923 400 204"
+                  required
+                />
+              </div>
+              <div class="field-feedback" id="login-identifier-feedback"></div>
+            </div>
+
+            <div class="auth-field">
+              <div class="auth-label-row">
+                <label class="auth-label" for="login-password">Palavra-passe</label>
+                <button type="button" id="btn-open-forgot" class="auth-link-action">
+                  Esqueci a palavra-passe?
+                </button>
+              </div>
+              <div class="input-wrap">
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  class="input has-toggle"
+                  autocomplete="current-password"
+                  placeholder="Introduza a sua palavra-passe"
+                  required
+                />
+                <button
+                  type="button"
+                  id="toggle-login-pwd"
+                  class="pwd-toggle-btn"
+                  aria-label="Mostrar ou ocultar palavra-passe"
+                  title="Mostrar/ocultar palavra-passe"
+                >👁</button>
+              </div>
+              <div class="field-feedback" id="login-password-feedback"></div>
+            </div>
+
+            <button type="submit" id="btn-password-login" class="btn btn-primary btn-lg w-full">
+              Entrar na Conta
+            </button>
+          </form>
+
+          <div class="auth-divider">ou</div>
+
+          <button type="button" id="btn-open-otp-login" class="btn btn-secondary w-full">
+            ✉️ Entrar sem senha (Código por E-mail)
+          </button>
+
+          {% if google_web_client_id %}
+          <div style="margin-top:16px;text-align:center;">
+            <div id="g_id_onload"
+                 data-client_id="{{ google_web_client_id }}"
+                 data-callback="handleGoogleCredentialResponse"
+                 data-auto_prompt="false"></div>
+            <div class="g_id_signin" data-type="standard" data-size="large" data-theme="outline" data-text="continue_with" data-shape="rectangular"></div>
+          </div>
+          <script src="https://accounts.google.com/gsi/client" async defer></script>
+          {% endif %}
+        </div>
+
+        <!-- MODO 2 (SECUNDÁRIO): LOGIN SEM SENHA POR CÓDIGO DE E-MAIL -->
+        <div id="view-login-otp" class="hidden">
+          <h1 class="auth-heading">Entrar com Código por E-mail</h1>
+          <p class="auth-subheading">Enviaremos um código de 6 dígitos para o seu endereço de e-mail.</p>
+
+          <form id="form-otp-request" novalidate>
+            <div class="auth-field">
+              <label class="auth-label" for="otp-login-email">Endereço de E-mail</label>
+              <div class="input-wrap">
+                <input
+                  id="otp-login-email"
+                  type="email"
+                  class="input"
+                  autocomplete="email"
+                  placeholder="exemplo@email.com"
+                  required
+                />
+              </div>
+              <div class="field-feedback" id="otp-login-email-feedback"></div>
+            </div>
+            <button type="submit" id="btn-otp-send" class="btn btn-primary btn-lg w-full">
+              Enviar Código de 6 Dígitos
+            </button>
+          </form>
+
+          <div id="otp-login-verify-step" class="hidden">
+            <div class="auth-alert is-info" style="margin-bottom:12px;">
+              <div class="auth-alert-title">📩 Código enviado para <span id="otp-target-email"></span></div>
+              <span>Verifique a caixa de entrada (e Spam/Promoções) nos próximos minutos.</span>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label">Código de 6 Dígitos</label>
+              <div class="otp-grid" id="otp-login-digits">
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 1" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 2" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 3" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 4" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 5" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 6" />
+              </div>
+              <div class="field-feedback" id="otp-login-code-feedback"></div>
+            </div>
+
+            <button type="button" id="btn-otp-verify" class="btn btn-primary btn-lg w-full">
+              Confirmar Código &amp; Entrar
+            </button>
+
+            <div class="flex justify-between items-center mt-2 gap-2">
+              <button type="button" id="btn-otp-change-email" class="btn btn-secondary btn-sm">Alterar E-mail</button>
+              <button type="button" id="btn-otp-resend" class="btn btn-secondary btn-sm" disabled>Reenviar em 60s</button>
+            </div>
+          </div>
+
+          <div class="mt-3 text-center">
+            <button type="button" class="auth-link-action" data-back-to-password>
+              ← Voltar para E-mail e Palavra-passe
+            </button>
+          </div>
+        </div>
+
+        <!-- MODO 3 (SECUNDÁRIO): RECUPERAR / DEFINIR PALAVRA-PASSE -->
+        <div id="view-forgot-password" class="hidden">
+          <h1 class="auth-heading">Recuperar Palavra-passe</h1>
+          <p class="auth-subheading">Valide o seu e-mail com um código de 6 dígitos para definir uma nova senha.</p>
+
+          <form id="form-forgot-request" novalidate>
+            <div class="auth-field">
+              <label class="auth-label" for="forgot-email">E-mail da Conta</label>
+              <div class="input-wrap">
+                <input
+                  id="forgot-email"
+                  type="email"
+                  class="input"
+                  autocomplete="email"
+                  placeholder="exemplo@email.com"
+                  required
+                />
+              </div>
+              <div class="field-feedback" id="forgot-email-feedback"></div>
+            </div>
+            <button type="submit" id="btn-forgot-send" class="btn btn-primary btn-lg w-full">
+              Enviar Código de Recuperação
+            </button>
+          </form>
+
+          <form id="form-forgot-confirm" class="hidden" novalidate>
+            <div class="auth-alert is-info" style="margin-bottom:12px;">
+              <div class="auth-alert-title">🔑 Redefinir senha para <span id="forgot-target-email"></span></div>
+              <span>Introduza o código recebido por e-mail e escolha a sua nova palavra-passe.</span>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label">Código de Recuperação (6 Dígitos)</label>
+              <div class="otp-grid" id="forgot-otp-digits">
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 1" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 2" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 3" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 4" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 5" />
+                <input type="text" inputmode="numeric" maxlength="1" class="otp-box" aria-label="Dígito 6" />
+              </div>
+              <div class="field-feedback" id="forgot-otp-feedback"></div>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label" for="forgot-new-password">Nova Palavra-passe (mín. 6 caracteres)</label>
+              <div class="input-wrap">
+                <input
+                  id="forgot-new-password"
+                  type="password"
+                  class="input has-toggle"
+                  autocomplete="new-password"
+                  placeholder="Crie uma senha forte"
+                  required
+                />
+                <button type="button" id="toggle-forgot-pwd" class="pwd-toggle-btn" aria-label="Mostrar ou ocultar nova palavra-passe">👁</button>
+              </div>
+              <div class="pwd-strength" id="forgot-pwd-strength" data-score="0">
+                <div class="pwd-strength-bars">
+                  <span class="pwd-bar"></span>
+                  <span class="pwd-bar"></span>
+                  <span class="pwd-bar"></span>
+                  <span class="pwd-bar"></span>
+                </div>
+                <div class="pwd-strength-meta">
+                  <span id="forgot-pwd-label">Força da palavra-passe</span>
+                </div>
+              </div>
+              <div class="field-feedback" id="forgot-new-password-feedback"></div>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label" for="forgot-confirm-password">Confirmar Nova Palavra-passe</label>
+              <div class="input-wrap">
+                <input
+                  id="forgot-confirm-password"
+                  type="password"
+                  class="input has-toggle"
+                  autocomplete="new-password"
+                  placeholder="Repita a nova palavra-passe"
+                  required
+                />
+                <button type="button" id="toggle-forgot-confirm" class="pwd-toggle-btn" aria-label="Mostrar ou ocultar confirmação">👁</button>
+              </div>
+              <div class="field-feedback" id="forgot-confirm-password-feedback"></div>
+            </div>
+
+            <button type="submit" id="btn-forgot-submit" class="btn btn-primary btn-lg w-full">
+              Atualizar Palavra-passe &amp; Entrar
+            </button>
+
+            <div class="flex justify-between items-center mt-2 gap-2">
+              <button type="button" id="btn-forgot-change-email" class="btn btn-secondary btn-sm">Alterar E-mail</button>
+              <button type="button" id="btn-forgot-resend" class="btn btn-secondary btn-sm" disabled>Reenviar em 60s</button>
+            </div>
+          </form>
+
+          <div class="mt-3 text-center">
+            <button type="button" class="auth-link-action" data-back-to-password>
+              ← Voltar para Entrar
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 </div>
 {% endblock %}

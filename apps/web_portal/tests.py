@@ -428,3 +428,142 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             HTTP_AUTHORIZATION=f"Bearer {ops_tok}",
         )
         self.assertEqual(r_kpi.status_code, 200, msg=r_kpi.content.decode())
+
+    def test_auth_pages_render_new_ux(self) -> None:
+        resp_login = self.client.get("/entrar/")
+        self.assertEqual(resp_login.status_code, 200)
+        html_login = resp_login.content.decode("utf-8")
+        self.assertIn("css/auth.css", html_login)
+        self.assertIn("form-login-password", html_login)
+        self.assertIn("view-forgot-password", html_login)
+        self.assertNotIn("Enviar Código SMS / OTP", html_login)
+
+        resp_reg = self.client.get("/registar/")
+        self.assertEqual(resp_reg.status_code, 200)
+        html_reg = resp_reg.content.decode("utf-8")
+        self.assertIn("css/auth.css", html_reg)
+        self.assertIn("reg-step-1", html_reg)
+        self.assertIn("reg-step-2", html_reg)
+        self.assertIn("reg-password-confirm", html_reg)
+
+        resp_roles = self.client.get("/escolher-papel/")
+        self.assertEqual(resp_roles.status_code, 200)
+        self.assertIn("css/auth.css", resp_roles.content.decode("utf-8"))
+
+    def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
+        import json
+
+        reg = self.client.post(
+            "/api/v1/auth/complete-registration/",
+            data=json.dumps({
+                "nome": "Ndombaxi Bonga UX",
+                "email": "ndombaxi.ux@angoifood.ao",
+                "telemovel": "923 500 600",
+                "data_nascimento": "2002-05-26",
+                "password": "Password123!",
+                "tipo_utilizador": "CLIENTE",
+                "termos_utilizacao": True,
+                "politica_privacidade": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(reg.status_code, 201, msg=reg.content.decode())
+        self.assertEqual(reg.json()["perfil"]["telemovel"], "+244923500600")
+
+        for ident in ["923500600", "923 500 600", "+244 923 500 600", "+244923500600", "ndombaxi.ux@angoifood.ao"]:
+            r_login = self.client.post(
+                "/api/v1/auth/login/",
+                data=json.dumps({"identificador": ident, "password": "Password123!"}),
+                content_type="application/json",
+            )
+            self.assertEqual(r_login.status_code, 200, msg=f"Login falhou para '{ident}': {r_login.content.decode()}")
+            self.assertIn("access", r_login.json()["tokens"])
+
+    def test_register_duplicate_phone_returns_clean_400(self) -> None:
+        import json
+
+        r1 = self.client.post(
+            "/api/v1/auth/complete-registration/",
+            data=json.dumps({
+                "nome": "Primeiro Utilizador",
+                "email": "primeiro.dup@angoifood.ao",
+                "telemovel": "+244923777888",
+                "data_nascimento": "1995-01-10",
+                "password": "Password123!",
+                "tipo_utilizador": "CLIENTE",
+                "termos_utilizacao": True,
+                "politica_privacidade": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r1.status_code, 201, msg=r1.content.decode())
+
+        r2 = self.client.post(
+            "/api/v1/auth/complete-registration/",
+            data=json.dumps({
+                "nome": "Segundo Utilizador",
+                "email": "segundo.dup@angoifood.ao",
+                "telemovel": "923 777 888",
+                "data_nascimento": "1996-03-15",
+                "password": "Password123!",
+                "tipo_utilizador": "CLIENTE",
+                "termos_utilizacao": True,
+                "politica_privacidade": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r2.status_code, 400, msg=r2.content.decode())
+        self.assertEqual(r2.json().get("erro"), "telemovel_ja_registado")
+
+    def test_password_reset_via_email_otp_end_to_end(self) -> None:
+        import json
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.accounts.models import RegistoOTPEmail
+
+        user = CustomUser.objects.create_user(
+            email="reset.ux@angoifood.ao",
+            telemovel="+244923611622",
+            nome="Reset UX",
+            password="OldPassword123!",
+            tipo_utilizador=CustomUser.TipoUtilizador.CLIENTE,
+        )
+        reg = RegistoOTPEmail(
+            email=user.email,
+            expira_em=timezone.now() + timedelta(minutes=15),
+            tentativas_restantes=5,
+        )
+        reg.set_codigo("654321")
+        reg.save()
+
+        r_bad = self.client.post(
+            "/api/v1/auth/password-reset/confirm/",
+            data=json.dumps({
+                "email": user.email,
+                "codigo_otp": "000000",
+                "nova_senha": "NewPassword456!",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r_bad.status_code, 400)
+        self.assertEqual(r_bad.json().get("erro"), "codigo_invalido")
+
+        r_ok = self.client.post(
+            "/api/v1/auth/password-reset/confirm/",
+            data=json.dumps({
+                "email": user.email,
+                "codigo_otp": "654321",
+                "nova_senha": "NewPassword456!",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r_ok.status_code, 200, msg=r_ok.content.decode())
+        self.assertTrue(r_ok.json().get("sucesso"))
+        self.assertIn("access", r_ok.json().get("tokens", {}))
+
+        r_new_login = self.client.post(
+            "/api/v1/auth/login/",
+            data=json.dumps({"identificador": user.email, "password": "NewPassword456!"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_new_login.status_code, 200, msg=r_new_login.content.decode())

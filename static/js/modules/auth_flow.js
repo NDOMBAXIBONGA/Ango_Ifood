@@ -1,310 +1,1128 @@
 /**
- * Fluxo Completo de Autenticação Web (E-mail OTP, Telemóvel OTP, Senha, Google GIS, Registo RN-003/004)
+ * Fluxo UX-First de Autenticação, Registo em 2 Passos, Recuperação de Senha e Papéis (Ango_Ifood Web)
  */
-document.addEventListener('DOMContentLoaded', () => {
-  const tabsBar = document.getElementById('auth-method-tabs');
-  const otpVerifyPanel = document.getElementById('otp-verify-panel');
-  let otpMode = 'email'; // 'email' | 'phone'
-  let otpTarget = '';
-  let resendTimer = null;
+(() => {
+  const PREFILL_IDENT_KEY = 'ango_auth_prefill_ident';
+  const ROLE_LABELS = {
+    CLIENTE: '🍔 Cliente',
+    PARCEIRO: '🏪 Parceiro / Loja',
+    ESTAFETA: '🛵 Estafeta',
+    ADMIN: '🛡️ Administrador',
+    OPERACOES: '📊 Operações',
+    SUPORTE: '🎧 Suporte',
+    FINANCEIRO: '💳 Financeiro',
+  };
 
-  // Alternância de separadores no Login
-  if (tabsBar) {
-    tabsBar.querySelectorAll('.tab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        tabsBar.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        const tabName = btn.dataset.tab;
-        document.querySelectorAll('.auth-tab-pane').forEach((p) => p.classList.add('hidden'));
-        document.getElementById(`tab-${tabName}`)?.classList.remove('hidden');
-        otpVerifyPanel?.classList.add('hidden');
-      });
+  const escape = (v) => (window.UI ? window.UI.escapeHtml(v) : String(v || ''));
+
+  function getNextParam() {
+    if (window.UI && typeof window.UI.getQueryParam === 'function') {
+      return window.UI.getQueryParam('next') || '';
+    }
+    try {
+      return new URLSearchParams(window.location.search).get('next') || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function appendNextQuery(url) {
+    const next = getNextParam();
+    if (!next || !next.startsWith('/')) return url;
+    const sep = url.includes('?') ? '&' : '?';
+    return `${url}${sep}next=${encodeURIComponent(next)}`;
+  }
+
+  function propagateNextLinks() {
+    ['header-register-link', 'switch-to-register-link'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.setAttribute('href', appendNextQuery('/registar/'));
+    });
+    ['header-login-link', 'switch-to-login-link'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.setAttribute('href', appendNextQuery('/entrar/'));
     });
   }
 
-  // Toggle visibilidade palavra-passe
-  const togglePw = document.getElementById('toggle-pw-vis');
-  if (togglePw) {
-    togglePw.onclick = () => {
-      const inp = document.getElementById('login-password');
-      if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+  function savePrefillIdentifier(val) {
+    if (!val) return;
+    try {
+      sessionStorage.setItem(PREFILL_IDENT_KEY, String(val).trim());
+    } catch {}
+  }
+
+  function consumePrefillIdentifier() {
+    try {
+      const val = sessionStorage.getItem(PREFILL_IDENT_KEY) || '';
+      sessionStorage.removeItem(PREFILL_IDENT_KEY);
+      return val;
+    } catch {
+      return '';
+    }
+  }
+
+  function formatAngolaPhoneDisplay(raw) {
+    const cleaned = String(raw || '').replace(/[^\d+]/g, '');
+    if (cleaned.startsWith('+') && !cleaned.startsWith('+244')) {
+      return cleaned;
+    }
+    let digits = cleaned.replace(/\D/g, '');
+    if (digits.startsWith('00244')) digits = digits.slice(5);
+    else if (digits.startsWith('244') && digits.length > 9) digits = digits.slice(3);
+    else if (digits.startsWith('09') && digits.length === 10) digits = digits.slice(1);
+    digits = digits.slice(0, 9);
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
+    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+  }
+
+  function normalizeAngolaPhoneForApi(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    const compact = str.replace(/[\s\-\.\(\)]+/g, '');
+    if (!compact) return '';
+    if (compact.startsWith('00244') && /^\d{14,}$/.test(compact)) {
+      return `+${compact.slice(2)}`;
+    }
+    if (compact.startsWith('2449') && /^\d{12}$/.test(compact)) {
+      return `+${compact}`;
+    }
+    if (compact.startsWith('09') && /^\d{10}$/.test(compact)) {
+      return `+244${compact.slice(1)}`;
+    }
+    if (/^9\d{8}$/.test(compact)) {
+      return `+244${compact}`;
+    }
+    if (/^\+[1-9]\d{7,14}$/.test(compact)) {
+      return compact;
+    }
+    if (/^\d{8,15}$/.test(compact)) {
+      return `+${compact}`;
+    }
+    return compact;
+  }
+
+  function isValidEmail(val) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
+  }
+
+  function getMaxDobDate() {
+    const now = new Date();
+    const y = now.getFullYear() - 18;
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function calculateAge(dobStr) {
+    if (!dobStr) return null;
+    const parts = dobStr.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+    const [y, m, d] = parts;
+    const today = new Date();
+    let age = today.getFullYear() - y;
+    const monthDiff = (today.getMonth() + 1) - m;
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < d)) {
+      age -= 1;
+    }
+    return age;
+  }
+
+  function setFieldState(inputEl, feedbackEl, state, message = '', wrapperEl = null) {
+    const targetBox = wrapperEl || inputEl;
+    if (targetBox) {
+      targetBox.classList.remove('is-valid', 'is-invalid');
+      if (state === 'valid') targetBox.classList.add('is-valid');
+      if (state === 'invalid') targetBox.classList.add('is-invalid');
+    }
+    if (inputEl) {
+      inputEl.setAttribute('aria-invalid', state === 'invalid' ? 'true' : 'false');
+    }
+    if (feedbackEl) {
+      feedbackEl.classList.remove('is-error', 'is-success');
+      if (state === 'invalid') feedbackEl.classList.add('is-error');
+      if (state === 'valid') feedbackEl.classList.add('is-success');
+      feedbackEl.textContent = message || '';
+    }
+  }
+
+  function showInlineAlert(container, { type = 'error', title = '', message = '', actions = [] } = {}) {
+    if (!container) return;
+    container.className = `auth-alert is-${type}`;
+    const actionsHtml = (actions || [])
+      .map((act, idx) => `<button type="button" class="btn btn-sm ${idx === 0 ? 'btn-primary' : 'btn-secondary'}" data-alert-action="${idx}">${escape(act.label)}</button>`)
+      .join('');
+    container.innerHTML = `
+      ${title ? `<div class="auth-alert-title">${escape(title)}</div>` : ''}
+      ${message ? `<div>${escape(message)}</div>` : ''}
+      ${actionsHtml ? `<div class="auth-alert-actions">${actionsHtml}</div>` : ''}
+    `;
+    container.classList.remove('hidden');
+    container.querySelectorAll('[data-alert-action]').forEach((btn) => {
+      const idx = Number(btn.getAttribute('data-alert-action'));
+      const act = actions[idx];
+      if (act && typeof act.onClick === 'function') {
+        btn.addEventListener('click', act.onClick);
+      }
+    });
+  }
+
+  function hideInlineAlert(container) {
+    if (!container) return;
+    container.classList.add('hidden');
+    container.innerHTML = '';
+  }
+
+  function initPasswordToggle(btnId, inputId) {
+    const btn = document.getElementById(btnId);
+    const input = document.getElementById(inputId);
+    if (!btn || !input) return;
+    btn.addEventListener('click', () => {
+      const hidden = input.type === 'password';
+      input.type = hidden ? 'text' : 'password';
+      btn.textContent = hidden ? '🙈' : '👁';
+      btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+    });
+  }
+
+  function evaluatePasswordStrength(pwd) {
+    const s = String(pwd || '');
+    const hasLen6 = s.length >= 6;
+    const hasLen8 = s.length >= 8;
+    const hasMix = /[a-zA-Z]/.test(s) && /\d/.test(s);
+    const hasUpperOrSym = /[A-Z]/.test(s) || /[^a-zA-Z0-9]/.test(s);
+
+    let score = 0;
+    if (s.length > 0) score = 1;
+    if (hasLen6 && (hasMix || hasLen8)) score = 2;
+    if (hasLen8 && hasMix) score = 3;
+    if (hasLen8 && hasMix && hasUpperOrSym) score = 4;
+
+    const labels = ['Força da palavra-passe', 'Fraca — adicione mais caracteres', 'Razoável', 'Boa segurança', 'Excelente — palavra-passe forte'];
+    return { score, label: labels[score], hasLen6, hasMix, hasUpperOrSym };
+  }
+
+  function bindPasswordMeter(inputId, meterId, labelId, rulesMap = null) {
+    const input = document.getElementById(inputId);
+    const meter = document.getElementById(meterId);
+    const label = document.getElementById(labelId);
+    if (!input || !meter) return;
+
+    const update = () => {
+      const res = evaluatePasswordStrength(input.value);
+      meter.setAttribute('data-score', String(res.score));
+      if (label) label.textContent = res.label;
+      if (rulesMap) {
+        if (rulesMap.len) rulesMap.len.classList.toggle('is-met', res.hasLen6);
+        if (rulesMap.mix) rulesMap.mix.classList.toggle('is-met', res.hasMix);
+        if (rulesMap.upper) rulesMap.upper.classList.toggle('is-met', res.hasUpperOrSym);
+      }
+    };
+    input.addEventListener('input', update);
+    update();
+  }
+
+  function initOtpGroup(containerId, onComplete = null) {
+    const wrap = document.getElementById(containerId);
+    if (!wrap) return { getValue: () => '', clear: () => {}, focusFirst: () => {} };
+    const boxes = Array.from(wrap.querySelectorAll('.otp-box'));
+
+    const syncStylesAndTrigger = () => {
+      boxes.forEach((b) => b.classList.toggle('is-filled', b.value.length === 1));
+      const code = boxes.map((b) => b.value).join('');
+      if (code.length === 6 && typeof onComplete === 'function') {
+        onComplete(code);
+      }
+    };
+
+    boxes.forEach((box, idx) => {
+      box.addEventListener('input', (e) => {
+        const digits = String(e.target.value || '').replace(/\D/g, '');
+        if (!digits) {
+          box.value = '';
+          syncStylesAndTrigger();
+          return;
+        }
+        if (digits.length > 1) {
+          for (let i = 0; i < digits.length && idx + i < boxes.length; i += 1) {
+            boxes[idx + i].value = digits[i];
+          }
+          const nextIdx = Math.min(idx + digits.length, boxes.length - 1);
+          boxes[nextIdx].focus();
+        } else {
+          box.value = digits;
+          if (idx < boxes.length - 1) boxes[idx + 1].focus();
+        }
+        syncStylesAndTrigger();
+      });
+
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace' && !box.value && idx > 0) {
+          boxes[idx - 1].value = '';
+          boxes[idx - 1].focus();
+          syncStylesAndTrigger();
+        } else if (e.key === 'ArrowLeft' && idx > 0) {
+          boxes[idx - 1].focus();
+        } else if (e.key === 'ArrowRight' && idx < boxes.length - 1) {
+          boxes[idx + 1].focus();
+        }
+      });
+
+      box.addEventListener('paste', (e) => {
+        const pasted = (e.clipboardData || window.clipboardData).getData('text') || '';
+        const digits = pasted.replace(/\D/g, '').slice(0, 6);
+        if (!digits) return;
+        e.preventDefault();
+        boxes.forEach((b, i) => {
+          b.value = digits[i] || '';
+        });
+        const focusIdx = Math.min(digits.length, boxes.length - 1);
+        boxes[focusIdx].focus();
+        syncStylesAndTrigger();
+      });
+    });
+
+    return {
+      getValue: () => boxes.map((b) => b.value).join(''),
+      clear: () => {
+        boxes.forEach((b) => {
+          b.value = '';
+          b.classList.remove('is-filled');
+        });
+      },
+      focusFirst: () => {
+        if (boxes[0]) boxes[0].focus();
+      },
     };
   }
 
-  // Caixas OTP 6 dígitos com auto-avanço e suporte a colar (paste)
-  const boxes = Array.from(document.querySelectorAll('#otp-boxes .code-box'));
-  boxes.forEach((box, idx) => {
-    box.addEventListener('input', (e) => {
-      const val = e.target.value.replace(/\D/g, '');
-      e.target.value = val.slice(0, 1);
-      if (val && idx < boxes.length - 1) boxes[idx + 1].focus();
-    });
-    box.addEventListener('keydown', (e) => {
-      if (e.key === 'Backspace' && !box.value && idx > 0) {
-        boxes[idx - 1].focus();
-      }
-    });
-    box.addEventListener('paste', (e) => {
-      const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '');
-      if (pasted.length >= 6) {
-        e.preventDefault();
-        boxes.forEach((b, i) => { b.value = pasted[i] || ''; });
-        boxes[5].focus();
-      }
-    });
-  });
-
-  function startResendCountdown() {
-    const btn = document.getElementById('otp-resend-btn');
-    if (!btn) return;
-    let sec = 60;
-    btn.disabled = true;
-    btn.textContent = `Reenviar em ${sec}s`;
-    clearInterval(resendTimer);
-    resendTimer = setInterval(() => {
-      sec -= 1;
-      if (sec <= 0) {
-        clearInterval(resendTimer);
-        btn.disabled = false;
-        btn.textContent = 'Reenviar Código';
-      } else {
-        btn.textContent = `Reenviar em ${sec}s`;
-      }
-    }, 1000);
-  }
-
-  function showOtpStep(mode, target, hint = '') {
-    otpMode = mode;
-    otpTarget = target;
-    document.querySelectorAll('.auth-tab-pane').forEach((p) => p.classList.add('hidden'));
-    otpVerifyPanel.classList.remove('hidden');
-    document.getElementById('otp-target-text').textContent = target;
-    document.getElementById('otp-target-badge').textContent =
-      mode === 'email' ? 'E-mail OTP (6 dígitos)' : 'SMS / Telemóvel OTP';
-    boxes.forEach((b) => { b.value = ''; });
-    if (hint && /^\d{6}$/.test(hint)) {
-      window.UI.toast(`Código de homologação: ${hint}`, 'info', 6000);
-    }
-    boxes[0]?.focus();
-    startResendCountdown();
-  }
-
-  async function withButtonLock(btn, busyLabel, fn) {
-    if (!btn) return fn();
-    if (btn.disabled) return;
-    const origText = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = busyLabel;
-    try {
-      return await fn();
-    } finally {
-      btn.disabled = false;
-      btn.textContent = origText;
-    }
-  }
-
-  // 1. Solicitar E-mail OTP
-  const emailOtpForm = document.getElementById('email-otp-request-form');
-  if (emailOtpForm) {
-    emailOtpForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const email = document.getElementById('login-email-otp').value.trim().toLowerCase();
-      const btn = emailOtpForm.querySelector('button[type="submit"]');
-      await withButtonLock(btn, 'A enviar código...', async () => {
-        try {
-          const res = await window.API.post('/api/v1/auth/email/request/', { email }, { skipAuth: true });
-          window.UI.toast(res.mensagem || 'Código OTP enviado para o seu e-mail!', 'success');
-          showOtpStep('email', email, res.otp_hint || '');
-        } catch (err) {
-          window.UI.toast(err.message, 'error');
+  function createCooldownController(btnEl, seconds = 60) {
+    let timerId = null;
+    return {
+      start() {
+        if (!btnEl) return;
+        if (timerId) clearInterval(timerId);
+        let remaining = seconds;
+        btnEl.disabled = true;
+        btnEl.textContent = `Reenviar em ${remaining}s`;
+        timerId = setInterval(() => {
+          remaining -= 1;
+          if (remaining <= 0) {
+            clearInterval(timerId);
+            timerId = null;
+            btnEl.disabled = false;
+            btnEl.textContent = 'Reenviar código';
+          } else {
+            btnEl.textContent = `Reenviar em ${remaining}s`;
+          }
+        }, 1000);
+      },
+      stop() {
+        if (timerId) {
+          clearInterval(timerId);
+          timerId = null;
         }
-      });
-    });
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = 'Reenviar código';
+        }
+      },
+    };
   }
 
-  // 2. Solicitar Telemóvel OTP
-  const phoneOtpForm = document.getElementById('phone-otp-request-form');
-  if (phoneOtpForm) {
-    phoneOtpForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const telemovel = document.getElementById('login-phone-otp').value.trim().replace(/\s+/g, '');
-      const btn = phoneOtpForm.querySelector('button[type="submit"]');
-      await withButtonLock(btn, 'A enviar código...', async () => {
-        try {
-          const res = await window.API.post('/api/v1/auth/request-otp/', { telemovel }, { skipAuth: true });
-          window.UI.toast(res.mensagem || 'Código OTP gerado!', 'success');
-          showOtpStep('phone', telemovel, res.otp_hint || '');
-        } catch (err) {
-          window.UI.toast(err.message, 'error');
-        }
-      });
-    });
-  }
-
-  // Reenviar OTP e Voltar
-  document.getElementById('otp-back-btn')?.addEventListener('click', () => {
-    otpVerifyPanel.classList.add('hidden');
-    document.getElementById(otpMode === 'email' ? 'tab-email-otp' : 'tab-phone-otp')?.classList.remove('hidden');
-  });
-
-  document.getElementById('otp-resend-btn')?.addEventListener('click', async () => {
-    try {
-      if (otpMode === 'email') {
-        const res = await window.API.post('/api/v1/auth/email/request/', { email: otpTarget }, { skipAuth: true });
-        showOtpStep('email', otpTarget, res.otp_hint || '');
-      } else {
-        const res = await window.API.post('/api/v1/auth/request-otp/', { telemovel: otpTarget }, { skipAuth: true });
-        showOtpStep('phone', otpTarget, res.otp_hint || '');
-      }
-      window.UI.toast('Novo código enviado!', 'success');
-    } catch (err) {
-      window.UI.toast(err.message, 'error');
-    }
-  });
-
-  // Verificar OTP
-  const verifyOtpBtn = document.getElementById('verify-otp-btn');
-  verifyOtpBtn?.addEventListener('click', async () => {
-    const code = boxes.map((b) => b.value.trim()).join('');
-    if (!/^\d{6}$/.test(code)) {
-      document.getElementById('otp-boxes').classList.add('shake');
-      setTimeout(() => document.getElementById('otp-boxes').classList.remove('shake'), 450);
-      window.UI.toast('Introduza todos os 6 dígitos do código.', 'warning');
-      return;
-    }
-
-    await withButtonLock(verifyOtpBtn, 'A verificar...', async () => {
-      try {
-        const endpoint = otpMode === 'email' ? '/api/v1/auth/email/verify/' : '/api/v1/auth/verify-otp/';
-        const payload = otpMode === 'email'
-          ? { email: otpTarget, codigo_otp: code }
-          : { telemovel: otpTarget, codigo_otp: code };
-
-        const res = await window.API.post(endpoint, payload, { skipAuth: true });
-        if (res.registo_pendente) {
-          const qParam = otpMode === 'email'
-            ? `email=${encodeURIComponent(otpTarget)}`
-            : `telemovel=${encodeURIComponent(otpTarget)}`;
-          window.UI.toast('Código verificado! Complete o seu registo.', 'success');
-          window.location.href = `/registar/?${qParam}`;
-          return;
-        }
-
-        window.Auth.saveSession(res.tokens, res.perfil);
-        await window.Auth.syncDjangoSession();
-        window.UI.toast('Autenticação realizada com sucesso!', 'success');
-        window.Auth.redirectAfterLogin(res.perfil);
-      } catch (err) {
-        document.getElementById('otp-boxes').classList.add('shake');
-        setTimeout(() => document.getElementById('otp-boxes').classList.remove('shake'), 450);
-        window.UI.toast(err.message, 'error');
-      }
-    });
-  });
-
-  // 3. Login com Senha
-  const pwForm = document.getElementById('password-login-form');
-  if (pwForm) {
-    pwForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const email = document.getElementById('login-identifier').value.trim();
-      const password = document.getElementById('login-password').value;
-      const btn = pwForm.querySelector('button[type="submit"]');
-      await withButtonLock(btn, 'A entrar...', async () => {
-        try {
-          const res = await window.API.post('/api/v1/auth/login/', { email, password }, { skipAuth: true });
-          window.Auth.saveSession(res.tokens, res.perfil);
-          await window.Auth.syncDjangoSession();
-          window.UI.toast('Sessão iniciada com sucesso!', 'success');
-          window.Auth.redirectAfterLogin(res.perfil);
-        } catch (err) {
-          window.UI.toast(err.message, 'error');
-        }
-      });
-    });
-  }
-
-  // Google Web GIS callback global
-  window.handleGoogleCredentialResponse = async (response) => {
-    try {
-      const res = await window.API.post('/api/v1/auth/google/', { token: response.credential }, { skipAuth: true });
-      window.Auth.saveSession(res.tokens, res.perfil);
+  async function completeSessionAndRedirect(res, welcomeText) {
+    if (res && res.tokens) {
+      window.Auth.saveSession(res.tokens, res.perfil || null);
       await window.Auth.syncDjangoSession();
-      window.UI.toast('Autenticado com sucesso via Google!', 'success');
-      window.Auth.redirectAfterLogin(res.perfil);
+      if (window.UI && welcomeText) {
+        window.UI.toast(welcomeText, 'success');
+      }
+      window.Auth.redirectAfterLogin(res.perfil || null);
+    }
+  }
+
+  function initSessionBanner(bannerId = 'already-auth-banner') {
+    const banner = document.getElementById(bannerId);
+    if (!banner || !window.Auth || !window.Auth.isAuthenticated()) return;
+    const user = window.Auth.getUser() || {};
+    const nome = user.nome || user.email || user.telemovel || 'Utilizador';
+    const initial = String(nome).trim().charAt(0).toUpperCase() || 'A';
+    const roleLabel = ROLE_LABELS[(user.tipo_utilizador || 'CLIENTE').toUpperCase()] || 'Cliente';
+
+    banner.innerHTML = `
+      <div class="auth-session-row">
+        <span class="auth-avatar-chip">${escape(initial)}</span>
+        <div>
+          <div class="font-bold text-sm">Já tem sessão iniciada como ${escape(nome)}</div>
+          <div class="text-xs text-muted">Perfil ativo: ${escape(roleLabel)}</div>
+        </div>
+      </div>
+      <div class="auth-session-actions">
+        <button type="button" id="banner-continue-btn" class="btn btn-primary btn-sm">Continuar para o Painel →</button>
+        <button type="button" id="banner-logout-btn" class="btn btn-secondary btn-sm">Usar outra conta</button>
+      </div>
+    `;
+    banner.classList.remove('hidden');
+
+    document.getElementById('banner-continue-btn')?.addEventListener('click', () => {
+      window.Auth.redirectAfterLogin(user);
+    });
+    document.getElementById('banner-logout-btn')?.addEventListener('click', () => {
+      window.Auth.logout(window.location.pathname + window.location.search);
+    });
+  }
+
+  function setButtonLoading(btn, loading, loadingLabel, defaultLabel) {
+    if (!btn) return;
+    btn.disabled = Boolean(loading);
+    btn.textContent = loading ? loadingLabel : defaultLabel;
+  }
+
+  /* ==========================================================================
+     PÁGINA DE LOGIN (/entrar/)
+     ========================================================================== */
+  function initLoginPage() {
+    const formPwd = document.getElementById('form-login-password');
+    if (!formPwd) return;
+
+    const alertBox = document.getElementById('auth-inline-alert');
+    const viewPwd = document.getElementById('view-login-password');
+    const viewOtp = document.getElementById('view-login-otp');
+    const viewForgot = document.getElementById('view-forgot-password');
+
+    const identInput = document.getElementById('login-identifier');
+    const identFb = document.getElementById('login-identifier-feedback');
+    const pwdInput = document.getElementById('login-password');
+    const pwdFb = document.getElementById('login-password-feedback');
+    const btnPwdLogin = document.getElementById('btn-password-login');
+
+    const prefill = consumePrefillIdentifier();
+    if (prefill && !identInput.value) {
+      identInput.value = prefill;
+    }
+
+    initPasswordToggle('toggle-login-pwd', 'login-password');
+    initPasswordToggle('toggle-forgot-pwd', 'forgot-new-password');
+    initPasswordToggle('toggle-forgot-confirm', 'forgot-confirm-password');
+    bindPasswordMeter('forgot-new-password', 'forgot-pwd-strength', 'forgot-pwd-label');
+
+    function switchView(mode) {
+      hideInlineAlert(alertBox);
+      [viewPwd, viewOtp, viewForgot].forEach((v) => v && v.classList.add('hidden'));
+      if (mode === 'otp') {
+        viewOtp.classList.remove('hidden');
+        const currentIdent = identInput.value.trim();
+        const otpEmail = document.getElementById('otp-login-email');
+        if (currentIdent.includes('@') && otpEmail && !otpEmail.value) {
+          otpEmail.value = currentIdent;
+        }
+        otpEmail?.focus();
+      } else if (mode === 'forgot') {
+        viewForgot.classList.remove('hidden');
+        const currentIdent = identInput.value.trim();
+        const forgotEmail = document.getElementById('forgot-email');
+        if (currentIdent.includes('@') && forgotEmail && !forgotEmail.value) {
+          forgotEmail.value = currentIdent;
+        }
+        forgotEmail?.focus();
+      } else {
+        viewPwd.classList.remove('hidden');
+        identInput.focus();
+      }
+    }
+
+    document.getElementById('btn-open-otp-login')?.addEventListener('click', () => switchView('otp'));
+    document.getElementById('btn-open-forgot')?.addEventListener('click', () => switchView('forgot'));
+    document.querySelectorAll('[data-back-to-password]').forEach((btn) => {
+      btn.addEventListener('click', () => switchView('password'));
+    });
+
+    // Submissão Login com E-mail/Telemóvel + Palavra-passe
+    formPwd.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideInlineAlert(alertBox);
+
+      const ident = identInput.value.trim();
+      const pwd = pwdInput.value;
+      let valid = true;
+
+      if (!ident) {
+        setFieldState(identInput, identFb, 'invalid', 'Informe o seu e-mail ou número de telemóvel.');
+        valid = false;
+      } else {
+        setFieldState(identInput, identFb, '', '');
+      }
+
+      if (!pwd) {
+        setFieldState(pwdInput, pwdFb, 'invalid', 'Introduza a sua palavra-passe.');
+        valid = false;
+      } else {
+        setFieldState(pwdInput, pwdFb, '', '');
+      }
+      if (!valid) return;
+
+      setButtonLoading(btnPwdLogin, true, 'A entrar...', 'Entrar na Conta');
+      try {
+        const res = await window.API.post('/api/v1/auth/login/', {
+          identificador: ident,
+          email: ident,
+          password: pwd,
+        }, { skipAuth: true });
+        await completeSessionAndRedirect(res, 'Sessão iniciada com sucesso!');
+      } catch (err) {
+        const code = err?.data?.erro || '';
+        const detail = err?.data?.detalhe || err.message || 'Não foi possível iniciar sessão.';
+
+        if (code === 'utilizador_nao_encontrado') {
+          setFieldState(identInput, identFb, 'invalid', 'Conta não encontrada para este identificador.');
+          showInlineAlert(alertBox, {
+            type: 'warning',
+            title: 'Conta não encontrada',
+            message: detail,
+            actions: [
+              {
+                label: 'Criar conta com estes dados',
+                onClick: () => {
+                  savePrefillIdentifier(ident);
+                  window.location.href = appendNextQuery('/registar/');
+                },
+              },
+            ],
+          });
+        } else if (code === 'senha_nao_configurada') {
+          showInlineAlert(alertBox, {
+            type: 'info',
+            title: 'Defina uma palavra-passe para esta conta',
+            message: detail,
+            actions: [
+              {
+                label: 'Definir palavra-passe por E-mail',
+                onClick: () => switchView('forgot'),
+              },
+              {
+                label: 'Entrar com Código OTP',
+                onClick: () => switchView('otp'),
+              },
+            ],
+          });
+        } else if (code === 'credenciais_invalidas') {
+          setFieldState(pwdInput, pwdFb, 'invalid', 'Palavra-passe incorreta.');
+          showInlineAlert(alertBox, {
+            type: 'error',
+            title: 'Palavra-passe incorreta',
+            message: detail,
+            actions: [
+              {
+                label: 'Recuperar palavra-passe',
+                onClick: () => switchView('forgot'),
+              },
+            ],
+          });
+        } else {
+          showInlineAlert(alertBox, {
+            type: 'error',
+            title: 'Falha ao iniciar sessão',
+            message: detail,
+          });
+        }
+      } finally {
+        setButtonLoading(btnPwdLogin, false, 'A entrar...', 'Entrar na Conta');
+      }
+    });
+
+    // Submissão Login por E-mail OTP
+    const formOtpReq = document.getElementById('form-otp-request');
+    const otpVerifyStep = document.getElementById('otp-login-verify-step');
+    const otpEmailInput = document.getElementById('otp-login-email');
+    const otpEmailFb = document.getElementById('otp-login-email-feedback');
+    const otpCodeFb = document.getElementById('otp-login-code-feedback');
+    const btnOtpSend = document.getElementById('btn-otp-send');
+    const btnOtpVerify = document.getElementById('btn-otp-verify');
+    const btnOtpResend = document.getElementById('btn-otp-resend');
+    const otpCooldown = createCooldownController(btnOtpResend, 60);
+    let activeOtpEmail = '';
+    let otpVerifyBusy = false;
+
+    const verifyOtpLogin = async (codeOverride = null) => {
+      if (otpVerifyBusy) return;
+      const code = codeOverride || otpGroup.getValue();
+      if (!/^\d{6}$/.test(code)) {
+        if (otpCodeFb) {
+          otpCodeFb.className = 'field-feedback is-error';
+          otpCodeFb.textContent = 'Introduza os 6 dígitos enviados para o seu e-mail.';
+        }
+        return;
+      }
+      otpVerifyBusy = true;
+      hideInlineAlert(alertBox);
+      if (otpCodeFb) {
+        otpCodeFb.className = 'field-feedback';
+        otpCodeFb.textContent = '';
+      }
+      setButtonLoading(btnOtpVerify, true, 'A validar código...', 'Confirmar Código & Entrar');
+
+      try {
+        const res = await window.API.post('/api/v1/auth/email/verify/', {
+          email: activeOtpEmail,
+          codigo_otp: code,
+        }, { skipAuth: true });
+
+        if (res.tokens) {
+          await completeSessionAndRedirect(res, 'E-mail confirmado com sucesso!');
+        } else {
+          savePrefillIdentifier(activeOtpEmail);
+          if (window.UI) window.UI.toast('E-mail verificado! Conclua o seu registo.', 'info');
+          window.location.href = appendNextQuery('/registar/');
+        }
+      } catch (err) {
+        const msg = err?.data?.detalhe || err.message || 'Código inválido ou expirado.';
+        if (otpCodeFb) {
+          otpCodeFb.className = 'field-feedback is-error';
+          otpCodeFb.textContent = msg;
+        }
+        showInlineAlert(alertBox, { type: 'error', title: 'Código não aceite', message: msg });
+      } finally {
+        otpVerifyBusy = false;
+        setButtonLoading(btnOtpVerify, false, 'A validar código...', 'Confirmar Código & Entrar');
+      }
+    };
+
+    const otpGroup = initOtpGroup('otp-login-digits', (code) => {
+      verifyOtpLogin(code);
+    });
+
+    async function sendLoginOtp(email) {
+      hideInlineAlert(alertBox);
+      setButtonLoading(btnOtpSend, true, 'A enviar código...', 'Enviar Código de 6 Dígitos');
+      try {
+        const res = await window.API.post('/api/v1/auth/email/request/', { email }, { skipAuth: true });
+        activeOtpEmail = email;
+        document.getElementById('otp-target-email').textContent = email;
+        formOtpReq.classList.add('hidden');
+        otpVerifyStep.classList.remove('hidden');
+        otpGroup.clear();
+        otpGroup.focusFirst();
+        otpCooldown.start();
+        if (res.otp_hint && window.UI) {
+          window.UI.toast(`Código de teste: ${res.otp_hint}`, 'info', 9000);
+        }
+      } catch (err) {
+        const msg = err?.data?.detalhe || err.message || 'Não foi possível enviar o código.';
+        showInlineAlert(alertBox, { type: 'error', title: 'Erro ao enviar código', message: msg });
+      } finally {
+        setButtonLoading(btnOtpSend, false, 'A enviar código...', 'Enviar Código de 6 Dígitos');
+      }
+    }
+
+    formOtpReq?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = otpEmailInput.value.trim().toLowerCase();
+      if (!isValidEmail(email)) {
+        setFieldState(otpEmailInput, otpEmailFb, 'invalid', 'Introduza um endereço de e-mail válido.');
+        return;
+      }
+      setFieldState(otpEmailInput, otpEmailFb, 'valid', '');
+      await sendLoginOtp(email);
+    });
+
+    btnOtpVerify?.addEventListener('click', () => verifyOtpLogin());
+    btnOtpResend?.addEventListener('click', async () => {
+      if (activeOtpEmail) await sendLoginOtp(activeOtpEmail);
+    });
+    document.getElementById('btn-otp-change-email')?.addEventListener('click', () => {
+      otpVerifyStep.classList.add('hidden');
+      formOtpReq.classList.remove('hidden');
+      otpCooldown.stop();
+      otpEmailInput.focus();
+    });
+
+    // Recuperação / Definição de Palavra-passe via E-mail OTP
+    const formForgotReq = document.getElementById('form-forgot-request');
+    const formForgotConfirm = document.getElementById('form-forgot-confirm');
+    const forgotEmailInput = document.getElementById('forgot-email');
+    const forgotEmailFb = document.getElementById('forgot-email-feedback');
+    const forgotOtpFb = document.getElementById('forgot-otp-feedback');
+    const forgotNewPwd = document.getElementById('forgot-new-password');
+    const forgotNewPwdFb = document.getElementById('forgot-new-password-feedback');
+    const forgotConfPwd = document.getElementById('forgot-confirm-password');
+    const forgotConfPwdFb = document.getElementById('forgot-confirm-password-feedback');
+    const btnForgotSend = document.getElementById('btn-forgot-send');
+    const btnForgotSubmit = document.getElementById('btn-forgot-submit');
+    const btnForgotResend = document.getElementById('btn-forgot-resend');
+    const forgotCooldown = createCooldownController(btnForgotResend, 60);
+    const forgotOtpGroup = initOtpGroup('forgot-otp-digits', () => {
+      forgotNewPwd?.focus();
+    });
+    let activeForgotEmail = '';
+
+    async function sendForgotOtp(email) {
+      hideInlineAlert(alertBox);
+      setButtonLoading(btnForgotSend, true, 'A enviar código...', 'Enviar Código de Recuperação');
+      try {
+        const res = await window.API.post('/api/v1/auth/email/request/', { email }, { skipAuth: true });
+        activeForgotEmail = email;
+        document.getElementById('forgot-target-email').textContent = email;
+        formForgotReq.classList.add('hidden');
+        formForgotConfirm.classList.remove('hidden');
+        forgotOtpGroup.clear();
+        forgotOtpGroup.focusFirst();
+        forgotCooldown.start();
+        if (res.otp_hint && window.UI) {
+          window.UI.toast(`Código de recuperação: ${res.otp_hint}`, 'info', 9000);
+        }
+      } catch (err) {
+        const msg = err?.data?.detalhe || err.message || 'Erro ao enviar código de recuperação.';
+        showInlineAlert(alertBox, { type: 'error', title: 'Não foi possível enviar o código', message: msg });
+      } finally {
+        setButtonLoading(btnForgotSend, false, 'A enviar código...', 'Enviar Código de Recuperação');
+      }
+    }
+
+    formForgotReq?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = forgotEmailInput.value.trim().toLowerCase();
+      if (!isValidEmail(email)) {
+        setFieldState(forgotEmailInput, forgotEmailFb, 'invalid', 'Introduza um endereço de e-mail válido.');
+        return;
+      }
+      setFieldState(forgotEmailInput, forgotEmailFb, 'valid', '');
+      await sendForgotOtp(email);
+    });
+
+    btnForgotResend?.addEventListener('click', async () => {
+      if (activeForgotEmail) await sendForgotOtp(activeForgotEmail);
+    });
+    document.getElementById('btn-forgot-change-email')?.addEventListener('click', () => {
+      formForgotConfirm.classList.add('hidden');
+      formForgotReq.classList.remove('hidden');
+      forgotCooldown.stop();
+      forgotEmailInput.focus();
+    });
+
+    formForgotConfirm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideInlineAlert(alertBox);
+      const code = forgotOtpGroup.getValue();
+      const novaSenha = forgotNewPwd.value;
+      const confSenha = forgotConfPwd.value;
+      let ok = true;
+
+      if (!/^\d{6}$/.test(code)) {
+        if (forgotOtpFb) {
+          forgotOtpFb.className = 'field-feedback is-error';
+          forgotOtpFb.textContent = 'Introduza o código completo de 6 dígitos.';
+        }
+        ok = false;
+      } else if (forgotOtpFb) {
+        forgotOtpFb.className = 'field-feedback';
+        forgotOtpFb.textContent = '';
+      }
+
+      if (novaSenha.length < 6) {
+        setFieldState(forgotNewPwd, forgotNewPwdFb, 'invalid', 'A palavra-passe deve ter pelo menos 6 caracteres.');
+        ok = false;
+      } else {
+        setFieldState(forgotNewPwd, forgotNewPwdFb, 'valid', '');
+      }
+
+      if (confSenha !== novaSenha || !confSenha) {
+        setFieldState(forgotConfPwd, forgotConfPwdFb, 'invalid', 'As palavras-passe não coincidem.');
+        ok = false;
+      } else {
+        setFieldState(forgotConfPwd, forgotConfPwdFb, 'valid', 'Palavras-passe iguais.');
+      }
+
+      if (!ok) return;
+
+      setButtonLoading(btnForgotSubmit, true, 'A guardar nova senha...', 'Atualizar Palavra-passe & Entrar');
+      try {
+        const res = await window.API.post('/api/v1/auth/password-reset/confirm/', {
+          email: activeForgotEmail,
+          codigo_otp: code,
+          nova_senha: novaSenha,
+        }, { skipAuth: true });
+        await completeSessionAndRedirect(res, 'Palavra-passe atualizada e sessão iniciada!');
+      } catch (err) {
+        const msg = err?.data?.detalhe || err.message || 'Não foi possível atualizar a palavra-passe.';
+        showInlineAlert(alertBox, { type: 'error', title: 'Falha na redefinição', message: msg });
+      } finally {
+        setButtonLoading(btnForgotSubmit, false, 'A guardar nova senha...', 'Atualizar Palavra-passe & Entrar');
+      }
+    });
+  }
+
+  /* ==========================================================================
+     PÁGINA DE REGISTO EM 2 PASSOS (/registar/)
+     ========================================================================== */
+  function initRegisterPage() {
+    const form = document.getElementById('form-register');
+    if (!form) return;
+
+    const alertBox = document.getElementById('auth-inline-alert');
+    const step1El = document.getElementById('reg-step-1');
+    const step2El = document.getElementById('reg-step-2');
+    const pill1 = document.getElementById('step-pill-1');
+    const pill2 = document.getElementById('step-pill-2');
+
+    const nomeInput = document.getElementById('reg-nome');
+    const nomeFb = document.getElementById('reg-nome-feedback');
+    const emailInput = document.getElementById('reg-email');
+    const emailFb = document.getElementById('reg-email-feedback');
+    const phoneInput = document.getElementById('reg-telemovel');
+    const phoneGroup = document.getElementById('reg-telemovel-group');
+    const phoneFb = document.getElementById('reg-telemovel-feedback');
+
+    const dobInput = document.getElementById('reg-dob');
+    const dobBadge = document.getElementById('reg-dob-badge');
+    const dobFb = document.getElementById('reg-dob-feedback');
+    const pwdInput = document.getElementById('reg-password');
+    const pwdFb = document.getElementById('reg-password-feedback');
+    const pwdConfirmInput = document.getElementById('reg-password-confirm');
+    const pwdConfirmFb = document.getElementById('reg-password-confirm-feedback');
+    const termsChk = document.getElementById('reg-terms');
+    const privacyChk = document.getElementById('reg-privacy');
+    const marketingChk = document.getElementById('reg-marketing');
+    const consentsFb = document.getElementById('reg-consents-feedback');
+    const btnNext = document.getElementById('btn-reg-next');
+    const btnBack = document.getElementById('btn-reg-back');
+    const btnEditStep1 = document.getElementById('btn-reg-edit-step1');
+    const btnSubmit = document.getElementById('btn-reg-submit');
+
+    // Pre-preenchimento vindo do login caso utilizador tenha clicado em "Criar conta"
+    const prefill = consumePrefillIdentifier();
+    if (prefill) {
+      if (prefill.includes('@') && !emailInput.value) {
+        emailInput.value = prefill;
+      } else if (!phoneInput.value) {
+        phoneInput.value = formatAngolaPhoneDisplay(prefill);
+      }
+    }
+
+    // Limite máximo de 18 anos no seletor de data
+    if (dobInput) {
+      dobInput.max = getMaxDobDate();
+    }
+
+    initPasswordToggle('toggle-reg-pwd', 'reg-password');
+    initPasswordToggle('toggle-reg-pwd-confirm', 'reg-password-confirm');
+    bindPasswordMeter('reg-password', 'reg-pwd-strength', 'reg-pwd-label', {
+      len: document.getElementById('rule-len'),
+      mix: document.getElementById('rule-mix'),
+      upper: document.getElementById('rule-upper'),
+    });
+
+    // Cartões de papel com feedback acessível
+    const roleCards = document.querySelectorAll('#role-selector-cards .role-card');
+    function syncRoleCards() {
+      roleCards.forEach((card) => {
+        const radio = card.querySelector('input[type="radio"]');
+        card.classList.toggle('is-selected', Boolean(radio && radio.checked));
+      });
+    }
+    roleCards.forEach((card) => {
+      const radio = card.querySelector('input[type="radio"]');
+      radio?.addEventListener('change', syncRoleCards);
+      card.addEventListener('click', syncRoleCards);
+    });
+    syncRoleCards();
+
+    function getSelectedRole() {
+      return form.querySelector('input[name="tipo_utilizador"]:checked')?.value || 'CLIENTE';
+    }
+
+    // Formatação ao vivo de telemóvel angolano
+    phoneInput?.addEventListener('input', () => {
+      const formatted = formatAngolaPhoneDisplay(phoneInput.value);
+      if (phoneInput.value !== formatted) {
+        phoneInput.value = formatted;
+      }
+      if (!phoneInput.value.trim()) {
+        setFieldState(phoneInput, phoneFb, '', 'Pode digitar apenas os 9 dígitos (ex.: 923 400 204).', phoneGroup);
+        return;
+      }
+      const norm = normalizeAngolaPhoneForApi(phoneInput.value);
+      if (/^\+[1-9]\d{7,14}$/.test(norm)) {
+        setFieldState(phoneInput, phoneFb, 'valid', `Formato pronto: ${norm}`, phoneGroup);
+      } else {
+        setFieldState(phoneInput, phoneFb, '', 'Continue a digitar os 9 dígitos...', phoneGroup);
+      }
+    });
+
+    function validateNome() {
+      const v = nomeInput.value.trim();
+      if (v.length < 2) {
+        setFieldState(nomeInput, nomeFb, 'invalid', 'Informe o seu nome completo (mín. 2 caracteres).');
+        return false;
+      }
+      setFieldState(nomeInput, nomeFb, 'valid', '');
+      return true;
+    }
+
+    function validateEmail() {
+      const v = emailInput.value.trim().toLowerCase();
+      if (!isValidEmail(v)) {
+        setFieldState(emailInput, emailFb, 'invalid', 'Introduza um endereço de e-mail válido.');
+        return false;
+      }
+      setFieldState(emailInput, emailFb, 'valid', '');
+      return true;
+    }
+
+    function validatePhoneOptional() {
+      const raw = phoneInput.value.trim();
+      if (!raw) {
+        setFieldState(phoneInput, phoneFb, '', 'Pode digitar apenas os 9 dígitos (ex.: 923 400 204).', phoneGroup);
+        return true;
+      }
+      const norm = normalizeAngolaPhoneForApi(raw);
+      if (!/^\+[1-9]\d{7,14}$/.test(norm)) {
+        setFieldState(phoneInput, phoneFb, 'invalid', 'Telemóvel inválido. Ex.: 923 400 204 ou +244923400204.', phoneGroup);
+        return false;
+      }
+      setFieldState(phoneInput, phoneFb, 'valid', `Formato pronto: ${norm}`, phoneGroup);
+      return true;
+    }
+
+    function validateDob() {
+      const val = dobInput.value;
+      const age = calculateAge(val);
+      if (!val || age === null) {
+        if (dobBadge) dobBadge.textContent = '';
+        setFieldState(dobInput, dobFb, 'invalid', 'Selecione a sua data de nascimento.');
+        return false;
+      }
+      if (age < 18) {
+        if (dobBadge) dobBadge.textContent = `${age} anos`;
+        setFieldState(dobInput, dobFb, 'invalid', `É necessário ter pelo menos 18 anos civis (idade: ${age} anos).`);
+        return false;
+      }
+      if (dobBadge) dobBadge.textContent = `✓ ${age} anos`;
+      setFieldState(dobInput, dobFb, 'valid', 'Maioridade civil confirmada.');
+      return true;
+    }
+
+    function validatePasswords() {
+      const p1 = pwdInput.value;
+      const p2 = pwdConfirmInput.value;
+      let ok = true;
+      if (p1.length < 6) {
+        setFieldState(pwdInput, pwdFb, 'invalid', 'A palavra-passe precisa de pelo menos 6 caracteres.');
+        ok = false;
+      } else {
+        setFieldState(pwdInput, pwdFb, 'valid', '');
+      }
+      if (p2 !== p1 || !p2) {
+        setFieldState(pwdConfirmInput, pwdConfirmFb, 'invalid', p2 ? 'As palavras-passe não coincidem.' : 'Confirme a sua palavra-passe.');
+        ok = false;
+      } else {
+        setFieldState(pwdConfirmInput, pwdConfirmFb, 'valid', 'Palavras-passe coincidem.');
+      }
+      return ok;
+    }
+
+    nomeInput?.addEventListener('blur', validateNome);
+    emailInput?.addEventListener('blur', validateEmail);
+    phoneInput?.addEventListener('blur', validatePhoneOptional);
+    dobInput?.addEventListener('change', validateDob);
+    pwdInput?.addEventListener('input', () => {
+      if (pwdConfirmInput.value) validatePasswords();
+    });
+    pwdConfirmInput?.addEventListener('input', validatePasswords);
+
+    function goToStep(stepNumber) {
+      hideInlineAlert(alertBox);
+      if (stepNumber === 2) {
+        const summary = document.getElementById('reg-step1-summary');
+        if (summary) {
+          const role = ROLE_LABELS[getSelectedRole()] || 'Cliente';
+          summary.innerHTML = `<strong>${escape(nomeInput.value.trim())}</strong> · ${escape(emailInput.value.trim().toLowerCase())} <span class="badge badge-info ml-1">${escape(role)}</span>`;
+        }
+        step1El.classList.add('hidden');
+        step2El.classList.remove('hidden');
+        pill1.classList.remove('is-active');
+        pill1.classList.add('is-done');
+        pill2.classList.add('is-active');
+        dobInput?.focus();
+      } else {
+        step2El.classList.add('hidden');
+        step1El.classList.remove('hidden');
+        pill2.classList.remove('is-active');
+        pill1.classList.remove('is-done');
+        pill1.classList.add('is-active');
+      }
+    }
+
+    btnNext?.addEventListener('click', () => {
+      const okNome = validateNome();
+      const okEmail = validateEmail();
+      const okPhone = validatePhoneOptional();
+      if (!okNome || !okEmail || !okPhone) {
+        showInlineAlert(alertBox, {
+          type: 'warning',
+          title: 'Verifique os dados do Passo 1',
+          message: 'Corrija os campos assinalados a vermelho antes de avançar.',
+        });
+        return;
+      }
+      goToStep(2);
+    });
+
+    btnBack?.addEventListener('click', () => goToStep(1));
+    btnEditStep1?.addEventListener('click', () => goToStep(1));
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideInlineAlert(alertBox);
+
+      if (step2El.classList.contains('hidden')) {
+        btnNext?.click();
+        return;
+      }
+
+      const okStep1 = validateNome() && validateEmail() && validatePhoneOptional();
+      if (!okStep1) {
+        goToStep(1);
+        return;
+      }
+
+      const okDob = validateDob();
+      const okPwds = validatePasswords();
+      const okConsents = Boolean(termsChk?.checked && privacyChk?.checked);
+      if (consentsFb) {
+        consentsFb.className = okConsents ? 'field-feedback' : 'field-feedback is-error';
+        consentsFb.textContent = okConsents ? '' : 'É obrigatório aceitar os Termos de Utilização e a Política de Privacidade.';
+      }
+
+      if (!okDob || !okPwds || !okConsents) {
+        showInlineAlert(alertBox, {
+          type: 'warning',
+          title: 'Faltam dados no Passo 2',
+          message: 'Verifique os campos assinalados antes de concluir.',
+        });
+        return;
+      }
+
+      const email = emailInput.value.trim().toLowerCase();
+      const telemovelNorm = phoneInput.value.trim() ? normalizeAngolaPhoneForApi(phoneInput.value) : '';
+      const payload = {
+        tipo_utilizador: getSelectedRole(),
+        nome: nomeInput.value.trim(),
+        email,
+        data_nascimento: dobInput.value,
+        password: pwdInput.value,
+        termos_utilizacao: true,
+        politica_privacidade: true,
+        marketing: Boolean(marketingChk?.checked),
+      };
+      if (telemovelNorm) {
+        payload.telemovel = telemovelNorm;
+      }
+
+      setButtonLoading(btnSubmit, true, 'A criar a sua conta...', 'Criar Conta e Entrar');
+      try {
+        const res = await window.API.post('/api/v1/auth/complete-registration/', payload, { skipAuth: true });
+        await completeSessionAndRedirect(res, 'Conta criada com sucesso! Bem-vindo ao Ango_Ifood.');
+      } catch (err) {
+        const data = err?.data || {};
+        const code = data.erro || '';
+        const detail = data.detalhe || err.message || 'Falha ao concluir o registo.';
+
+        if (code === 'conta_ja_registada' || data.campo === 'email' || data.email) {
+          const emailMsg = Array.isArray(data.email) ? data.email[0] : detail;
+          goToStep(1);
+          setFieldState(emailInput, emailFb, 'invalid', emailMsg);
+          showInlineAlert(alertBox, {
+            type: 'warning',
+            title: 'E-mail já registado',
+            message: emailMsg,
+            actions: [
+              {
+                label: 'Entrar com este e-mail',
+                onClick: () => {
+                  savePrefillIdentifier(email);
+                  window.location.href = appendNextQuery('/entrar/');
+                },
+              },
+            ],
+          });
+        } else if (code === 'telemovel_ja_registado' || data.campo === 'telemovel' || data.telemovel) {
+          const telMsg = Array.isArray(data.telemovel) ? data.telemovel[0] : detail;
+          goToStep(1);
+          setFieldState(phoneInput, phoneFb, 'invalid', telMsg, phoneGroup);
+          showInlineAlert(alertBox, {
+            type: 'warning',
+            title: 'Telemóvel já associado a outra conta',
+            message: telMsg,
+            actions: [
+              {
+                label: 'Entrar com este telemóvel',
+                onClick: () => {
+                  savePrefillIdentifier(telemovelNorm || phoneInput.value.trim());
+                  window.location.href = appendNextQuery('/entrar/');
+                },
+              },
+            ],
+          });
+        } else if (data.data_nascimento) {
+          const dobMsg = Array.isArray(data.data_nascimento) ? data.data_nascimento[0] : String(data.data_nascimento);
+          setFieldState(dobInput, dobFb, 'invalid', dobMsg);
+          showInlineAlert(alertBox, { type: 'error', title: 'Data de nascimento inválida', message: dobMsg });
+        } else if (data.password) {
+          const pMsg = Array.isArray(data.password) ? data.password[0] : String(data.password);
+          setFieldState(pwdInput, pwdFb, 'invalid', pMsg);
+          showInlineAlert(alertBox, { type: 'error', title: 'Palavra-passe inválida', message: pMsg });
+        } else {
+          showInlineAlert(alertBox, { type: 'error', title: 'Não foi possível concluir o registo', message: detail });
+        }
+      } finally {
+        setButtonLoading(btnSubmit, false, 'A criar a sua conta...', 'Criar Conta e Entrar');
+      }
+    });
+  }
+
+  /* ==========================================================================
+     PÁGINA ESCOLHER PORTAL (/escolher-papel/)
+     ========================================================================== */
+  function initRoleSelectPage() {
+    const banner = document.getElementById('role-select-user-banner');
+    if (!banner) return;
+    initSessionBanner('role-select-user-banner');
+
+    const user = window.Auth && window.Auth.getUser();
+    const role = String(user?.tipo_utilizador || '').toUpperCase();
+    if (role) {
+      document.querySelectorAll('[data-portal-role]').forEach((card) => {
+        if (card.getAttribute('data-portal-role') === role) {
+          card.classList.add('is-current');
+        }
+      });
+    }
+  }
+
+  // Callback Google Sign-In
+  window.handleGoogleCredentialResponse = async (response) => {
+    if (!response || !response.credential) return;
+    const alertBox = document.getElementById('auth-inline-alert');
+    try {
+      const res = await window.API.post('/api/v1/auth/google/', {
+        id_token: response.credential,
+      }, { skipAuth: true });
+      await completeSessionAndRedirect(res, 'Autenticado com Google!');
     } catch (err) {
-      window.UI.toast(err.message, 'error');
+      const msg = err?.data?.detalhe || err.message || 'Falha na autenticação Google.';
+      if (alertBox) {
+        showInlineAlert(alertBox, { type: 'error', title: 'Autenticação Google falhou', message: msg });
+      } else if (window.UI) {
+        window.UI.toast(msg, 'error');
+      }
     }
   };
 
-  // =========================================================================
-  // PÁGINA DE REGISTO COMPLETO (/registar/)
-  // =========================================================================
-  const regForm = document.getElementById('registration-form');
-  if (regForm) {
-    // Pré-preencher e-mail ou telemóvel vindos da verificação OTP
-    const preEmail = window.UI.getQueryParam('email');
-    const prePhone = window.UI.getQueryParam('telemovel');
-    if (preEmail) document.getElementById('reg-email').value = preEmail;
-    if (prePhone) document.getElementById('reg-phone').value = prePhone;
-
-    // Estilização visual dos cards de escolha de papel
-    const roleCards = document.querySelectorAll('#role-selector-cards label');
-    const refreshRoleCards = () => {
-      roleCards.forEach((lbl) => {
-        const checked = lbl.querySelector('input')?.checked;
-        lbl.style.borderColor = checked ? 'var(--brand-primary)' : 'var(--border)';
-        lbl.style.background = checked ? 'var(--brand-primary-soft)' : 'var(--surface)';
-      });
-    };
-    roleCards.forEach((lbl) => lbl.addEventListener('click', refreshRoleCards));
-    refreshRoleCards();
-
-    regForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const dob = document.getElementById('reg-dob').value;
-      if (dob) {
-        const b = new Date(dob);
-        const now = new Date();
-        let age = now.getFullYear() - b.getFullYear();
-        const m = now.getMonth() - b.getMonth();
-        if (m < 0 || (m === 0 && now.getDate() < b.getDate())) age -= 1;
-        if (age < 18) {
-          window.UI.toast('RN-003: É necessário ter pelo menos 18 anos para criar conta.', 'error');
-          return;
-        }
-      }
-
-      const tipo = document.querySelector('input[name="tipo_utilizador"]:checked')?.value || 'CLIENTE';
-      const payload = {
-        nome: document.getElementById('reg-nome').value.trim(),
-        email: document.getElementById('reg-email').value.trim().toLowerCase(),
-        telemovel: document.getElementById('reg-phone').value.trim().replace(/\s+/g, '') || null,
-        data_nascimento: dob,
-        password: document.getElementById('reg-password').value,
-        tipo_utilizador: tipo,
-        termos_utilizacao: document.getElementById('reg-terms').checked,
-        politica_privacidade: document.getElementById('reg-privacy').checked,
-        marketing: document.getElementById('reg-marketing').checked,
-      };
-
-      const btn = regForm.querySelector('button[type="submit"]');
-      await withButtonLock(btn, 'A criar conta...', async () => {
-        try {
-          const res = await window.API.post('/api/v1/auth/complete-registration/', payload, { skipAuth: true });
-          window.Auth.saveSession(res.tokens, res.perfil);
-          await window.Auth.syncDjangoSession();
-          window.UI.toast('Conta criada e ativada com sucesso!', 'success');
-          window.Auth.redirectAfterLogin(res.perfil);
-        } catch (err) {
-          window.UI.toast(err.message, 'error');
-          if (err?.data?.erro === 'conta_ja_registada') {
-            setTimeout(() => {
-              window.location.href = '/entrar/';
-            }, 1800);
-          }
-        }
-      });
-    });
-  }
-});
+  document.addEventListener('DOMContentLoaded', () => {
+    propagateNextLinks();
+    initSessionBanner('already-auth-banner');
+    initLoginPage();
+    initRegisterPage();
+    initRoleSelectPage();
+  });
+})();

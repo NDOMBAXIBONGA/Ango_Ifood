@@ -2,6 +2,10 @@
 {% load static %}
 {% block title %}Escolher Portal — {{ site_brand_name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/auth.css' %}" />
+{% endblock %}
+
 {% block shell_header %}
 <header class="app-header">
   <div class="app-header-inner">
@@ -15,44 +19,56 @@
 {% endblock %}
 
 {% block content %}
-<div style="max-width:780px;margin:20px auto;">
-  <h1 style="margin:0 0 6px;font-weight:900;">Escolha como pretende usar o Ango_Ifood</h1>
+<div style="max-width:860px;margin:20px auto;">
+  <div id="role-select-user-banner" class="auth-session-banner hidden"></div>
+
+  <h1 style="margin:0 0 6px;font-weight:900;">Escolha como pretende usar o {{ site_brand_name|default:"Ango_Ifood" }}</h1>
   <p class="text-sm text-muted mb-3">Aceda diretamente a qualquer um dos módulos Web da plataforma:</p>
 
   <div class="grid-3">
-    <a href="/" class="card card-lg" style="display:flex;flex-direction:column;gap:8px;">
-      <div style="font-size:2.2rem;">🍔</div>
-      <h3 style="margin:0;font-weight:900;">Portal do Cliente</h3>
-      <p class="text-sm text-muted" style="margin:0;">Descubra restaurantes próximos, personalize pratos, pague no checkout e rastreie em tempo real.</p>
-      <span class="btn btn-primary btn-sm mt-2">Abrir Catálogo →</span>
+    <a href="/" class="portal-role-card" data-portal-role="CLIENTE" style="flex-direction:column;align-items:flex-start;">
+      <div class="portal-role-icon">🍔</div>
+      <div>
+        <h3 style="margin:0 0 4px;font-weight:900;">Portal do Cliente</h3>
+        <p class="text-sm text-muted" style="margin:0;">Descubra restaurantes próximos, personalize pratos, pague no checkout e rastreie em tempo real.</p>
+      </div>
+      <span class="btn btn-primary btn-sm mt-auto">Abrir Catálogo →</span>
     </a>
 
-    <a href="/parceiro/terminal/" class="card card-lg" style="display:flex;flex-direction:column;gap:8px;">
-      <div style="font-size:2.2rem;">🏪</div>
-      <h3 style="margin:0;font-weight:900;">Portal do Parceiro</h3>
-      <p class="text-sm text-muted" style="margin:0;">Terminal KDS de pedidos em tempo real, gestão de cardápio/stock, horários e vitrine digital CMS.</p>
-      <span class="btn btn-secondary btn-sm mt-2">Abrir Portal Parceiro →</span>
+    <a href="/parceiro/terminal/" class="portal-role-card" data-portal-role="PARCEIRO" style="flex-direction:column;align-items:flex-start;">
+      <div class="portal-role-icon">🏪</div>
+      <div>
+        <h3 style="margin:0 0 4px;font-weight:900;">Portal do Parceiro</h3>
+        <p class="text-sm text-muted" style="margin:0;">Terminal KDS de pedidos em tempo real, gestão de cardápio/stock, horários e vitrine digital CMS.</p>
+      </div>
+      <span class="btn btn-secondary btn-sm mt-auto">Abrir Portal Parceiro →</span>
     </a>
 
-    <a href="/estafeta/radar/" class="card card-lg" style="display:flex;flex-direction:column;gap:8px;">
-      <div style="font-size:2.2rem;">🛵</div>
-      <h3 style="margin:0;font-weight:900;">Portal do Estafeta</h3>
-      <p class="text-sm text-muted" style="margin:0;">Radar online com GPS ao vivo, múltiplas corridas, validação de PIN e carteira digital.</p>
-      <span class="btn btn-secondary btn-sm mt-2">Abrir Portal Estafeta →</span>
+    <a href="/estafeta/radar/" class="portal-role-card" data-portal-role="ESTAFETA" style="flex-direction:column;align-items:flex-start;">
+      <div class="portal-role-icon">🛵</div>
+      <div>
+        <h3 style="margin:0 0 4px;font-weight:900;">Portal do Estafeta</h3>
+        <p class="text-sm text-muted" style="margin:0;">Radar online com GPS ao vivo, múltiplas corridas, validação de PIN e carteira digital.</p>
+      </div>
+      <span class="btn btn-secondary btn-sm mt-auto">Abrir Portal Estafeta →</span>
     </a>
   </div>
 
   <div class="card mt-3 flex items-center justify-between flex-wrap gap-2">
     <div>
-      <div class="font-bold">Administração, Operações, Risco & Suporte</div>
+      <div class="font-bold">Administração, Operações, Risco &amp; Suporte</div>
       <div class="text-xs text-muted">Consola de KPIs, Gestão Antifraude, Mediação de Disputas e Django Unfold Admin</div>
     </div>
     <div class="flex gap-2 flex-wrap">
-      <a href="/operacoes/kpis/" class="btn btn-secondary btn-sm">KPIs & SLAs</a>
-      <a href="/operacoes/risco/" class="btn btn-secondary btn-sm">Risco & Antifraude</a>
+      <a href="/operacoes/kpis/" class="btn btn-secondary btn-sm">KPIs &amp; SLAs</a>
+      <a href="/operacoes/risco/" class="btn btn-secondary btn-sm">Risco &amp; Antifraude</a>
       <a href="/operacoes/suporte/" class="btn btn-secondary btn-sm">Suporte CRM</a>
       <a href="/admin/" class="btn btn-outline btn-sm">Django Admin</a>
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/modules/auth_flow.js' %}"></script>
 {% endblock %}

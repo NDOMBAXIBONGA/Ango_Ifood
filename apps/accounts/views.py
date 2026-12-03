@@ -16,7 +16,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.db import DatabaseError, InterfaceError, OperationalError, models, transaction
+from django.db import DatabaseError, IntegrityError, InterfaceError, OperationalError, models, transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -43,9 +43,11 @@ from apps.accounts.serializers import (
     EmailPasswordLoginSerializer,
     EmailRegisterSerializer,
     MoradaSerializer,
+    PasswordResetConfirmSerializer,
     RequestOTPSerializer,
     UtilizadorResumoSerializer,
     VerifyOTPSerializer,
+    normalizar_telemovel_ao,
 )
 
 logger = logging.getLogger(__name__)
@@ -579,21 +581,48 @@ class CompleteRegistrationView(APIView):
             data_nascimento = serializer.validated_data["data_nascimento"]
             password: str | None = serializer.validated_data.get("password") or None
 
-            # Normaliza telemóvel: Se for string vazia, contiver '@' ou for inválido, define como None
+            # Normaliza telemóvel: formatos angolanos (9XX XXX XXX, 09XX..., 2449...) -> +2449XXXXXXXX
             if telemovel:
-                telemovel_str = str(telemovel).strip()
-                if "@" in telemovel_str or not telemovel_str or telemovel_str.lower() in ("none", "null"):
-                    telemovel = None
-                else:
-                    telemovel = telemovel_str
+                telemovel_norm = normalizar_telemovel_ao(telemovel)
+                telemovel = telemovel_norm or None
 
             with transaction.atomic():
-                # Procura se já existe um utilizador por telemóvel (se fornecido) ou por e-mail
-                utilizador_existente = None
-                if telemovel:
-                    utilizador_existente = CustomUser.objects.filter(telemovel=telemovel).first()
-                if utilizador_existente is None:
-                    utilizador_existente = CustomUser.objects.filter(email__iexact=email).first()
+                utilizador_por_tel = (
+                    CustomUser.objects.filter(telemovel=telemovel).first() if telemovel else None
+                )
+                utilizador_por_email = CustomUser.objects.filter(email__iexact=email).first()
+
+                # Se tanto telemóvel como e-mail pertencem a contas ativas diferentes, informa claramente o campo
+                if (
+                    utilizador_por_tel is not None
+                    and utilizador_por_email is not None
+                    and utilizador_por_tel.pk != utilizador_por_email.pk
+                    and utilizador_por_tel.estado != CustomUser.EstadoConta.PENDENTE
+                ):
+                    return Response(
+                        {
+                            "erro": "telemovel_ja_registado",
+                            "campo": "telemovel",
+                            "detalhe": _("Este número de telemóvel já está associado a outra conta. Inicie sessão ou utilize outro número."),
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                if (
+                    utilizador_por_tel is not None
+                    and utilizador_por_tel.estado != CustomUser.EstadoConta.PENDENTE
+                    and (utilizador_por_email is None or utilizador_por_tel.pk != utilizador_por_email.pk)
+                ):
+                    return Response(
+                        {
+                            "erro": "telemovel_ja_registado",
+                            "campo": "telemovel",
+                            "detalhe": _("Este número de telemóvel já está registado na plataforma. Inicie sessão com o seu telemóvel ou use outro número."),
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                utilizador_existente = utilizador_por_email or utilizador_por_tel
 
                 if utilizador_existente is not None:
                     if utilizador_existente.estado == CustomUser.EstadoConta.SUSPENSO:
@@ -613,14 +642,14 @@ class CompleteRegistrationView(APIView):
                     if utilizador_existente.estado == CustomUser.EstadoConta.PENDENTE:
                         utilizador_existente.nome = nome
                         utilizador_existente.email = email
-                        if telemovel:
+                        if telemovel and not (utilizador_por_tel and utilizador_por_tel.pk != utilizador_existente.pk):
                             utilizador_existente.telemovel = telemovel
                         utilizador_existente.data_nascimento = data_nascimento
                         utilizador_existente.estado = CustomUser.EstadoConta.ATIVO
                         utilizador_existente.tipo_utilizador = tipo_solicitado
                         utilizador_existente.is_active = True
                         campos_update = ["nome", "email", "data_nascimento", "estado", "tipo_utilizador", "is_active"]
-                        if telemovel:
+                        if telemovel and not (utilizador_por_tel and utilizador_por_tel.pk != utilizador_existente.pk):
                             campos_update.append("telemovel")
                         if password:
                             utilizador_existente.set_password(password)
@@ -631,7 +660,8 @@ class CompleteRegistrationView(APIView):
                         return Response(
                             {
                                 "erro": "conta_ja_registada",
-                                "detalhe": _("RN-001 / RN-003: Já existe uma conta ativa para estes dados. Efetue o login com a sua palavra-passe ou código OTP."),
+                                "campo": "email",
+                                "detalhe": _("Já existe uma conta ativa com este endereço de e-mail. Inicie sessão com a sua palavra-passe."),
                             },
                             status=status.HTTP_400_BAD_REQUEST,
                         )
@@ -705,7 +735,13 @@ class CompleteRegistrationView(APIView):
                     user.data_nascimento and (timezone.localdate().year - user.data_nascimento.year) or 0,
                 )
 
-                # Emite os tokens JWT finais (RN-006)
+                # Atualiza last_login e emite os tokens JWT finais (RN-006)
+                try:
+                    user.last_login = timezone.now()
+                    user.save(update_fields=["last_login"])
+                except Exception:
+                    pass
+
                 tokens = gerar_tokens_jwt_para_utilizador(user)
 
                 return Response(
@@ -719,6 +755,15 @@ class CompleteRegistrationView(APIView):
                 )
         except serializers.ValidationError:
             raise
+        except IntegrityError as int_err:
+            logger.warning("Conflito de unicidade ao completar registo: %s", int_err)
+            return Response(
+                {
+                    "erro": "conta_ja_registada",
+                    "detalhe": _("Já existe uma conta associada a este e-mail ou número de telemóvel. Tente iniciar sessão."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except (DatabaseError, OperationalError, InterfaceError) as db_err:
             logger.error("Falha de base de dados ao completar registo: %s", db_err)
             return Response(
@@ -1249,6 +1294,13 @@ class GoogleAuthView(APIView):
                         },
                     )
 
+            # Atualiza last_login mantendo resiliência
+            try:
+                user.last_login = timezone.now()
+                user.save(update_fields=["last_login"])
+            except Exception:
+                pass
+
             tokens = gerar_tokens_jwt_para_utilizador(user)
             logger.info("Autenticação Google bem-sucedida para o e-mail: %s", user.email)
             return Response(
@@ -1286,19 +1338,23 @@ class EmailPasswordLoginView(APIView):
             serializer = EmailPasswordLoginSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
 
-            identificador: str = serializer.validated_data["email"].strip()
+            identificador: str = serializer.validated_data["identificador"].strip()
             password: str = serializer.validated_data["password"]
 
-            # Busca o utilizador por e-mail ou por telemóvel
-            user = CustomUser.objects.filter(email__iexact=identificador).first()
-            if not user:
-                user = CustomUser.objects.filter(telemovel=identificador).first()
+            # Busca o utilizador por e-mail ou por telemóvel (suporta 9XXXXXXXX, 2449..., +244 9XX...)
+            if "@" in identificador:
+                user = CustomUser.objects.filter(email__iexact=identificador).first()
+            else:
+                tel_norm = normalizar_telemovel_ao(identificador)
+                user = CustomUser.objects.filter(
+                    Q(telemovel=tel_norm) | Q(telemovel=identificador)
+                ).first()
 
             if not user:
                 return Response(
                     {
                         "erro": "utilizador_nao_encontrado",
-                        "detalhe": _("Não foi encontrada nenhuma conta associada a este e-mail. Crie uma nova conta ou verifique o endereço."),
+                        "detalhe": _("Não encontrámos nenhuma conta associada a este e-mail ou telemóvel. Crie uma conta nova ou verifique os dados."),
                     },
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
@@ -1308,16 +1364,16 @@ class EmailPasswordLoginView(APIView):
                 return Response(
                     {
                         "erro": "senha_nao_configurada",
-                        "detalhe": _("Esta conta foi criada via Código OTP e ainda não possui palavra-passe. Aceda pela aba 'Código OTP' para entrar diretamente."),
+                        "detalhe": _("Esta conta ainda não tem palavra-passe definida. Clique em 'Esqueci a palavra-passe' para definir uma ou entre com Código por E-mail."),
                     },
-                    status=status.HTTP_401_UNAUTHORIZED,
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
 
             if not user.check_password(password):
                 return Response(
                     {
                         "erro": "credenciais_invalidas",
-                        "detalhe": _("Palavra-passe incorreta. Verifique a senha digitada ou aceda rapidamente via Código OTP."),
+                        "detalhe": _("Palavra-passe incorreta. Tente novamente ou clique em 'Esqueci a palavra-passe'."),
                     },
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
@@ -1355,6 +1411,13 @@ class EmailPasswordLoginView(APIView):
                     )
                 except Exception as e_err:
                     logger.warning("Aviso ao auto-provisionar perfil de estafeta no login: %s", e_err)
+
+            # Atualiza last_login mantendo resiliência
+            try:
+                user.last_login = timezone.now()
+                user.save(update_fields=["last_login"])
+            except Exception:
+                pass
 
             tokens = gerar_tokens_jwt_para_utilizador(user)
 
@@ -1394,6 +1457,149 @@ class EmailPasswordLoginView(APIView):
                 {
                     "erro": "erro_interno",
                     "detalhe": _("Erro interno ao processar autenticação. Tente novamente."),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class PasswordResetConfirmView(APIView):
+    """
+    Endpoint: `POST /api/v1/auth/password-reset/confirm/`
+    Valida o código OTP enviado para o e-mail do utilizador e define uma nova palavra-passe,
+    devolvendo os tokens JWT prontos para acesso imediato.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_classes = []
+
+    def post(self, request: Request) -> Response:
+        try:
+            serializer = PasswordResetConfirmSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+
+            email: str = serializer.validated_data["email"]
+            codigo_otp: str = serializer.validated_data["codigo_otp"]
+            nova_senha: str = serializer.validated_data["nova_senha"]
+            agora = timezone.now()
+
+            user = CustomUser.objects.filter(email__iexact=email).first()
+            if not user:
+                return Response(
+                    {
+                        "erro": "utilizador_nao_encontrado",
+                        "detalhe": _("Não existe nenhuma conta registada com este endereço de e-mail."),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if user.estado == CustomUser.EstadoConta.SUSPENSO or not user.is_active:
+                return Response(
+                    {
+                        "erro": "conta_suspensa",
+                        "detalhe": _("Esta conta encontra-se suspensa. Contacte o suporte Ango_Ifood."),
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            registos_recentes = list(
+                RegistoOTPEmail.objects.filter(
+                    email__iexact=email,
+                    expira_em__gt=agora,
+                ).order_by("-criado_em")
+            )
+
+            if not registos_recentes:
+                ultimo_qualquer = (
+                    RegistoOTPEmail.objects.filter(email__iexact=email)
+                    .order_by("-criado_em")
+                    .first()
+                )
+                if not ultimo_qualquer:
+                    return Response(
+                        {
+                            "erro": "registo_nao_encontrado",
+                            "detalhe": _("Solicite primeiro um código de recuperação para este e-mail."),
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                return Response(
+                    {
+                        "erro": "codigo_expirado",
+                        "detalhe": _("O código de recuperação expirou. Solicite um novo código."),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            registo_valido = None
+            for reg in registos_recentes:
+                if reg.tentativas_restantes > 0 and reg.check_codigo(codigo_otp):
+                    registo_valido = reg
+                    break
+
+            if not registo_valido:
+                mais_recente = registos_recentes[0]
+                tentativas = mais_recente.decrementar_tentativa()
+                if tentativas <= 0:
+                    return Response(
+                        {
+                            "erro": "tentativas_esgotadas",
+                            "detalhe": _("Número máximo de tentativas excedido. Solicite um novo código."),
+                            "tentativas_restantes": 0,
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                return Response(
+                    {
+                        "erro": "codigo_invalido",
+                        "detalhe": _(f"Código incorreto. Restam {tentativas} tentativa(s)."),
+                        "tentativas_restantes": tentativas,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            with transaction.atomic():
+                user.set_password(nova_senha)
+                if user.estado == CustomUser.EstadoConta.PENDENTE:
+                    user.estado = CustomUser.EstadoConta.ATIVO
+                    user.is_active = True
+                user.last_login = agora
+                user.save(update_fields=["password", "estado", "is_active", "last_login"])
+
+                registo_valido.is_verificado = True
+                registo_valido.save(update_fields=["is_verificado", "atualizado_em"])
+                RegistoOTPEmail.objects.filter(email__iexact=email).exclude(id=registo_valido.id).delete()
+
+            tokens = gerar_tokens_jwt_para_utilizador(user)
+            perfil_data = UtilizadorResumoSerializer(user).data
+
+            logger.info("Palavra-passe redefinida com sucesso via OTP para %s (id=%s)", email, user.id)
+            return Response(
+                {
+                    "sucesso": True,
+                    "mensagem": _("Palavra-passe atualizada com sucesso! Sessão iniciada."),
+                    "tokens": tokens,
+                    "perfil": perfil_data,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except serializers.ValidationError as val_err:
+            return Response(val_err.detail, status=status.HTTP_400_BAD_REQUEST)
+        except (DatabaseError, OperationalError, InterfaceError) as db_err:
+            logger.error("Falha DB na redefinição de palavra-passe: %s", db_err)
+            return Response(
+                {
+                    "erro": "base_dados_indisponivel",
+                    "detalhe": _("Base de dados temporariamente indisponível. Tente novamente em instantes."),
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except Exception as e:
+            logger.exception("Erro ao redefinir palavra-passe: %s", e)
+            return Response(
+                {
+                    "erro": "erro_interno",
+                    "detalhe": _("Não foi possível atualizar a palavra-passe neste momento."),
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )

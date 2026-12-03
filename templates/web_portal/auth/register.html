@@ -2,6 +2,10 @@
 {% load static %}
 {% block title %}Criar Conta — {{ site_brand_name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/auth.css' %}" />
+{% endblock %}
+
 {% block shell_header %}
 <header class="app-header">
   <div class="app-header-inner">
@@ -10,87 +14,281 @@
       <span data-brand-name>{{ site_brand_name }}</span>
     </a>
     <div class="header-actions">
-      <a href="/entrar/" class="btn btn-secondary btn-sm">Já tenho conta</a>
+      <a href="/" class="btn btn-secondary btn-sm">Explorar Lojas</a>
+      <a href="/entrar/" id="header-login-link" class="btn btn-outline btn-sm">Já tenho conta</a>
     </div>
   </div>
 </header>
 {% endblock %}
 
 {% block content %}
-<div style="max-width:540px;margin:16px auto;">
-  <div class="card card-lg">
-    <h1 style="margin:0 0 4px;font-size:1.35rem;font-weight:900;">Criar Nova Conta</h1>
-    <p class="text-sm text-muted" style="margin:0 0 18px;">Complete o seu registo (RN-003 maioridade 18+ e RGPD RN-004)</p>
+<div class="auth-viewport">
+  <div class="auth-split">
+    <!-- Coluna Esquerda (Desktop) -->
+    <aside class="auth-brand-panel" aria-label="Vantagens do registo Ango_Ifood">
+      <div>
+        <span class="auth-brand-kicker">✨ Registo Rápido em 2 Passos</span>
+        <h2 class="auth-brand-title">Crie a sua conta em menos de 1 minuto.</h2>
+        <p class="auth-brand-lead">
+          Escolha o perfil ideal para si — peça refeições favoritas, gira a sua loja no KDS ou faça entregas no radar em tempo real.
+        </p>
 
-    <form id="registration-form">
-      <div class="field">
-        <label>Escolha o seu Perfil na Plataforma *</label>
-        <div class="grid-3" id="role-selector-cards">
-          <label class="card" style="cursor:pointer;padding:12px;text-align:center;">
-            <input type="radio" name="tipo_utilizador" value="CLIENTE" checked class="hidden" />
-            <div style="font-size:1.5rem;">🍔</div>
-            <div class="font-bold text-sm mt-1">Cliente</div>
-            <div class="text-xs text-muted">Pedir comida</div>
-          </label>
-          <label class="card" style="cursor:pointer;padding:12px;text-align:center;">
-            <input type="radio" name="tipo_utilizador" value="PARCEIRO" class="hidden" />
-            <div style="font-size:1.5rem;">🏪</div>
-            <div class="font-bold text-sm mt-1">Parceiro</div>
-            <div class="text-xs text-muted">Gerir loja/KDS</div>
-          </label>
-          <label class="card" style="cursor:pointer;padding:12px;text-align:center;">
-            <input type="radio" name="tipo_utilizador" value="ESTAFETA" class="hidden" />
-            <div style="font-size:1.5rem;">🛵</div>
-            <div class="font-bold text-sm mt-1">Estafeta</div>
-            <div class="text-xs text-muted">Fazer entregas</div>
-          </label>
+        <div class="auth-highlights">
+          <div class="auth-highlight-item">
+            <div class="auth-highlight-icon">⚡</div>
+            <div>
+              <strong>Ativação Imediata</strong>
+              <span>Sem formulários complexos nem esperas — entre logo após criar a conta.</span>
+            </div>
+          </div>
+          <div class="auth-highlight-item">
+            <div class="auth-highlight-icon">🇦🇴</div>
+            <div>
+              <strong>Telemóvel Angolano Inteligente</strong>
+              <span>Aceita 9 dígitos (ex.: 923 400 204) com formatação automática +244.</span>
+            </div>
+          </div>
+          <div class="auth-highlight-item">
+            <div class="auth-highlight-icon">🛡️</div>
+            <div>
+              <strong>Conformidade RGPD &amp; Segurança</strong>
+              <span>Dados protegidos com verificação de maioridade (+18) e palavra-passe cifrada.</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="field">
-        <label for="reg-nome">Nome Completo *</label>
-        <input id="reg-nome" type="text" class="input" placeholder="Ex.: João Manuel da Silva" required minlength="2" />
+      <div class="auth-brand-footer">
+        <span>Passo 1: Perfil e Contacto</span>
+        <span>Passo 2: Segurança e Entrada</span>
       </div>
+    </aside>
 
-      <div class="grid-2">
-        <div class="field">
-          <label for="reg-email">Endereço de E-mail *</label>
-          <input id="reg-email" type="email" class="input" placeholder="joao@email.com" required />
+    <!-- Coluna Direita: Wizard de Registo -->
+    <section class="auth-form-panel">
+      <div class="auth-card">
+        <div class="auth-mobile-hero">
+          <div class="brand-badge">A</div>
+          <div>
+            <div class="font-bold">{{ site_brand_name }}</div>
+            <div class="text-xs text-muted">Registo rápido e seguro</div>
+          </div>
         </div>
-        <div class="field">
-          <label for="reg-phone">Telemóvel (Opcional)</label>
-          <input id="reg-phone" type="tel" class="input" placeholder="+244923000000" />
+
+        <div id="already-auth-banner" class="auth-session-banner hidden" role="status"></div>
+
+        <nav class="auth-mode-switch" aria-label="Modo de acesso">
+          <a href="/entrar/" id="switch-to-login-link" class="auth-mode-pill">Entrar</a>
+          <a href="/registar/" class="auth-mode-pill is-active" aria-current="page">Criar Conta</a>
+        </nav>
+
+        <div id="auth-inline-alert" class="auth-alert hidden" role="alert" aria-live="polite"></div>
+
+        <h1 class="auth-heading">Criar Nova Conta</h1>
+        <p class="auth-subheading">Complete os 2 passos rápidos para começar a usar a plataforma.</p>
+
+        <!-- Indicador de Passos -->
+        <div class="auth-stepper" aria-label="Progresso do registo">
+          <div id="step-pill-1" class="auth-step-pill is-active">
+            <span class="auth-step-num">1</span>
+            <span>Perfil e Contacto</span>
+          </div>
+          <div id="step-pill-2" class="auth-step-pill">
+            <span class="auth-step-num">2</span>
+            <span>Segurança e Conta</span>
+          </div>
         </div>
+
+        <form id="form-register" novalidate>
+          <!-- PASSO 1: PERFIL & CONTACTO -->
+          <div id="reg-step-1">
+            <div class="auth-field">
+              <label class="auth-label">Escolha o seu Perfil *</label>
+              <div class="role-cards-grid" id="role-selector-cards" role="radiogroup" aria-label="Perfil na plataforma">
+                <label class="role-card is-selected">
+                  <input type="radio" name="tipo_utilizador" value="CLIENTE" checked class="sr-only" />
+                  <span class="role-card-check" aria-hidden="true">✓</span>
+                  <span class="role-card-icon">🍔</span>
+                  <span class="role-card-title">Cliente</span>
+                  <span class="role-card-sub">Pedir comida</span>
+                </label>
+                <label class="role-card">
+                  <input type="radio" name="tipo_utilizador" value="PARCEIRO" class="sr-only" />
+                  <span class="role-card-check" aria-hidden="true">✓</span>
+                  <span class="role-card-icon">🏪</span>
+                  <span class="role-card-title">Parceiro</span>
+                  <span class="role-card-sub">Gerir loja/KDS</span>
+                </label>
+                <label class="role-card">
+                  <input type="radio" name="tipo_utilizador" value="ESTAFETA" class="sr-only" />
+                  <span class="role-card-check" aria-hidden="true">✓</span>
+                  <span class="role-card-icon">🛵</span>
+                  <span class="role-card-title">Estafeta</span>
+                  <span class="role-card-sub">Fazer entregas</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label" for="reg-nome">Nome Completo *</label>
+              <div class="input-wrap">
+                <input
+                  id="reg-nome"
+                  name="nome"
+                  type="text"
+                  class="input"
+                  autocomplete="name"
+                  placeholder="Ex.: Ndombaxi Bonga"
+                  minlength="2"
+                  required
+                />
+              </div>
+              <div class="field-feedback" id="reg-nome-feedback"></div>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label" for="reg-email">Endereço de E-mail *</label>
+              <div class="input-wrap">
+                <input
+                  id="reg-email"
+                  name="email"
+                  type="email"
+                  class="input"
+                  autocomplete="email"
+                  placeholder="exemplo@email.com"
+                  required
+                />
+              </div>
+              <div class="field-feedback" id="reg-email-feedback"></div>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label" for="reg-telemovel">Telemóvel Angola (opcional, recomendado)</label>
+              <div class="phone-input-group" id="reg-telemovel-group">
+                <span class="phone-prefix">🇦🇴 +244</span>
+                <input
+                  id="reg-telemovel"
+                  name="telemovel"
+                  type="tel"
+                  inputmode="tel"
+                  class="phone-field-input"
+                  autocomplete="tel-national"
+                  placeholder="923 400 204"
+                />
+              </div>
+              <div class="field-feedback" id="reg-telemovel-feedback">Pode digitar apenas os 9 dígitos (ex.: 923 400 204).</div>
+            </div>
+
+            <button type="button" id="btn-reg-next" class="btn btn-primary btn-lg w-full">
+              Continuar para Segurança →
+            </button>
+          </div>
+
+          <!-- PASSO 2: DATA NASCIMENTO, SENHA, CONFIRMAÇÃO & RGPD -->
+          <div id="reg-step-2" class="hidden">
+            <div class="reg-summary-bar">
+              <div id="reg-step1-summary"></div>
+              <button type="button" id="btn-reg-edit-step1" class="auth-link-action">Editar</button>
+            </div>
+
+            <div class="auth-field">
+              <div class="auth-label-row">
+                <label class="auth-label" for="reg-dob">Data de Nascimento (≥ 18 anos) *</label>
+                <span id="reg-dob-badge" class="text-xs text-muted"></span>
+              </div>
+              <div class="input-wrap">
+                <input
+                  id="reg-dob"
+                  name="data_nascimento"
+                  type="date"
+                  class="input"
+                  autocomplete="bday"
+                  required
+                />
+              </div>
+              <div class="field-feedback" id="reg-dob-feedback">Exigido por lei para validação de maioridade civil (+18).</div>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label" for="reg-password">Palavra-passe *</label>
+              <div class="input-wrap">
+                <input
+                  id="reg-password"
+                  name="password"
+                  type="password"
+                  class="input has-toggle"
+                  autocomplete="new-password"
+                  placeholder="Mínimo 6 caracteres"
+                  minlength="6"
+                  required
+                />
+                <button type="button" id="toggle-reg-pwd" class="pwd-toggle-btn" aria-label="Mostrar ou ocultar palavra-passe">👁</button>
+              </div>
+
+              <div class="pwd-strength" id="reg-pwd-strength" data-score="0">
+                <div class="pwd-strength-bars">
+                  <span class="pwd-bar"></span>
+                  <span class="pwd-bar"></span>
+                  <span class="pwd-bar"></span>
+                  <span class="pwd-bar"></span>
+                </div>
+                <div class="pwd-strength-meta">
+                  <span id="reg-pwd-label">Força da palavra-passe</span>
+                </div>
+                <div class="pwd-rules">
+                  <span class="pwd-rule" id="rule-len">Mín. 6 caracteres</span>
+                  <span class="pwd-rule" id="rule-mix">Letras e números</span>
+                  <span class="pwd-rule" id="rule-upper">Maiúscula / símbolo</span>
+                </div>
+              </div>
+              <div class="field-feedback" id="reg-password-feedback"></div>
+            </div>
+
+            <div class="auth-field">
+              <label class="auth-label" for="reg-password-confirm">Confirmar Palavra-passe *</label>
+              <div class="input-wrap">
+                <input
+                  id="reg-password-confirm"
+                  name="confirm_password"
+                  type="password"
+                  class="input has-toggle"
+                  autocomplete="new-password"
+                  placeholder="Repita a palavra-passe"
+                  required
+                />
+                <button type="button" id="toggle-reg-pwd-confirm" class="pwd-toggle-btn" aria-label="Mostrar ou ocultar confirmação">👁</button>
+              </div>
+              <div class="field-feedback" id="reg-password-confirm-feedback"></div>
+            </div>
+
+            <div class="consent-box">
+              <label class="consent-row">
+                <input type="checkbox" id="reg-terms" checked required />
+                <span>Aceito os <strong>Termos de Utilização</strong> e condições da plataforma (RN-004). *</span>
+              </label>
+              <label class="consent-row">
+                <input type="checkbox" id="reg-privacy" checked required />
+                <span>Aceito a <strong>Política de Privacidade</strong> e tratamento de dados RGPD. *</span>
+              </label>
+              <label class="consent-row">
+                <input type="checkbox" id="reg-marketing" />
+                <span>Desejo receber promoções, cupões e novidades por e-mail (opcional).</span>
+              </label>
+              <div class="field-feedback" id="reg-consents-feedback"></div>
+            </div>
+
+            <div class="flex gap-2">
+              <button type="button" id="btn-reg-back" class="btn btn-secondary btn-lg" style="flex:0 0 auto;">
+                ← Voltar
+              </button>
+              <button type="submit" id="btn-reg-submit" class="btn btn-primary btn-lg" style="flex:1;">
+                Criar Conta e Entrar
+              </button>
+            </div>
+          </div>
+        </form>
       </div>
-
-      <div class="grid-2">
-        <div class="field">
-          <label for="reg-dob">Data de Nascimento (≥ 18 anos) *</label>
-          <input id="reg-dob" type="date" class="input" required />
-        </div>
-        <div class="field">
-          <label for="reg-password">Palavra-passe (mín. 6 caracteres) *</label>
-          <input id="reg-password" type="password" class="input" minlength="6" required />
-        </div>
-      </div>
-
-      <div class="card" style="background:var(--surface-alt);margin-bottom:16px;">
-        <label class="flex items-center gap-2 text-sm mb-2" style="cursor:pointer;">
-          <input type="checkbox" id="reg-terms" checked required />
-          <span>Aceito os <strong>Termos de Utilização</strong> e condições da plataforma (RN-004). *</span>
-        </label>
-        <label class="flex items-center gap-2 text-sm mb-2" style="cursor:pointer;">
-          <input type="checkbox" id="reg-privacy" checked required />
-          <span>Aceito a <strong>Política de Privacidade</strong> e tratamento de dados RGPD. *</span>
-        </label>
-        <label class="flex items-center gap-2 text-sm" style="cursor:pointer;">
-          <input type="checkbox" id="reg-marketing" />
-          <span>Desejo receber promoções, cupões e novidades por e-mail.</span>
-        </label>
-      </div>
-
-      <button type="submit" class="btn btn-primary btn-lg w-full">Concluir Registo & Entrar</button>
-    </form>
+    </section>
   </div>
 </div>
 {% endblock %}

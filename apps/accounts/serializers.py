@@ -13,6 +13,7 @@ Implementa as seguintes regras de negócio:
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -34,6 +35,33 @@ def calcular_idade(data_nascimento: date, referencia: date | None = None) -> int
         - data_nascimento.year
         - ((hoje.month, hoje.day) < (data_nascimento.month, data_nascimento.day))
     )
+
+
+def normalizar_telemovel_ao(valor: str | None) -> str:
+    """
+    Normaliza números de telemóvel angolanos e internacionais para o formato E.164.
+    Exemplos:
+    - '923 400 204' -> '+244923400204'
+    - '0923400204' -> '+244923400204'
+    - '244923400204' -> '+244923400204'
+    - '00244923400204' -> '+244923400204'
+    """
+    if not valor:
+        return ""
+    limpo = re.sub(r"[\s\-\.\(\)]+", "", str(valor).strip())
+    if not limpo or "@" in limpo:
+        return ""
+    if limpo.startswith("00244") and len(limpo) >= 14 and limpo[2:].isdigit():
+        return "+" + limpo[2:]
+    if limpo.startswith("2449") and len(limpo) == 12 and limpo.isdigit():
+        return "+" + limpo
+    if limpo.startswith("09") and len(limpo) == 10 and limpo.isdigit():
+        return "+244" + limpo[1:]
+    if limpo.startswith("9") and len(limpo) == 9 and limpo.isdigit():
+        return "+244" + limpo
+    if not limpo.startswith("+") and limpo.isdigit() and 8 <= len(limpo) <= 15:
+        return "+" + limpo
+    return limpo
 
 
 class RequestOTPSerializer(serializers.Serializer):
@@ -173,11 +201,11 @@ class CompleteRegistrationSerializer(serializers.Serializer):
     def validate_telemovel(self, value: str | None) -> str | None:
         if not value:
             return None
-        val_limpo = str(value).strip().replace(" ", "")
-        if not val_limpo:
+        val_raw = str(value).strip()
+        if not val_raw or "@" in val_raw:
             return None
-        # Se for um endereço de e-mail repassado do front-end
-        if "@" in val_limpo:
+        val_limpo = normalizar_telemovel_ao(val_raw)
+        if not val_limpo:
             return None
         # Validação internacional E.164 para números móveis
         validador_telemovel(val_limpo)
@@ -188,6 +216,15 @@ class CompleteRegistrationSerializer(serializers.Serializer):
         if len(nome_limpo) < 2:
             raise serializers.ValidationError(_("RN-003: O nome completo deve conter pelo menos 2 caracteres."))
         return nome_limpo
+
+    def validate_telemovel(self, value: str | None) -> str:
+        if not value:
+            return ""
+        tel = normalizar_telemovel_ao(value)
+        if not tel:
+            return ""
+        validador_telemovel(tel)
+        return tel
 
     def validate_email(self, value: str) -> str:
         """
@@ -294,6 +331,15 @@ class EmailOTPRequestSerializer(serializers.Serializer):
         help_text=_("Endereço de e-mail destinatário do código OTP de 6 dígitos."),
     )
 
+    def validate_telemovel(self, value: str | None) -> str:
+        if not value:
+            return ""
+        tel = normalizar_telemovel_ao(value)
+        if not tel:
+            return ""
+        validador_telemovel(tel)
+        return tel
+
     def validate_email(self, value: str) -> str:
         return value.strip().lower()
 
@@ -316,6 +362,15 @@ class EmailOTPVerifySerializer(serializers.Serializer):
         },
         help_text=_("Código de validação de 6 dígitos numéricos enviado por e-mail."),
     )
+
+    def validate_telemovel(self, value: str | None) -> str:
+        if not value:
+            return ""
+        tel = normalizar_telemovel_ao(value)
+        if not tel:
+            return ""
+        validador_telemovel(tel)
+        return tel
 
     def validate_email(self, value: str) -> str:
         return value.strip().lower()
@@ -374,6 +429,15 @@ class EmailRegisterSerializer(serializers.Serializer):
         help_text=_("Consentimento opcional para comunicações promocionais."),
     )
 
+    def validate_telemovel(self, value: str | None) -> str:
+        if not value:
+            return ""
+        tel = normalizar_telemovel_ao(value)
+        if not tel:
+            return ""
+        validador_telemovel(tel)
+        return tel
+
     def validate_email(self, value: str) -> str:
         email_limpo = value.strip().lower()
         if CustomUser.objects.filter(email=email_limpo).exists():
@@ -399,17 +463,69 @@ class EmailRegisterSerializer(serializers.Serializer):
 class EmailPasswordLoginSerializer(serializers.Serializer):
     """
     Serializer para o endpoint POST /api/v1/auth/login/
-    Recebe e-mail (ou telemóvel) e palavra-passe para autenticação direta.
+    Recebe e-mail (ou telemóvel em qualquer formato angolano) e palavra-passe para autenticação direta.
     """
     email = serializers.CharField(
         max_length=254,
+        required=False,
+        allow_blank=True,
         help_text=_("Endereço de e-mail ou número de telemóvel associado à conta."),
+    )
+    identificador = serializers.CharField(
+        max_length=254,
+        required=False,
+        allow_blank=True,
+        help_text=_("Alias de identificação (e-mail ou número de telemóvel)."),
     )
     password = serializers.CharField(
         write_only=True,
         style={"input_type": "password"},
         help_text=_("Palavra-passe da conta."),
     )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        ident = (attrs.get("identificador") or attrs.get("email") or "").strip()
+        if not ident:
+            raise serializers.ValidationError(
+                {"identificador": _("Informe o seu e-mail ou número de telemóvel.")}
+            )
+        attrs["email"] = ident
+        attrs["identificador"] = ident
+        return attrs
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    """
+    Serializer para o endpoint POST /api/v1/auth/password-reset/confirm/
+    Valida e-mail, código OTP de 6 dígitos e define nova palavra-passe.
+    """
+    email = serializers.EmailField(
+        max_length=254,
+        help_text=_("Endereço de e-mail associado à conta."),
+    )
+    codigo_otp = serializers.RegexField(
+        regex=r"^\d{6}$",
+        min_length=6,
+        max_length=6,
+        error_messages={
+            "invalid": _("O código de confirmação deve conter exatamente 6 dígitos numéricos."),
+        },
+        help_text=_("Código OTP de 6 dígitos recebido por e-mail."),
+    )
+    nova_senha = serializers.CharField(
+        write_only=True,
+        min_length=6,
+        error_messages={
+            "min_length": _("A nova palavra-passe deve ter pelo menos 6 caracteres."),
+        },
+        help_text=_("Nova palavra-passe da conta (mínimo 6 caracteres)."),
+    )
+
+    def validate_email(self, value: str) -> str:
+        return value.strip().lower()
+
+    def validate_codigo_otp(self, value: str) -> str:
+        return value.strip()
 
 
 class MoradaSerializer(serializers.ModelSerializer):
