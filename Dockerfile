@@ -59,7 +59,7 @@ LABEL maintainer="Equipa DevOps & Arquitetura <devops@delivery.platform>" \
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH="/app" \
-    PORT=8000 \
+    PORT=10000 \
     CPLUS_INCLUDE_PATH=/usr/include/gdal \
     C_INCLUDE_PATH=/usr/include/gdal
 
@@ -94,24 +94,20 @@ RUN mkdir -p /app/staticfiles /app/media /app/logs && \
 # Cópia do código-fonte da aplicação com propriedade do utilizador appuser
 COPY --chown=appuser:appgroup . /app
 
+# Recolha determinística de estáticos na build da imagem (WhiteNoise + Manifest)
+RUN DJANGO_DEBUG=False DJANGO_SECRET_KEY=docker-build-static-key \
+    python manage.py collectstatic --noinput --clear && \
+    chown -R appuser:appgroup /app/staticfiles
+
 # Transição para o utilizador não-root por motivos de conformidade de segurança
 USER appuser
 
-# Exposição da porta da aplicação
-EXPOSE 8000
+# Exposição da porta dinâmica da aplicação (Render injeta PORT em runtime)
+EXPOSE 10000
 
 # Healthcheck do contentor HTTP ultra-rápido
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/healthz/ || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD sh -c "curl -fsS http://127.0.0.1:${PORT:-10000}/healthz/ || exit 1"
 
-# Comando de arranque por defeito em produção (Gunicorn com workers ASGI Uvicorn para HTTP e WebSockets)
-CMD ["gunicorn", "config.asgi:application", \
-     "-k", "uvicorn.workers.UvicornWorker", \
-     "--bind", "0.0.0.0:8000", \
-     "--workers", "4", \
-     "--worker-connections", "1000", \
-     "--max-requests", "2000", \
-     "--max-requests-jitter", "200", \
-     "--timeout", "60", \
-     "--access-logfile", "-", \
-     "--error-logfile", "-"]
+# Arranque imediato ASGI com Daphne respeitando ${PORT:-10000} e migrações não-bloqueantes em background
+CMD ["sh", "-c", "echo \"--> [Render] A iniciar Daphne ASGI na porta ${PORT:-10000}...\"; (python manage.py migrate --noinput || true) & exec daphne -b 0.0.0.0 -p ${PORT:-10000} config.asgi:application"]
