@@ -279,25 +279,89 @@ window.Auth = (() => {
     window.location.href = redirectTo;
   }
 
-  function getHomeUrlForRole(role) {
-    switch ((role || '').toUpperCase()) {
+  function _resolveRoleAndStaff(roleOrPerfil) {
+    if (roleOrPerfil && typeof roleOrPerfil === 'object') {
+      return {
+        role: String(roleOrPerfil.tipo_utilizador || 'CLIENTE').toUpperCase(),
+        isStaff: Boolean(roleOrPerfil.is_staff === true || roleOrPerfil.is_superuser === true),
+      };
+    }
+    const stored = getUser();
+    return {
+      role: String(roleOrPerfil || (stored && stored.tipo_utilizador) || 'CLIENTE').toUpperCase(),
+      isStaff: Boolean(stored && (stored.is_staff === true || stored.is_superuser === true)),
+    };
+  }
+
+  function getHomeUrlForRole(roleOrPerfil) {
+    const { role, isStaff } = _resolveRoleAndStaff(roleOrPerfil);
+    switch (role) {
       case 'PARCEIRO': return '/parceiro/terminal/';
       case 'ESTAFETA': return '/estafeta/radar/';
-      case 'ADMIN':
+      case 'ADMIN': return isStaff ? '/painel-admin/' : '/operacoes/kpis/';
       case 'OPERACOES':
       case 'SUPORTE':
       case 'FINANCEIRO': return '/operacoes/kpis/';
-      default: return '/';
+      default: return isStaff ? '/painel-admin/' : '/';
     }
   }
 
-  function redirectAfterLogin(perfil) {
-    const next = window.UI.getQueryParam('next');
-    if (next && next.startsWith('/')) {
-      window.location.href = next;
+  function getProfileUrlForRole(roleOrPerfil) {
+    const { role, isStaff } = _resolveRoleAndStaff(roleOrPerfil);
+    switch (role) {
+      case 'PARCEIRO': return '/parceiro/perfil/';
+      case 'ESTAFETA': return '/estafeta/perfil/';
+      case 'ADMIN':
+      case 'OPERACOES':
+      case 'SUPORTE':
+      case 'FINANCEIRO': return isStaff ? '/painel-admin/' : '/operacoes/kpis/';
+      default: return isStaff ? '/painel-admin/' : '/perfil/';
+    }
+  }
+
+  function isUrlCompatibleWithRole(url, roleOrPerfil) {
+    if (!url || typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) {
+      return false;
+    }
+    const path = url.split('?')[0].split('#')[0];
+    if (path.startsWith('/entrar') || path.startsWith('/registar') || path.startsWith('/manutencao')) {
+      return false;
+    }
+    const { role, isStaff } = _resolveRoleAndStaff(roleOrPerfil);
+    if (isStaff) {
+      return path !== '/';
+    }
+    if (role === 'PARCEIRO') return path.startsWith('/parceiro/');
+    if (role === 'ESTAFETA') return path.startsWith('/estafeta/');
+    if (['ADMIN', 'OPERACOES', 'SUPORTE', 'FINANCEIRO'].includes(role)) {
+      return path.startsWith('/operacoes/') || path.startsWith('/painel-admin/');
+    }
+    return (
+      !path.startsWith('/parceiro/')
+      && !path.startsWith('/estafeta/')
+      && !path.startsWith('/operacoes/')
+      && !path.startsWith('/painel-admin/')
+      && !path.startsWith('/escolher-papel/')
+    );
+  }
+
+  function redirectAfterLogin(perfil, options = {}) {
+    const effectivePerfil = perfil || getUser();
+    const explicitRedirect = options && typeof options.redirectUrl === 'string' ? options.redirectUrl : '';
+    const ignoreNext = Boolean(options && options.ignoreNext);
+
+    if (explicitRedirect && isUrlCompatibleWithRole(explicitRedirect, effectivePerfil)) {
+      window.location.href = explicitRedirect;
       return;
     }
-    window.location.href = getHomeUrlForRole(perfil && perfil.tipo_utilizador);
+    if (!ignoreNext) {
+      const next = window.UI ? window.UI.getQueryParam('next') : '';
+      if (isUrlCompatibleWithRole(next, effectivePerfil)) {
+        window.location.href = next;
+        return;
+      }
+    }
+    window.location.href = getHomeUrlForRole(effectivePerfil);
   }
 
   function openGuestAuthModal(reason = 'Inicie sessão ou crie uma conta para aceder a esta funcionalidade.') {
@@ -340,16 +404,20 @@ window.Auth = (() => {
     const user = getUser();
     if (isAuthenticated() && user) {
       const firstName = (user.nome || user.email || 'Conta').split(' ')[0];
+      const profileHref = getProfileUrlForRole(user);
       authSlot.innerHTML = `
-        <a href="/perfil/" class="btn btn-secondary btn-sm" title="Meu Perfil">${window.UI.escapeHtml(firstName)}</a>
+        <a href="${profileHref}" class="btn btn-secondary btn-sm" title="Meu Perfil">${window.UI.escapeHtml(firstName)}</a>
         <button type="button" class="btn btn-secondary btn-sm" id="header-logout-btn" title="Terminar Sessão">Sair</button>
       `;
       const btn = document.getElementById('header-logout-btn');
       if (btn) btn.onclick = () => logout('/');
     } else {
-      const nextUrl = encodeURIComponent(window.location.pathname + window.location.search);
+      const curPath = window.location.pathname || '/';
+      const loginHref = curPath === '/'
+        ? '/entrar/'
+        : `/entrar/?next=${encodeURIComponent(curPath + window.location.search)}`;
       authSlot.innerHTML = `
-        <a href="/entrar/?next=${nextUrl}" class="btn btn-primary btn-sm">Entrar</a>
+        <a href="${loginHref}" class="btn btn-primary btn-sm">Entrar</a>
       `;
     }
   }
@@ -385,6 +453,8 @@ window.Auth = (() => {
     clearLocalSession,
     logout,
     getHomeUrlForRole,
+    getProfileUrlForRole,
+    isUrlCompatibleWithRole,
     redirectAfterLogin,
     openGuestAuthModal,
     requireAuth,

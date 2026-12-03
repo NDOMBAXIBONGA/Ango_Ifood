@@ -571,6 +571,21 @@ class VerifyOTPView(APIView):
             )
 
 
+def _get_portal_redirect_url(user: CustomUser) -> str:
+    """Devolve o URL oficial do painel correspondente ao papel e privilégios do utilizador."""
+    role = str(getattr(user, "tipo_utilizador", "") or "CLIENTE").upper()
+    is_staff = bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+    if role == CustomUser.TipoUtilizador.PARCEIRO:
+        return "/parceiro/terminal/"
+    if role == CustomUser.TipoUtilizador.ESTAFETA:
+        return "/estafeta/radar/"
+    if role == CustomUser.TipoUtilizador.ADMIN:
+        return "/painel-admin/" if is_staff else "/operacoes/kpis/"
+    if role in ("OPERACOES", "SUPORTE", "FINANCEIRO"):
+        return "/operacoes/kpis/"
+    return "/painel-admin/" if is_staff else "/"
+
+
 class CompleteRegistrationView(APIView):
     """
     Endpoint 3: `POST /api/v1/auth/complete-registration/`
@@ -766,6 +781,7 @@ class CompleteRegistrationView(APIView):
                     {
                         "mensagem": _("RN-003 / RN-004: Registo concluído com sucesso e conta ativada."),
                         "registo_pendente": False,
+                        "redirect_url": _get_portal_redirect_url(user),
                         "tokens": tokens,
                         "perfil": UtilizadorResumoSerializer(user).data,
                     },
@@ -1083,6 +1099,8 @@ class EmailVerifyOTPView(APIView):
                     "telemovel": getattr(utilizador, "telemovel", "") or "",
                     "nome": getattr(utilizador, "nome", "") or "",
                     "tipo_utilizador": getattr(utilizador, "tipo_utilizador", CustomUser.TipoUtilizador.CLIENTE),
+                    "is_staff": bool(getattr(utilizador, "is_staff", False)),
+                    "is_superuser": bool(getattr(utilizador, "is_superuser", False)),
                     "estado": getattr(utilizador, "estado", ""),
                 }
             return Response(
@@ -1090,6 +1108,7 @@ class EmailVerifyOTPView(APIView):
                     "sucesso": True,
                     "mensagem": _("Autenticação realizada com sucesso."),
                     "registo_pendente": False,
+                    "redirect_url": _get_portal_redirect_url(utilizador),
                     "tokens": tokens,
                     "perfil": perfil_data,
                     "is_verificado": True,
@@ -1464,6 +1483,7 @@ class EmailPasswordLoginView(APIView):
                 {
                     "mensagem": _("Autenticação realizada com sucesso."),
                     "registo_pendente": False,
+                    "redirect_url": _get_portal_redirect_url(user),
                     "tokens": tokens,
                     "perfil": perfil_data,
                 },

@@ -49,7 +49,7 @@
 
   function propagateNextLinks() {
     const loginHref = appendNextQuery('/entrar/');
-    const registerHref = appendNextQuery('/registar/');
+    const registerHref = '/registar/';
     const loginLink = document.getElementById('switch-to-login-link');
     const regLink = document.getElementById('switch-to-register-link');
     const hdrToggle = document.getElementById('header-mode-toggle');
@@ -363,14 +363,18 @@
     };
   }
 
-  async function completeSessionAndRedirect(res, welcomeText) {
+  async function completeSessionAndRedirect(res, welcomeText, options = {}) {
     if (res && res.tokens) {
-      window.Auth.saveSession(res.tokens, res.perfil || null);
+      const effectivePerfil = res.perfil || (options.fallbackRole ? { tipo_utilizador: options.fallbackRole } : null);
+      window.Auth.saveSession(res.tokens, effectivePerfil);
       await window.Auth.syncDjangoSession();
       if (window.UI && welcomeText) {
         window.UI.toast(welcomeText, 'success');
       }
-      window.Auth.redirectAfterLogin(res.perfil || null);
+      window.Auth.redirectAfterLogin(effectivePerfil, {
+        ignoreNext: Boolean(options.ignoreNext),
+        redirectUrl: res.redirect_url || '',
+      });
     }
   }
 
@@ -475,7 +479,7 @@
       } else {
         hdrToggle.textContent = 'Criar Conta';
         hdrToggle.setAttribute('data-auth-switch', 'register');
-        hdrToggle.setAttribute('href', appendNextQuery('/registar/'));
+        hdrToggle.setAttribute('href', '/registar/');
       }
     }
 
@@ -961,8 +965,11 @@
       upper: document.getElementById('rule-upper'),
     });
 
+    let currentSelectedRole = 'CLIENTE';
+
     function getSelectedRole() {
-      return form.querySelector('input[name="tipo_utilizador"]:checked')?.value || 'CLIENTE';
+      const checked = form.querySelector('input[name="tipo_utilizador"]:checked');
+      return (checked && checked.value) || currentSelectedRole || 'CLIENTE';
     }
 
     // Cartões de papel à prova de falhas (clique + change + delegação + preview ao vivo)
@@ -971,6 +978,7 @@
 
     function syncRoleCards() {
       const selectedRole = getSelectedRole();
+      currentSelectedRole = selectedRole;
       roleCards.forEach((card) => {
         const radio = card.querySelector('input[type="radio"]');
         const isChecked = Boolean(radio && radio.checked);
@@ -993,6 +1001,8 @@
     roleContainer?.addEventListener('click', (e) => {
       const card = e.target.closest('.role-card');
       if (!card) return;
+      const roleVal = card.getAttribute('data-role-card');
+      if (roleVal) currentSelectedRole = roleVal;
       const radio = card.querySelector('input[type="radio"]');
       if (radio && !radio.checked) {
         radio.checked = true;
@@ -1003,7 +1013,10 @@
 
     roleCards.forEach((card) => {
       const radio = card.querySelector('input[type="radio"]');
-      radio?.addEventListener('change', syncRoleCards);
+      radio?.addEventListener('change', () => {
+        if (radio.checked && radio.value) currentSelectedRole = radio.value;
+        syncRoleCards();
+      });
     });
     syncRoleCards();
 
@@ -1202,7 +1215,10 @@
       setButtonLoading(btnSubmit, true, 'A criar a sua conta...', defaultSubmitLabel);
       try {
         const res = await window.API.post('/api/v1/auth/complete-registration/', payload, { skipAuth: true });
-        await completeSessionAndRedirect(res, 'Conta criada com sucesso! Bem-vindo ao Ango_Ifood.');
+        await completeSessionAndRedirect(res, 'Conta criada com sucesso! Bem-vindo ao Ango_Ifood.', {
+          ignoreNext: true,
+          fallbackRole: selectedRole,
+        });
       } catch (err) {
         const data = err?.data || {};
         const code = data.erro || '';

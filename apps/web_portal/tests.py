@@ -433,7 +433,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         self.assertEqual(resp_login.status_code, 200)
         html_login = resp_login.content.decode("utf-8")
         self.assertIn("css/auth.css?v=4", html_login)
-        self.assertIn("auth_flow.js?v=4", html_login)
+        self.assertIn("auth_flow.js?v=12", html_login)
         self.assertIn('data-initial-mode="login"', html_login)
         self.assertIn("auth-pane-login", html_login)
         self.assertIn("auth-pane-register", html_login)
@@ -463,7 +463,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v11", sw_txt)
+        self.assertIn("ango-ifood-web-v12", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -975,3 +975,65 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         self.client.force_login(self.ops_admin)
         admin_html = self.client.get("/painel-admin/").content.decode("utf-8")
         self.assertIn("viewport-fit=cover", admin_html)
+
+    def test_role_based_registration_and_home_redirects(self) -> None:
+        import json
+        from pathlib import Path
+        from django.conf import settings
+
+        cases = [
+            ("CLIENTE", "cli.redir@angoifood.ao", "923911001", "/"),
+            ("PARCEIRO", "par.redir@angoifood.ao", "923911002", "/parceiro/terminal/"),
+            ("ESTAFETA", "est.redir@angoifood.ao", "923911003", "/estafeta/radar/"),
+        ]
+        for role, email, phone, expected_redirect in cases:
+            r = self.client.post(
+                "/api/v1/auth/complete-registration/",
+                data=json.dumps({
+                    "nome": f"Teste {role}",
+                    "email": email,
+                    "telemovel": phone,
+                    "data_nascimento": "1993-04-10",
+                    "password": "Password123!",
+                    "tipo_utilizador": role,
+                    "termos_utilizacao": True,
+                    "politica_privacidade": True,
+                }),
+                content_type="application/json",
+            )
+            self.assertEqual(r.status_code, 201, msg=r.content.decode())
+            data = r.json()
+            self.assertEqual(data["perfil"]["tipo_utilizador"], role)
+            self.assertEqual(data["redirect_url"], expected_redirect)
+
+        # Acesso direto a '/' autenticado redireciona Parceiro e Estafeta para seus respetivos painéis
+        u_partner = CustomUser.objects.get(email="par.redir@angoifood.ao")
+        self.client.force_login(u_partner)
+        r_home_partner = self.client.get("/")
+        self.assertEqual(r_home_partner.status_code, 302)
+        self.assertEqual(r_home_partner["Location"], "/parceiro/terminal/")
+        self.client.logout()
+
+        u_courier = CustomUser.objects.get(email="est.redir@angoifood.ao")
+        self.client.force_login(u_courier)
+        r_home_courier = self.client.get("/")
+        self.assertEqual(r_home_courier.status_code, 302)
+        self.assertEqual(r_home_courier["Location"], "/estafeta/radar/")
+        self.client.logout()
+
+        u_cliente = CustomUser.objects.get(email="cli.redir@angoifood.ao")
+        self.client.force_login(u_cliente)
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.client.logout()
+
+        self.client.force_login(self.ops_admin)
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.client.logout()
+
+        # Valida salvaguardas no JS contra ?next=/ errado no registo/login
+        base_dir = Path(settings.BASE_DIR)
+        auth_js = (base_dir / "static" / "js" / "core" / "auth.js").read_text(encoding="utf-8")
+        auth_flow_js = (base_dir / "static" / "js" / "modules" / "auth_flow.js").read_text(encoding="utf-8")
+        self.assertIn("isUrlCompatibleWithRole", auth_js)
+        self.assertIn("getProfileUrlForRole", auth_js)
+        self.assertIn("ignoreNext: true", auth_flow_js)

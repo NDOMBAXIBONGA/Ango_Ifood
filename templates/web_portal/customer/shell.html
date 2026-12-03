@@ -79,6 +79,18 @@
     } catch {}
   };
   document.addEventListener('DOMContentLoaded', () => {
+    if (
+      window.location.pathname === '/'
+      && window.Auth
+      && window.Auth.isAuthenticated()
+      && !window.Auth.isStaffOrSuperuser()
+    ) {
+      const targetHome = window.Auth.getHomeUrlForRole(window.Auth.getUser());
+      if (targetHome && targetHome !== '/') {
+        window.location.replace(targetHome);
+        return;
+      }
+    }
     const savedAddr = localStorage.getItem('ango_active_address_label');
     if (savedAddr) {
       const lbl = document.getElementById('header-address-label');
