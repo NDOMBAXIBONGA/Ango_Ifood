@@ -192,8 +192,13 @@ window.Auth = (() => {
 
   function saveSession(tokens, perfil) {
     if (tokens && tokens.access) {
+      isLoggingOut = false;
+      staffWarnedAtMs = 0;
       localStorage.setItem(ACCESS_KEY, tokens.access);
       localStorage.setItem(REFRESH_TS_KEY, String(Date.now()));
+      if ((perfil && (perfil.is_staff === true || perfil.is_superuser === true)) || localStorage.getItem(STAFF_LAST_ACT_KEY)) {
+        localStorage.setItem(STAFF_LAST_ACT_KEY, String(Date.now()));
+      }
     }
     if (tokens && tokens.refresh) {
       localStorage.setItem(REFRESH_KEY, tokens.refresh);
@@ -262,6 +267,7 @@ window.Auth = (() => {
     try {
       await fetch('/api/v1/web-session/logout/', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh }),
       });

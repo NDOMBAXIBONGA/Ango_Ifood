@@ -90,8 +90,12 @@ class StaffInactivityTimeoutMiddleware:
                             path = (request.path_info or "").lower()
                             if path.startswith("/api/"):
                                 if (
-                                    path.startswith("/api/v1/web-session/logout")
+                                    path.startswith("/api/v1/web-session/")
                                     or path.startswith("/api/v1/auth/login")
+                                    or path.startswith("/api/v1/auth/complete-registration")
+                                    or path.startswith("/api/v1/auth/email/")
+                                    or path.startswith("/api/v1/auth/google")
+                                    or path.startswith("/api/v1/auth/password-reset/")
                                     or path.startswith("/api/v1/auth/token/")
                                 ):
                                     return self.get_response(request)

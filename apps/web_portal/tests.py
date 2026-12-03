@@ -463,7 +463,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v7", sw_txt)
+        self.assertIn("ango-ifood-web-v8", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -859,3 +859,52 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         self.assertEqual(r_ver.status_code, 200, msg=r_ver.content.decode())
         self.assertTrue(r_ver.json().get("sucesso"))
         self.assertIn("access", r_ver.json().get("tokens", {}))
+
+    def test_relogin_and_session_sync_after_staff_timeout_succeeds(self) -> None:
+        import json
+        import time
+
+        self.ops_admin.set_password("AdminRelogin123!")
+        self.ops_admin.save(update_fields=["password"])
+
+        # Simula sessao antiga expirada no navegador de um Staff/Superuser
+        self.client.force_login(self.ops_admin)
+        sess = self.client.session
+        sess["staff_last_activity_ts"] = time.time() - 600
+        sess.save()
+
+        # Novo login e imediata sincronizacao /api/v1/web-session/sync/ devem funcionar sem 401
+        r_login = self.client.post(
+            "/api/v1/auth/login/",
+            data=json.dumps({"identificador": self.ops_admin.email, "password": "AdminRelogin123!"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_login.status_code, 200, msg=r_login.content.decode())
+        tokens = r_login.json()["tokens"]
+
+        r_sync = self.client.post(
+            "/api/v1/web-session/sync/",
+            data={},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+        self.assertEqual(r_sync.status_code, 200, msg=r_sync.content.decode())
+        self.assertTrue(r_sync.json()["sucesso"])
+
+        # Acesso imediato a perfil e /escolher-papel/ com nova sessao ativa
+        r_prof = self.client.get(
+            "/api/v1/auth/profile/",
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+        self.assertEqual(r_prof.status_code, 200, msg=r_prof.content.decode())
+        self.assertEqual(self.client.get("/escolher-papel/").status_code, 200)
+
+        # Dois refreshes concorrentes com o mesmo refresh token nao causam 401 falso
+        for _ in range(2):
+            r_ref = self.client.post(
+                "/api/v1/auth/token/refresh/",
+                data=json.dumps({"refresh": tokens["refresh"]}),
+                content_type="application/json",
+            )
+            self.assertEqual(r_ref.status_code, 200, msg=r_ref.content.decode())
+            self.assertIn("access", r_ref.json())

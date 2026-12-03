@@ -1853,14 +1853,6 @@ class RoleAwareTokenRefreshView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        if settings.SIMPLE_JWT.get("ROTATE_REFRESH_TOKENS", True) and settings.SIMPLE_JWT.get(
-            "BLACKLIST_AFTER_ROTATION", True
-        ):
-            try:
-                old_refresh.blacklist()
-            except Exception:
-                pass
-
         tokens = gerar_tokens_jwt_para_utilizador(user)
         return Response(
             {

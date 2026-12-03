@@ -3,6 +3,7 @@
  */
 window.API = (() => {
   let refreshPromise = null;
+  let lastRefreshRejectedByServer = false;
 
   function getAccessToken() {
     return localStorage.getItem('ango_access_token') || '';
@@ -17,13 +18,16 @@ window.API = (() => {
     if (!refresh) return null;
     if (refreshPromise) return refreshPromise;
 
+    lastRefreshRejectedByServer = false;
     refreshPromise = fetch('/api/v1/auth/token/refresh/', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh }),
     })
       .then(async (res) => {
         if (res.status === 400 || res.status === 401) {
+          lastRefreshRejectedByServer = true;
           localStorage.removeItem('ango_access_token');
           localStorage.removeItem('ango_refresh_token');
           return null;
@@ -33,6 +37,7 @@ window.API = (() => {
         }
         const data = await res.json().catch(() => null);
         if (data && data.access) {
+          lastRefreshRejectedByServer = false;
           localStorage.setItem('ango_access_token', data.access);
           if (data.refresh) localStorage.setItem('ango_refresh_token', data.refresh);
           localStorage.setItem('ango_jwt_refreshed_ms', String(Date.now()));
@@ -120,7 +125,7 @@ window.API = (() => {
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-    const fetchOpts = { method, headers: finalHeaders };
+    const fetchOpts = { method, headers: finalHeaders, credentials: 'same-origin' };
     if (controller) fetchOpts.signal = controller.signal;
     if (body !== null && method !== 'GET' && method !== 'HEAD') {
       fetchOpts.body = isMultipart ? body : (typeof body === 'string' ? body : JSON.stringify(body));
@@ -145,11 +150,18 @@ window.API = (() => {
     }
 
     if (res.status === 401 && !skipAuth && !_retried && getRefreshToken()) {
+      const sentToken = (finalHeaders['Authorization'] || '').replace(/^Bearer\s+/i, '');
+      const latestToken = getAccessToken();
+      if (latestToken && sentToken && latestToken !== sentToken) {
+        return request(url, { ...options, _retried: true });
+      }
       const newToken = await refreshAccessToken();
       if (newToken) {
         return request(url, { ...options, _retried: true });
       }
-      window.dispatchEvent(new CustomEvent('auth:expired'));
+      if (lastRefreshRejectedByServer) {
+        window.dispatchEvent(new CustomEvent('auth:expired'));
+      }
     }
 
     if (res.status === 204 || res.status === 304) {
