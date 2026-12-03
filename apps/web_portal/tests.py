@@ -463,7 +463,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v8", sw_txt)
+        self.assertIn("ango-ifood-web-v9", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -908,3 +908,41 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             )
             self.assertEqual(r_ref.status_code, 200, msg=r_ref.content.decode())
             self.assertIn("access", r_ref.json())
+
+    def test_pwa_installability_manifest_icons_and_script(self) -> None:
+        import json
+        import struct
+        from pathlib import Path
+        from django.conf import settings
+
+        r_man = self.client.get("/manifest.json")
+        self.assertEqual(r_man.status_code, 200)
+        manifest = json.loads(r_man.content.decode("utf-8"))
+        self.assertEqual(manifest["id"], "/")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertTrue(len(manifest.get("shortcuts", [])) >= 2)
+
+        icons = manifest.get("icons", [])
+        png_192_any = [i for i in icons if i["src"].endswith("icon-192.png") and i["purpose"] == "any"]
+        png_512_any = [i for i in icons if i["src"].endswith("icon-512.png") and i["purpose"] == "any"]
+        png_maskable = [i for i in icons if i["purpose"] == "maskable" and i["type"] == "image/png"]
+        self.assertTrue(png_192_any and png_512_any and len(png_maskable) >= 2)
+
+        icons_dir = Path(settings.BASE_DIR) / "static" / "icons"
+        for fname, expected_px in [
+            ("icon-192.png", 192),
+            ("icon-512.png", 512),
+            ("icon-maskable-192.png", 192),
+            ("icon-maskable-512.png", 512),
+            ("apple-touch-icon.png", 180),
+        ]:
+            raw = (icons_dir / fname).read_bytes()
+            self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+            w, h = struct.unpack(">II", raw[16:24])
+            self.assertEqual((w, h), (expected_px, expected_px), msg=f"Icone {fname} com dimensoes incorretas")
+
+        html = self.client.get("/").content.decode("utf-8")
+        self.assertIn("/manifest.json", html)
+        self.assertIn("apple-touch-icon.png", html)
+        self.assertIn("apple-mobile-web-app-capable", html)
+        self.assertIn("pwa_install.js", html)

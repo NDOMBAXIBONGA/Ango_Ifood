@@ -1,5 +1,5 @@
 /* Service Worker PWA Ango_Ifood (100% Web, sem APK/IPA) */
-const CACHE_NAME = 'ango-ifood-web-v8';
+const CACHE_NAME = 'ango-ifood-web-v9';
 const STATIC_ASSETS = [
   '/static/css/tokens.css',
   '/static/css/base.css',
@@ -9,7 +9,11 @@ const STATIC_ASSETS = [
   '/static/js/core/api.js',
   '/static/js/core/auth.js',
   '/static/js/core/bootstrap.js',
-  '/static/icons/icon.svg'
+  '/static/js/core/pwa_install.js',
+  '/static/icons/icon.svg',
+  '/static/icons/icon-192.png',
+  '/static/icons/icon-512.png',
+  '/static/icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {

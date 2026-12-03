@@ -5,9 +5,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="{{ site_primary_color|default:'#EA1D2C' }}" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Ango_Ifood" />
   <title>{% block title %}{{ site_brand_name|default:'Ango_Ifood Delivery' }}{% endblock %}</title>
   <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="{% static 'icons/icon-192.png' %}" />
   <link rel="icon" type="image/svg+xml" href="{% static 'icons/icon.svg' %}" />
+  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'icons/apple-touch-icon.png' %}" />
 
   <!-- Leaflet Maps (100% Gratuito via OpenStreetMap) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
@@ -38,9 +44,10 @@
   <script src="{% static 'js/core/ws.js' %}"></script>
   <script src="{% static 'js/core/map.js' %}"></script>
   <script src="{% static 'js/core/audio.js' %}"></script>
+  <script src="{% static 'js/core/pwa_install.js' %}?v=9"></script>
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => null);
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null);
     }
   </script>
   {% block extra_js %}{% endblock %}

@@ -72,8 +72,11 @@ def manifest_view(request: HttpRequest) -> HttpResponse:
     manifest_path = Path(settings.BASE_DIR) / "static" / "manifest.json"
     if manifest_path.exists():
         content = manifest_path.read_text(encoding="utf-8")
-        return HttpResponse(content, content_type="application/manifest+json; charset=utf-8")
-    return JsonResponse({"name": "Ango_Ifood Delivery", "short_name": "Ango_Ifood", "start_url": "/", "display": "standalone"})
+        resp = HttpResponse(content, content_type="application/manifest+json; charset=utf-8")
+    else:
+        resp = JsonResponse({"name": "Ango_Ifood Delivery", "short_name": "Ango_Ifood", "start_url": "/", "display": "standalone"})
+    resp["Cache-Control"] = "no-cache"
+    return resp
 
 
 def service_worker_view(request: HttpRequest) -> HttpResponse:
