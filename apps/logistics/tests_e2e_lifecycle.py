@@ -353,3 +353,66 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
         self.assertEqual(received["event"], "order.status_updated")
         self.assertEqual(received["pedido_id"], str(pedido.id))
         self.assertEqual(received["estado"], Pedido.EstadoPedido.PRONTO)
+
+    def test_verify_pin_resiliente_postgres_sem_outer_join_for_update_e_savepoints(self) -> None:
+        """
+        Garante que:
+        1. DeliveryVerifyPinView, DeliveryReportAbsenceView e OrderViewSet.cancel_order
+           não combinam select_for_update() com joins nullable (estafeta / entrega_logistica).
+        2. Mesmo se o Ledger ou gateway lançar DatabaseError dentro do bloco atómico,
+           os savepoints impedem InFailedSqlTransaction/503 e concluem a entrega.
+        """
+        import inspect
+        from django.db import DatabaseError
+        from apps.logistics.views import DeliveryReportAbsenceView, DeliveryVerifyPinView
+        from apps.orders.views import CustomerOrderViewSet
+
+        src_pin = inspect.getsource(DeliveryVerifyPinView.post)
+        src_abs = inspect.getsource(DeliveryReportAbsenceView.post)
+        src_cancel = inspect.getsource(CustomerOrderViewSet.cancelar)
+        self.assertNotIn('.select_for_update()\n                .select_related("estafeta")', src_pin)
+        self.assertNotIn('.select_for_update().select_related("estafeta")', src_pin)
+        self.assertNotIn('.select_for_update()\n                .select_related("estafeta")', src_abs)
+        self.assertNotIn('.select_for_update().select_related("estafeta")', src_abs)
+        self.assertNotIn('"entrega_logistica"', src_cancel.split("if pedido.cliente_id")[0])
+
+        pedido, entrega = self._criar_pedido_via_checkout()
+        self.partner_api.post(
+            f"/api/v1/partner/store/orders/{pedido.id}/accept/",
+            {"tempo_preparacao_minutos": 15},
+            format="json",
+        )
+        self.partner_api.post(f"/api/v1/partner/store/orders/{pedido.id}/ready/", {}, format="json")
+        self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
+        self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/pickup/", {}, format="json")
+
+        with (
+            patch(
+                "apps.finance.payment_service.PaymentGatewayIntegrationService.capturar_pagamento_final",
+                side_effect=DatabaseError("simulated pg error"),
+            ),
+            patch(
+                "apps.finance.models.LivroRazaoLedger.objects.create",
+                side_effect=DatabaseError("simulated ledger pg error"),
+            ),
+        ):
+            resp = self.courier1_api.post(
+                "/api/v1/logistics/delivery/verify-pin/",
+                {
+                    "pedido_id": str(pedido.id),
+                    "pin_introduzido": entrega.pin_entrega,
+                    "latitude": -8.8150,
+                    "longitude": 13.2350,
+                },
+                format="json",
+            )
+
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertTrue(resp.data["pin_validado"])
+        pedido.refresh_from_db()
+        entrega.refresh_from_db()
+        self.estafeta1.refresh_from_db()
+        self.assertEqual(pedido.estado, Pedido.EstadoPedido.ENTREGUE)
+        self.assertEqual(entrega.estado_logistico, Entrega.EstadoEntrega.ENTREGUE)
+        esperado = (pedido.taxa_entrega or 60000) + (pedido.gorjeta_estafeta or 0)
+        self.assertEqual(self.estafeta1.saldo_carteira, esperado)

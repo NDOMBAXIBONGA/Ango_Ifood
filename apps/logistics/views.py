@@ -269,11 +269,8 @@ class DeliveryVerifyPinView(APIView):
                 .select_related("loja", "cliente")
                 .get(pk=entrega_alvo.pedido_id)
             )
-            entrega = (
-                Entrega.objects.select_for_update()
-                .select_related("estafeta")
-                .get(pk=entrega_alvo.id)
-            )
+            # Evita LEFT OUTER JOIN + FOR UPDATE em PostgreSQL (estafeta é FK nullable)
+            entrega = Entrega.objects.select_for_update().get(pk=entrega_alvo.id)
             estafeta = Estafeta.objects.select_for_update().select_related("utilizador").get(pk=estafeta.pk)
 
             if entrega.estafeta_id != estafeta.id and not is_staff:
@@ -357,13 +354,14 @@ class DeliveryVerifyPinView(APIView):
                 dados_evento["prova_geolocalizacao"] = {"latitude": float(lat), "longitude": float(lng)}
 
             try:
-                resultado_transicao = OrderStateMachineManager.transitar_estado(
-                    pedido_id=str(pedido.id),
-                    novo_estado=Pedido.EstadoPedido.ENTREGUE,
-                    ator=f"estafeta:{estafeta.id}",
-                    dados_adicionais=dados_evento,
-                )
-                pedido = resultado_transicao.pedido
+                with transaction.atomic():
+                    resultado_transicao = OrderStateMachineManager.transitar_estado(
+                        pedido_id=str(pedido.id),
+                        novo_estado=Pedido.EstadoPedido.ENTREGUE,
+                        ator=f"estafeta:{estafeta.id}",
+                        dados_adicionais=dados_evento,
+                    )
+                    pedido = resultado_transicao.pedido
             except Exception:
                 pedido.estado = Pedido.EstadoPedido.ENTREGUE
                 pedido.save(update_fields=["estado"])
@@ -378,10 +376,11 @@ class DeliveryVerifyPinView(APIView):
                     )
 
             try:
-                gateway_res = PaymentGatewayIntegrationService.capturar_pagamento_final(
-                    pedido_id=pedido.id,
-                    valor_captura=pedido.total_cobrado,
-                )
+                with transaction.atomic():
+                    gateway_res = PaymentGatewayIntegrationService.capturar_pagamento_final(
+                        pedido_id=pedido.id,
+                        valor_captura=pedido.total_cobrado,
+                    )
             except Exception as gw_err:
                 logger.info("Captura de pagamento em fallback direto para pedido %s: %s", pedido.id, gw_err)
                 gateway_res = {"status": "CAPTURED", "pedido_id": str(pedido.id)}
@@ -409,24 +408,26 @@ class DeliveryVerifyPinView(APIView):
             if not ja_liquidado:
                 if pago_parceiro > 0:
                     try:
-                        LivroRazaoLedger.objects.create(
-                            referencia_pedido=pedido,
-                            conta_origem=LivroRazaoLedger.ContaContabil.CLIENTE,
-                            conta_destino=LivroRazaoLedger.ContaContabil.PARCEIRO,
-                            debito=pago_parceiro,
-                            credito=pago_parceiro,
-                        )
+                        with transaction.atomic():
+                            LivroRazaoLedger.objects.create(
+                                referencia_pedido=pedido,
+                                conta_origem=LivroRazaoLedger.ContaContabil.CLIENTE,
+                                conta_destino=LivroRazaoLedger.ContaContabil.PARCEIRO,
+                                debito=pago_parceiro,
+                                credito=pago_parceiro,
+                            )
                     except Exception as led_err:
                         logger.warning("Aviso Ledger Parceiro pedido %s: %s", pedido.id, led_err)
                 if pago_estafeta > 0:
                     try:
-                        LivroRazaoLedger.objects.create(
-                            referencia_pedido=pedido,
-                            conta_origem=LivroRazaoLedger.ContaContabil.CLIENTE,
-                            conta_destino=LivroRazaoLedger.ContaContabil.ESTAFETA,
-                            debito=pago_estafeta,
-                            credito=pago_estafeta,
-                        )
+                        with transaction.atomic():
+                            LivroRazaoLedger.objects.create(
+                                referencia_pedido=pedido,
+                                conta_origem=LivroRazaoLedger.ContaContabil.CLIENTE,
+                                conta_destino=LivroRazaoLedger.ContaContabil.ESTAFETA,
+                                debito=pago_estafeta,
+                                credito=pago_estafeta,
+                            )
                     except Exception as led_err:
                         logger.warning("Aviso Ledger Estafeta pedido %s: %s", pedido.id, led_err)
 
@@ -533,11 +534,8 @@ class DeliveryReportAbsenceView(APIView):
                 .select_related("loja", "cliente")
                 .get(pk=entrega_alvo.pedido_id)
             )
-            entrega = (
-                Entrega.objects.select_for_update()
-                .select_related("estafeta")
-                .get(pk=entrega_alvo.id)
-            )
+            # Evita LEFT OUTER JOIN + FOR UPDATE em PostgreSQL (estafeta é FK nullable)
+            entrega = Entrega.objects.select_for_update().get(pk=entrega_alvo.id)
             estafeta = Estafeta.objects.select_for_update().get(pk=estafeta.pk)
 
             if entrega.estafeta_id != estafeta.id and not is_staff:
@@ -627,13 +625,14 @@ class DeliveryReportAbsenceView(APIView):
                 "regra": "RN-096 / RN-097",
             }
             try:
-                resultado_transicao = OrderStateMachineManager.transitar_estado(
-                    pedido_id=str(pedido.id),
-                    novo_estado=Pedido.EstadoPedido.FALHA_ENTREGA,
-                    ator=f"estafeta:{estafeta.id}",
-                    dados_adicionais=dados_falha,
-                )
-                pedido = resultado_transicao.pedido
+                with transaction.atomic():
+                    resultado_transicao = OrderStateMachineManager.transitar_estado(
+                        pedido_id=str(pedido.id),
+                        novo_estado=Pedido.EstadoPedido.FALHA_ENTREGA,
+                        ator=f"estafeta:{estafeta.id}",
+                        dados_adicionais=dados_falha,
+                    )
+                    pedido = resultado_transicao.pedido
             except Exception:
                 pedido.estado = Pedido.EstadoPedido.FALHA_ENTREGA
                 pedido.save(update_fields=["estado"])
@@ -645,10 +644,11 @@ class DeliveryReportAbsenceView(APIView):
                 )
 
             try:
-                PaymentGatewayIntegrationService.capturar_pagamento_final(
-                    pedido_id=pedido.id,
-                    valor_captura=pedido.total_cobrado,
-                )
+                with transaction.atomic():
+                    PaymentGatewayIntegrationService.capturar_pagamento_final(
+                        pedido_id=pedido.id,
+                        valor_captura=pedido.total_cobrado,
+                    )
             except Exception as gw_err:
                 logger.info("Captura de pagamento por ausência em fallback direto para pedido %s: %s", pedido.id, gw_err)
 
@@ -672,24 +672,26 @@ class DeliveryReportAbsenceView(APIView):
             if not ja_liquidado:
                 if pago_parceiro > 0:
                     try:
-                        LivroRazaoLedger.objects.create(
-                            referencia_pedido=pedido,
-                            conta_origem=LivroRazaoLedger.ContaContabil.CLIENTE,
-                            conta_destino=LivroRazaoLedger.ContaContabil.PARCEIRO,
-                            debito=pago_parceiro,
-                            credito=pago_parceiro,
-                        )
+                        with transaction.atomic():
+                            LivroRazaoLedger.objects.create(
+                                referencia_pedido=pedido,
+                                conta_origem=LivroRazaoLedger.ContaContabil.CLIENTE,
+                                conta_destino=LivroRazaoLedger.ContaContabil.PARCEIRO,
+                                debito=pago_parceiro,
+                                credito=pago_parceiro,
+                            )
                     except Exception as led_err:
                         logger.warning("Aviso Ledger Parceiro (ausência) pedido %s: %s", pedido.id, led_err)
                 if pago_estafeta > 0:
                     try:
-                        LivroRazaoLedger.objects.create(
-                            referencia_pedido=pedido,
-                            conta_origem=LivroRazaoLedger.ContaContabil.CLIENTE,
-                            conta_destino=LivroRazaoLedger.ContaContabil.ESTAFETA,
-                            debito=pago_estafeta,
-                            credito=pago_estafeta,
-                        )
+                        with transaction.atomic():
+                            LivroRazaoLedger.objects.create(
+                                referencia_pedido=pedido,
+                                conta_origem=LivroRazaoLedger.ContaContabil.CLIENTE,
+                                conta_destino=LivroRazaoLedger.ContaContabil.ESTAFETA,
+                                debito=pago_estafeta,
+                                credito=pago_estafeta,
+                            )
                     except Exception as led_err:
                         logger.warning("Aviso Ledger Estafeta (ausência) pedido %s: %s", pedido.id, led_err)
 
@@ -1915,29 +1917,30 @@ class CourierTripActionView(APIView):
                 entrega.save()
 
                 try:
-                    if pedido_locked.estado == Pedido.EstadoPedido.ACEITE:
-                        pedido_locked = OrderStateMachineManager.transitar_estado(
+                    with transaction.atomic():
+                        if pedido_locked.estado == Pedido.EstadoPedido.ACEITE:
+                            pedido_locked = OrderStateMachineManager.transitar_estado(
+                                pedido_id=str(pedido_locked.id),
+                                novo_estado=Pedido.EstadoPedido.EM_PREPARACAO,
+                                ator=f"estafeta:{estafeta.id}",
+                            ).pedido
+                        if pedido_locked.estado == Pedido.EstadoPedido.EM_PREPARACAO:
+                            pedido_locked = OrderStateMachineManager.transitar_estado(
+                                pedido_id=str(pedido_locked.id),
+                                novo_estado=Pedido.EstadoPedido.PRONTO,
+                                ator=f"estafeta:{estafeta.id}",
+                            ).pedido
+                        if pedido_locked.estado == Pedido.EstadoPedido.PRONTO:
+                            pedido_locked = OrderStateMachineManager.transitar_estado(
+                                pedido_id=str(pedido_locked.id),
+                                novo_estado=Pedido.EstadoPedido.RECOLHIDO,
+                                ator=f"estafeta:{estafeta.id}",
+                            ).pedido
+                        OrderStateMachineManager.transitar_estado(
                             pedido_id=str(pedido_locked.id),
-                            novo_estado=Pedido.EstadoPedido.EM_PREPARACAO,
+                            novo_estado=Pedido.EstadoPedido.EM_TRANSITO,
                             ator=f"estafeta:{estafeta.id}",
-                        ).pedido
-                    if pedido_locked.estado == Pedido.EstadoPedido.EM_PREPARACAO:
-                        pedido_locked = OrderStateMachineManager.transitar_estado(
-                            pedido_id=str(pedido_locked.id),
-                            novo_estado=Pedido.EstadoPedido.PRONTO,
-                            ator=f"estafeta:{estafeta.id}",
-                        ).pedido
-                    if pedido_locked.estado == Pedido.EstadoPedido.PRONTO:
-                        pedido_locked = OrderStateMachineManager.transitar_estado(
-                            pedido_id=str(pedido_locked.id),
-                            novo_estado=Pedido.EstadoPedido.RECOLHIDO,
-                            ator=f"estafeta:{estafeta.id}",
-                        ).pedido
-                    OrderStateMachineManager.transitar_estado(
-                        pedido_id=str(pedido_locked.id),
-                        novo_estado=Pedido.EstadoPedido.EM_TRANSITO,
-                        ator=f"estafeta:{estafeta.id}",
-                    )
+                        )
                 except Exception:
                     pedido_locked.estado = Pedido.EstadoPedido.EM_TRANSITO
                     pedido_locked.save(update_fields=["estado"])

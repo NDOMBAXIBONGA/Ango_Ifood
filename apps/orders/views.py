@@ -518,7 +518,7 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
         pedido_base: Pedido = self.get_object()
         pedido = (
             Pedido.objects.select_for_update()
-            .select_related("loja", "cliente", "entrega_logistica")
+            .select_related("loja", "cliente")
             .get(pk=pedido_base.pk)
         )
         if pedido.cliente_id != request.user.id and not request.user.is_staff:
