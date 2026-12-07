@@ -71,7 +71,12 @@ window.RealtimeSocket = (function () {
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = null;
       }
-      const token = window.Auth.getAccessToken();
+      const token = (
+        (window.API && typeof window.API.getAccessToken === 'function' && window.API.getAccessToken())
+        || (window.Auth && typeof window.Auth.getAccessToken === 'function' && window.Auth.getAccessToken())
+        || localStorage.getItem('ango_access_token')
+        || ''
+      );
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const sep = this.path.includes('?') ? '&' : '?';
       const url = `${proto}//${window.location.host}${this.path}${token ? `${sep}token=${encodeURIComponent(token)}` : ''}`;

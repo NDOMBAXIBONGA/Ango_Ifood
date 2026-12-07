@@ -29,8 +29,16 @@ window.Auth = (() => {
     }
   }
 
+  function getAccessToken() {
+    return localStorage.getItem(ACCESS_KEY) || '';
+  }
+
+  function getRefreshToken() {
+    return localStorage.getItem(REFRESH_KEY) || '';
+  }
+
   function isAuthenticated() {
-    return Boolean(localStorage.getItem(ACCESS_KEY) || localStorage.getItem(REFRESH_KEY));
+    return Boolean(getAccessToken() || getRefreshToken());
   }
 
   function isStaffOrSuperuser() {
@@ -446,6 +454,8 @@ window.Auth = (() => {
 
   return {
     getUser,
+    getAccessToken,
+    getRefreshToken,
     isAuthenticated,
     isStaffOrSuperuser,
     saveSession,

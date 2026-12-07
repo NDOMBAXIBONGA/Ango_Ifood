@@ -7,6 +7,9 @@
   let map = null;
   let markersLayer = null;
   let routeLayer = null;
+  let markerStore = null;
+  let markerClient = null;
+  let markerMe = null;
   let lastRouteKey = '';
   let waitSecsLeft = 420;
   let waitTimer = null;
@@ -45,7 +48,6 @@
 
     selectedEntregaId = activeData.entrega_id;
     const trips = Array.isArray(activeData.active_trips) ? activeData.active_trips : [];
-    window.CourierGPS.attachOrderIds(trips.map((t) => t.pedido_id || activeData.pedido_id));
 
     if (switcher && trips.length > 0) {
       switcher.innerHTML = trips.map((t) => {
@@ -154,6 +156,16 @@
 
     renderStageButtons(stage);
     renderMap(loja, cli);
+
+    // Conecta WebSocket de telemetria GPS em modo resiliente (nunca bloqueia a renderização)
+    try {
+      const orderIds = trips.length > 0
+        ? trips.map((t) => t.pedido_id).filter(Boolean)
+        : (activeData.pedido_id ? [activeData.pedido_id] : []);
+      if (window.CourierGPS && typeof window.CourierGPS.attachOrderIds === 'function') {
+        window.CourierGPS.attachOrderIds(orderIds);
+      }
+    } catch (_) {}
   }
 
   function updateWaitCountdown() {
@@ -169,15 +181,31 @@
     if (!host) return;
     if (stage === 'aCaminhoLoja') {
       host.innerHTML = `<button type="button" id="btn-stage-arrive-store" class="btn btn-primary btn-lg flex-1">🏪 Cheguei à Loja</button>`;
-      document.getElementById('btn-stage-arrive-store').onclick = async () => {
-        await callTripAction('arrive-store', 'Chegada à loja registada!');
+      const btn = document.getElementById('btn-stage-arrive-store');
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = 'A registar chegada...';
+        try {
+          await callTripAction('arrive-store', 'Chegada à loja registada!');
+        } finally {
+          btn.disabled = false;
+        }
       };
     } else if (stage === 'naLoja') {
       host.innerHTML = `<button type="button" id="btn-stage-pickup" class="btn btn-primary btn-lg flex-1">📦 Conferir Itens &amp; Recolher (RN-093)</button>`;
       document.getElementById('btn-stage-pickup').onclick = openPickupChecklistModal;
     } else if (stage === 'aCaminhoCliente') {
       host.innerHTML = `<button type="button" id="btn-stage-arrive-client" class="btn btn-primary btn-lg flex-1">📍 Cheguei ao Cliente (Iniciar 7 min)</button>`;
-      document.getElementById('btn-stage-arrive-client').onclick = arriveAtClient;
+      const btn = document.getElementById('btn-stage-arrive-client');
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = 'A registar chegada...';
+        try {
+          await arriveAtClient();
+        } finally {
+          btn.disabled = false;
+        }
+      };
     } else if (stage === 'noCliente') {
       host.innerHTML = `
         <button type="button" id="btn-stage-verify-pin" class="btn btn-primary btn-lg flex-1">🔐 Introduzir PIN de Entrega (RN-095)</button>
@@ -373,6 +401,15 @@
     });
   }
 
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    const toRad = (v) => (v * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
   async function renderMap(loja, cli) {
     const sLat = Number(loja.latitude || -8.8368);
     const sLng = Number(loja.longitude || 13.2343);
@@ -381,29 +418,33 @@
     const me = window.CourierGPS.getPosition();
 
     if (!map) {
-      map = window.MapHelper.createMap('courier-map', me.lat, me.lng, 14);
+      map = window.MapHelper.createMap('courier-map', sLat, sLng, 14);
       if (!map) return;
       markersLayer = L.layerGroup().addTo(map);
       routeLayer = L.layerGroup().addTo(map);
+      markerStore = L.marker([sLat, sLng], { icon: window.MapHelper.divIcon('🏪', '#F59E0B', 34) }).bindPopup('Recolha').addTo(markersLayer);
+      markerClient = L.marker([cLat, cLng], { icon: window.MapHelper.divIcon('🏠', '#2563EB', 34) }).bindPopup('Entrega').addTo(markersLayer);
+      markerMe = L.marker([me.lat, me.lng], { icon: window.MapHelper.divIcon('🛵', '#00E676', 36) }).bindPopup('Você').addTo(markersLayer);
       lastRouteKey = '';
+    } else {
+      markerStore?.setLatLng([sLat, sLng]);
+      markerClient?.setLatLng([cLat, cLng]);
+      markerMe?.setLatLng([me.lat, me.lng]);
     }
-    markersLayer.clearLayers();
-
-    const mStore = L.marker([sLat, sLng], { icon: window.MapHelper.divIcon('🏪', '#F59E0B', 34) }).bindPopup('Recolha');
-    const mClient = L.marker([cLat, cLng], { icon: window.MapHelper.divIcon('🏠', '#2563EB', 34) }).bindPopup('Entrega');
-    const mMe = L.marker([me.lat, me.lng], { icon: window.MapHelper.divIcon('🛵', '#00E676', 36) }).bindPopup('Você');
-    markersLayer.addLayer(mStore);
-    markersLayer.addLayer(mClient);
-    markersLayer.addLayer(mMe);
 
     const routeKey = `${activeData?.entrega_id || ''}:${activeData?.etapa_atual || ''}:${sLat.toFixed(4)},${sLng.toFixed(4)}->${cLat.toFixed(4)},${cLng.toFixed(4)}`;
     if (routeKey !== lastRouteKey) {
       lastRouteKey = routeKey;
       routeLayer.clearLayers();
       const routeResp = await window.MapHelper.fetchOsrmRoute(sLat, sLng, cLat, cLng);
-      const pts = window.MapHelper.decodeRoutePoints(routeResp, [[sLat, sLng], [me.lat, me.lng], [cLat, cLng]]);
+      const pts = window.MapHelper.decodeRoutePoints(routeResp, [[sLat, sLng], [cLat, cLng]]);
       L.polyline(pts, { color: '#00E676', weight: 4, dashArray: '6 6' }).addTo(routeLayer);
-      map.fitBounds(L.latLngBounds([[sLat, sLng], [cLat, cLng], [me.lat, me.lng]]), { padding: [36, 36] });
+      const boundsPts = [[sLat, sLng], [cLat, cLng]];
+      // Só inclui o GPS do estafeta no enquadramento se estiver na mesma região (< 50 km), evitando zoom out para todo o país
+      if (haversineKm(me.lat, me.lng, sLat, sLng) <= 50) {
+        boundsPts.push([me.lat, me.lng]);
+      }
+      map.fitBounds(L.latLngBounds(boundsPts), { padding: [36, 36] });
     }
   }
 

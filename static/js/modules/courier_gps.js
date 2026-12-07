@@ -134,9 +134,11 @@ window.CourierGPS = (() => {
     }
     desired.forEach((pid) => {
       if (!activeOrderSockets.has(pid)) {
-        const sock = new window.RealtimeSocket(`/ws/v1/orders/tracking/${pid}/`);
-        sock.start();
-        activeOrderSockets.set(pid, sock);
+        try {
+          const sock = new window.RealtimeSocket(`/ws/v1/orders/tracking/${pid}/`);
+          sock.start();
+          activeOrderSockets.set(pid, sock);
+        } catch (_) {}
       }
     });
   }
