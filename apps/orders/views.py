@@ -784,14 +784,12 @@ class PartnerOrderViewSet(viewsets.ViewSet):
         is_historico = request.query_params.get("historico") == "true"
         if is_historico:
             estados_kds = [
-                Pedido.EstadoPedido.PRONTO,
-                Pedido.EstadoPedido.RECOLHIDO,
-                Pedido.EstadoPedido.EM_TRANSITO,
                 Pedido.EstadoPedido.ENTREGUE,
                 Pedido.EstadoPedido.CONCLUIDO,
                 Pedido.EstadoPedido.CANCELADO,
                 Pedido.EstadoPedido.REJEITADO,
                 Pedido.EstadoPedido.FALHA_ENTREGA,
+                Pedido.EstadoPedido.REEMBOLSADO,
             ]
         else:
             estados_kds = [
@@ -800,6 +798,8 @@ class PartnerOrderViewSet(viewsets.ViewSet):
                 Pedido.EstadoPedido.ACEITE,
                 Pedido.EstadoPedido.EM_PREPARACAO,
                 Pedido.EstadoPedido.PRONTO,
+                Pedido.EstadoPedido.RECOLHIDO,
+                Pedido.EstadoPedido.EM_TRANSITO,
             ]
         pedidos_qs = (
             Pedido.objects.filter(loja=loja, estado__in=estados_kds)
@@ -859,6 +859,7 @@ class PartnerOrderViewSet(viewsets.ViewSet):
                 "numero_pedido_exibicao": num_exibicao,
                 "nome_cliente": nome_cli,
                 "estado": p.estado,
+                "estado_display": p.get_estado_display(),
                 "subtotal_centimos": p.subtotal,
                 "taxa_entrega_centimos": p.taxa_entrega,
                 "total_cobrado_centimos": p.total_cobrado,
@@ -869,6 +870,7 @@ class PartnerOrderViewSet(viewsets.ViewSet):
                 "is_aguardando": p.estado in (Pedido.EstadoPedido.PAGAMENTO, Pedido.EstadoPedido.AGUARDA_PARCEIRO),
                 "is_em_preparacao": p.estado in (Pedido.EstadoPedido.ACEITE, Pedido.EstadoPedido.EM_PREPARACAO),
                 "is_pronto": p.estado == Pedido.EstadoPedido.PRONTO,
+                "is_em_transito": p.estado in (Pedido.EstadoPedido.RECOLHIDO, Pedido.EstadoPedido.EM_TRANSITO),
                 "is_entregue": p.estado in (Pedido.EstadoPedido.ENTREGUE, Pedido.EstadoPedido.CONCLUIDO),
                 "is_cancelado": p.estado in (Pedido.EstadoPedido.CANCELADO, Pedido.EstadoPedido.REJEITADO),
                 "entrega": {
@@ -877,6 +879,9 @@ class PartnerOrderViewSet(viewsets.ViewSet):
                     "estafeta_atribuido": estafeta_obj is not None,
                     "estafeta_nome": estafeta_nome,
                     "chegada_loja_em": entrega_obj.chegada_loja_em.isoformat() if entrega_obj and entrega_obj.chegada_loja_em else None,
+                    "recolhido_em": entrega_obj.recolhido_em.isoformat() if entrega_obj and entrega_obj.recolhido_em else None,
+                    "chegada_cliente_em": entrega_obj.chegada_cliente_em.isoformat() if entrega_obj and entrega_obj.chegada_cliente_em else None,
+                    "entregue_em": entrega_obj.entregue_em.isoformat() if entrega_obj and entrega_obj.entregue_em else None,
                 },
                 "itens": itens_lista,
             })

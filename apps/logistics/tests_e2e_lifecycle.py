@@ -195,6 +195,21 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
         pedido.refresh_from_db()
         self.assertEqual(pedido.estado, Pedido.EstadoPedido.PRONTO)
 
+        # Pedido PRONTO permanece na aba Prontos do KDS e ainda NÃO vai para Histórico
+        kds_pronto = self.partner_api.get("/api/v1/partner/store/orders/")
+        self.assertEqual(kds_pronto.status_code, 200)
+        pronto_item = next(
+            (o for o in kds_pronto.data if o["pedido_id"] == str(pedido.id)),
+            None,
+        )
+        self.assertIsNotNone(pronto_item)
+        self.assertTrue(pronto_item["is_pronto"])
+        self.assertFalse(pronto_item["is_em_transito"])
+
+        kds_hist_pronto = self.partner_api.get("/api/v1/partner/store/orders/?historico=true")
+        self.assertEqual(kds_hist_pronto.status_code, 200)
+        self.assertNotIn(str(pedido.id), [o["pedido_id"] for o in kds_hist_pronto.data])
+
         # 5. Estafeta 1 vê a corrida disponível no Radar (apenas após PRONTO)
         radar_resp = self.courier1_api.get("/api/v1/logistics/trips/available/")
         self.assertEqual(radar_resp.status_code, 200)
@@ -224,6 +239,21 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
         entrega.refresh_from_db()
         self.assertEqual(pedido.estado, Pedido.EstadoPedido.EM_TRANSITO)
         self.assertEqual(entrega.estado_logistico, Entrega.EstadoEntrega.EM_TRANSITO)
+
+        # Enquanto EM_TRANSITO, pedido CONTINUA em Prontos no KDS (não no Histórico) até entrega ao cliente
+        kds_transito = self.partner_api.get("/api/v1/partner/store/orders/")
+        self.assertEqual(kds_transito.status_code, 200)
+        transito_item = next(
+            (o for o in kds_transito.data if o["pedido_id"] == str(pedido.id)),
+            None,
+        )
+        self.assertIsNotNone(transito_item)
+        self.assertTrue(transito_item["is_em_transito"])
+        self.assertEqual(transito_item["entrega"]["estafeta_nome"], "Estafeta Rápido")
+        self.assertIsNotNone(transito_item["entrega"]["recolhido_em"])
+
+        kds_hist_transito = self.partner_api.get("/api/v1/partner/store/orders/?historico=true")
+        self.assertNotIn(str(pedido.id), [o["pedido_id"] for o in kds_hist_transito.data])
 
         # 9. Cliente consulta telemetria de rastreamento em tempo real (ETA dinâmico + PIN)
         track_resp = self.client_api.get(f"/api/v1/logistics/orders/{pedido.id}/tracking/")
@@ -275,6 +305,21 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
         self.estafeta1.refresh_from_db()
         self.assertEqual(pedido.estado, Pedido.EstadoPedido.ENTREGUE)
         self.assertEqual(entrega.estado_logistico, Entrega.EstadoEntrega.ENTREGUE)
+
+        # Após entrega ao cliente, o pedido SAI de Prontos (KDS ativo) e APARECE no Histórico
+        kds_pos_entrega = self.partner_api.get("/api/v1/partner/store/orders/")
+        self.assertEqual(kds_pos_entrega.status_code, 200)
+        self.assertNotIn(str(pedido.id), [o["pedido_id"] for o in kds_pos_entrega.data])
+
+        kds_hist_entregue = self.partner_api.get("/api/v1/partner/store/orders/?historico=true")
+        self.assertEqual(kds_hist_entregue.status_code, 200)
+        hist_item = next(
+            (o for o in kds_hist_entregue.data if o["pedido_id"] == str(pedido.id)),
+            None,
+        )
+        self.assertIsNotNone(hist_item)
+        self.assertTrue(hist_item["is_entregue"])
+        self.assertIsNotNone(hist_item["entrega"]["entregue_em"])
         esperado_estafeta = (pedido.taxa_entrega or 60000) + (pedido.gorjeta_estafeta or 0)
         self.assertEqual(self.estafeta1.saldo_carteira, esperado_estafeta)
         self.assertTrue(
@@ -461,5 +506,20 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
         self.estafeta1.refresh_from_db()
         self.assertEqual(pedido.estado, Pedido.EstadoPedido.ENTREGUE)
         self.assertEqual(entrega.estado_logistico, Entrega.EstadoEntrega.ENTREGUE)
+
+        # Após entrega ao cliente, o pedido SAI de Prontos (KDS ativo) e APARECE no Histórico
+        kds_pos_entrega = self.partner_api.get("/api/v1/partner/store/orders/")
+        self.assertEqual(kds_pos_entrega.status_code, 200)
+        self.assertNotIn(str(pedido.id), [o["pedido_id"] for o in kds_pos_entrega.data])
+
+        kds_hist_entregue = self.partner_api.get("/api/v1/partner/store/orders/?historico=true")
+        self.assertEqual(kds_hist_entregue.status_code, 200)
+        hist_item = next(
+            (o for o in kds_hist_entregue.data if o["pedido_id"] == str(pedido.id)),
+            None,
+        )
+        self.assertIsNotNone(hist_item)
+        self.assertTrue(hist_item["is_entregue"])
+        self.assertIsNotNone(hist_item["entrega"]["entregue_em"])
         esperado = (pedido.taxa_entrega or 60000) + (pedido.gorjeta_estafeta or 0)
         self.assertEqual(self.estafeta1.saldo_carteira, esperado)

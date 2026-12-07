@@ -5,6 +5,8 @@
   let activeTab = 'novos';
   let activeOrders = [];
   let historyOrders = [];
+  let previousProntosMap = new Map();
+  let hasInitialLoad = false;
   let pollTimer = null;
   let slaTimer = null;
 
@@ -14,15 +16,13 @@
       const [ordersRes, finRes, histRes] = await Promise.allSettled([
         window.API.get('/api/v1/partner/store/orders/'),
         window.API.get('/api/v1/partner/store/finances/'),
-        activeTab === 'historico'
-          ? window.API.get('/api/v1/partner/store/orders/?historico=true')
-          : Promise.resolve(historyOrders),
+        window.API.get('/api/v1/partner/store/orders/?historico=true'),
       ]);
 
       if (ordersRes.status === 'fulfilled') {
         activeOrders = Array.isArray(ordersRes.value) ? ordersRes.value : (ordersRes.value?.results || []);
       }
-      if (histRes.status === 'fulfilled' && activeTab === 'historico') {
+      if (histRes.status === 'fulfilled') {
         historyOrders = Array.isArray(histRes.value) ? histRes.value : (histRes.value?.results || []);
       }
       if (finRes.status === 'fulfilled' && finRes.value) {
@@ -30,6 +30,34 @@
         const revEl = document.getElementById('kds-kpi-revenue');
         if (revEl) revEl.textContent = window.UI.formatKwanza(rev);
       }
+
+      const { prontos } = splitBuckets();
+      if (hasInitialLoad && previousProntosMap.size > 0) {
+        const activeIds = new Set(activeOrders.map((o) => String(o.pedido_id || o.id)));
+        const historyById = new Map(historyOrders.map((o) => [String(o.pedido_id || o.id), o]));
+        previousProntosMap.forEach((prevNum, prevId) => {
+          if (!activeIds.has(prevId)) {
+            const histOrder = historyById.get(prevId);
+            if (
+              histOrder
+              && (histOrder.is_entregue || histOrder.estado === 'ENTREGUE' || histOrder.estado === 'CONCLUIDO')
+            ) {
+              window.UI.toast(
+                `✅ Pedido #${prevNum} entregue ao cliente! Movido para o Histórico.`,
+                'success'
+              );
+            }
+          }
+        });
+      }
+
+      previousProntosMap = new Map(
+        prontos.map((o) => [
+          String(o.pedido_id || o.id),
+          o.numero_pedido_exibicao || String(o.pedido_id || o.id).slice(0, 8).toUpperCase(),
+        ])
+      );
+      hasInitialLoad = true;
 
       updateCountsAndAudio();
       renderOrders();
@@ -63,6 +91,8 @@
     document.getElementById('count-novos').textContent = novos.length;
     document.getElementById('count-preparo').textContent = preparo.length;
     document.getElementById('count-prontos').textContent = prontos.length;
+    const histEl = document.getElementById('count-historico');
+    if (histEl) histEl.textContent = historyOrders.length;
 
     if (novos.length > 0 && !window.AudioAlert.isMuted()) {
       window.AudioAlert.startKdsLoop();
@@ -101,6 +131,51 @@
     });
   }
 
+  function renderStatusBanner(o) {
+    const st = (o.estado || '').toUpperCase();
+    const entrega = o.entrega || {};
+    const estafetaNome = window.UI.escapeHtml(entrega.estafeta_nome || 'Estafeta');
+
+    if (activeTab === 'prontos') {
+      if (st === 'EM_TRANSITO' || st === 'RECOLHIDO' || o.is_em_transito) {
+        if (entrega.chegada_cliente_em) {
+          return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.35);font-size:.82rem;font-weight:700;color:#065f46;">📍 Estafeta ${estafetaNome} chegou ao cliente — aguardando confirmação do PIN</div>`;
+        }
+        const horaRecolha = entrega.recolhido_em
+          ? ` (recolhido às ${window.UI.escapeHtml(window.UI.formatDateTime(entrega.recolhido_em))})`
+          : '';
+        return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.3);font-size:.82rem;font-weight:700;color:#1e40af;">🚀 Em trânsito para o cliente • Estafeta: ${estafetaNome}${horaRecolha}</div>`;
+      }
+      if (entrega.estafeta_atribuido && entrega.chegada_loja_em) {
+        return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.35);font-size:.82rem;font-weight:700;color:#065f46;">🏪 Estafeta ${estafetaNome} chegou à loja para recolha</div>`;
+      }
+      if (entrega.estafeta_atribuido) {
+        return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);font-size:.82rem;font-weight:700;color:#92400e;">🛵 Estafeta ${estafetaNome} a caminho da loja</div>`;
+      }
+      return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(100,116,139,.1);border:1px solid rgba(100,116,139,.25);font-size:.82rem;font-weight:700;">📦 Pronto na loja — aguardando estafeta aceitar a corrida</div>`;
+    }
+
+    if (activeTab === 'historico') {
+      if (o.is_entregue || st === 'ENTREGUE' || st === 'CONCLUIDO') {
+        const horaEntrega = entrega.entregue_em
+          ? ` • ${window.UI.escapeHtml(window.UI.formatDateTime(entrega.entregue_em))}`
+          : '';
+        const estafetaInfo = entrega.estafeta_nome ? ` • Estafeta: ${estafetaNome}` : '';
+        return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(16,185,129,.14);border:1px solid rgba(16,185,129,.38);font-size:.82rem;font-weight:700;color:#065f46;">✅ Entregue ao Cliente${horaEntrega}${estafetaInfo}</div>`;
+      }
+      if (st === 'FALHA_ENTREGA') {
+        return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);font-size:.82rem;font-weight:700;color:#92400e;">⚠️ Falha na Entrega</div>`;
+      }
+      if (st === 'REEMBOLSADO') {
+        return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);font-size:.82rem;font-weight:700;color:#92400e;">💸 Pedido Reembolsado</div>`;
+      }
+      const labelCanc = st === 'REJEITADO' ? 'Recusado pela Loja' : 'Cancelado';
+      return `<div class="mb-2" style="padding:8px 10px;border-radius:8px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.35);font-size:.82rem;font-weight:700;color:#991b1b;">❌ ${labelCanc}</div>`;
+    }
+
+    return '';
+  }
+
   function renderOrders() {
     const host = document.getElementById('kds-orders-list');
     if (!host) return;
@@ -127,6 +202,7 @@
       const isPending = activeTab === 'novos';
       const isPrep = activeTab === 'preparo';
       const itens = Array.isArray(o.itens) ? o.itens : [];
+      const bannerHtml = renderStatusBanner(o);
 
       return `
         <article class="card kds-order-card ${isPending && sla.secs < 120 ? 'urgent' : ''}" data-order-id="${window.UI.escapeHtml(id)}">
@@ -139,8 +215,10 @@
           </div>
 
           <div class="text-xs text-muted mb-2">
-            Estado: <strong>${window.UI.escapeHtml(o.estado)}</strong> • Recebido: ${window.UI.formatDateTime(o.recebido_em)}
+            Estado: <strong>${window.UI.escapeHtml(o.estado_display || o.estado)}</strong> • Recebido: ${window.UI.formatDateTime(o.recebido_em)}
           </div>
+
+          ${bannerHtml}
 
           ${isPending ? `
             <div class="text-xs font-bold text-danger flex justify-between">

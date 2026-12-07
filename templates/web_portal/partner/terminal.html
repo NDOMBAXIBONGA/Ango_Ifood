@@ -30,7 +30,7 @@
       <div class="kpi-value" id="kds-kpi-prep">0</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Prontos / Recolha</div>
+      <div class="kpi-label">Prontos / Em Entrega</div>
       <div class="kpi-value" id="kds-kpi-ready">0</div>
     </div>
   </div>
@@ -40,7 +40,7 @@
     <button type="button" class="tab-btn active" data-kds-tab="novos">🔔 Novos (<span id="count-novos">0</span>)</button>
     <button type="button" class="tab-btn" data-kds-tab="preparo">👨‍🍳 Em Preparo (<span id="count-preparo">0</span>)</button>
     <button type="button" class="tab-btn" data-kds-tab="prontos">📦 Prontos (<span id="count-prontos">0</span>)</button>
-    <button type="button" class="tab-btn" data-kds-tab="historico">📜 Histórico</button>
+    <button type="button" class="tab-btn" data-kds-tab="historico">📜 Histórico (<span id="count-historico">0</span>)</button>
   </div>
 
   <div id="kds-orders-list" class="grid-2"></div>
@@ -48,5 +48,5 @@
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_terminal.js' %}?v=13"></script>
+<script src="{% static 'js/modules/partner_terminal.js' %}?v=14"></script>
 {% endblock %}

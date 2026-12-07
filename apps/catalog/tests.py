@@ -824,9 +824,25 @@ class PartnerStoreComprehensiveFeatureTests(TestCase):
             self.client_a.post(f"/api/v1/partner/store/orders/{p_ativo.id}/ready/", {}, format="json").status_code,
             status.HTTP_200_OK,
         )
+        # Enquanto PRONTO (antes da entrega), o pedido continua no KDS ativo (Prontos) e não vai para Histórico
+        r_ativos = self.client_a.get("/api/v1/partner/store/orders/")
+        self.assertEqual(r_ativos.status_code, status.HTTP_200_OK)
+        self.assertTrue(any(o["pedido_id"] == str(p_ativo.id) and o["is_pronto"] for o in r_ativos.data))
+
+        r_hist_pronto = self.client_a.get("/api/v1/partner/store/orders/?historico=true")
+        self.assertEqual(r_hist_pronto.status_code, status.HTTP_200_OK)
+        self.assertFalse(any(o["pedido_id"] == str(p_ativo.id) for o in r_hist_pronto.data))
+
+        # Após ENTREGUE ao cliente, o pedido sai do KDS ativo (Prontos) e aparece no Histórico
+        p_ativo.estado = Pedido.EstadoPedido.ENTREGUE
+        p_ativo.save(update_fields=["estado"])
+
+        r_ativos_pos = self.client_a.get("/api/v1/partner/store/orders/")
+        self.assertFalse(any(o["pedido_id"] == str(p_ativo.id) for o in r_ativos_pos.data))
+
         r_hist = self.client_a.get("/api/v1/partner/store/orders/?historico=true")
         self.assertEqual(r_hist.status_code, status.HTTP_200_OK)
-        self.assertTrue(any(o["pedido_id"] == str(p_ativo.id) for o in r_hist.data))
+        self.assertTrue(any(o["pedido_id"] == str(p_ativo.id) and o["is_entregue"] for o in r_hist.data))
 
         # WebSocket autorização reconhece parceiro dono da loja (loja__proprietario)
         consumer = OrderTrackingConsumer()
