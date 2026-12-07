@@ -362,6 +362,19 @@ def executar_algoritmo_despacho_logistico(
         logger.info("[DESPACHO] Entrega %s já não se encontra PENDENTE (%s).", entrega_id, entrega.estado_entrega)
         return {"status": "entrega_ja_atribuida", "entrega_id": entrega_id}
 
+    if entrega.pedido.estado != Pedido.EstadoPedido.PRONTO:
+        logger.info(
+            "[DESPACHO] Entrega %s ignorada: pedido %s ainda no estado '%s' (aguarda PRONTO).",
+            entrega_id,
+            entrega.pedido_id,
+            entrega.pedido.estado,
+        )
+        return {
+            "status": "pedido_ainda_nao_pronto",
+            "entrega_id": entrega_id,
+            "estado": entrega.pedido.estado,
+        }
+
     ponto_loja: Point = entrega.pedido.loja.geolocalizacao
     if not ponto_loja:
         logger.error("[DESPACHO] Loja %s sem coordenadas geográficas PostGIS válidas.", entrega.pedido.loja_id)
@@ -656,6 +669,13 @@ def iniciar_motor_despacho_logistico(self, pedido_id: str) -> None:
     """Secção 8 / RN-090: Inicia o algoritmo de despacho logístico."""
     try:
         pedido = Pedido.objects.get(pk=pedido_id)
+        if pedido.estado != Pedido.EstadoPedido.PRONTO:
+            logger.info(
+                "[DESPACHO] Pedido %s ainda não está PRONTO (%s); alerta ao estafeta bloqueado até preparação concluir.",
+                pedido_id,
+                pedido.estado,
+            )
+            return
         entrega, _ = Entrega.objects.get_or_create(
             pedido=pedido,
             defaults={

@@ -176,6 +176,15 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
         pedido.refresh_from_db()
         self.assertEqual(pedido.estado, Pedido.EstadoPedido.EM_PREPARACAO)
 
+        # Enquanto está EM_PREPARACAO, o estafeta NÃO vê a corrida no Radar e NÃO pode aceitá-la
+        radar_prep = self.courier1_api.get("/api/v1/logistics/trips/available/")
+        self.assertEqual(radar_prep.status_code, 200)
+        self.assertNotIn(str(pedido.id), [t["pedido_id"] for t in radar_prep.data])
+
+        acc_prep = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
+        self.assertEqual(acc_prep.status_code, 400)
+        self.assertEqual(acc_prep.data["codigo"], "ORDER_NOT_READY_FOR_DISPATCH")
+
         # 4. Parceiro marca pedido como PRONTO para recolha
         ready_resp = self.partner_api.post(
             f"/api/v1/partner/store/orders/{pedido.id}/ready/",
@@ -186,7 +195,7 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
         pedido.refresh_from_db()
         self.assertEqual(pedido.estado, Pedido.EstadoPedido.PRONTO)
 
-        # 5. Estafeta 1 vê a corrida disponível no Radar (prioridade PRONTO)
+        # 5. Estafeta 1 vê a corrida disponível no Radar (apenas após PRONTO)
         radar_resp = self.courier1_api.get("/api/v1/logistics/trips/available/")
         self.assertEqual(radar_resp.status_code, 200)
         self.assertGreaterEqual(len(radar_resp.data), 1)
@@ -295,24 +304,62 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
         self.assertEqual(dup_pin_resp.status_code, 400)
         self.assertEqual(dup_pin_resp.data["codigo"], "ALREADY_DELIVERED")
 
-    def test_recolha_antecipada_em_preparacao_mantem_auditoria_state_machine(self) -> None:
-        """Se o estafeta recolher enquanto o pedido ainda está em EM_PREPARACAO, o OMS transita corretamente até EM_TRANSITO."""
+    def test_estafeta_so_alertado_e_aceita_quando_pedido_pronto(self) -> None:
+        """
+        Certifica que em AGUARDA_PARCEIRO e EM_PREPARACAO o estafeta NÃO vê nem é notificado
+        da corrida, e que a corrida só é alertada/despachada/aceite quando o pedido entra em PRONTO.
+        """
+        from apps.logistics.tasks import executar_algoritmo_despacho_logistico
+
         pedido, entrega = self._criar_pedido_via_checkout()
+
+        # Fase 1: AGUARDA_PARCEIRO -> Radar vazio, accept rejeita 400, despacho bloqueado
+        radar_ag = self.courier1_api.get("/api/v1/logistics/trips/available/")
+        self.assertEqual(radar_ag.status_code, 200)
+        self.assertNotIn(str(pedido.id), [t["pedido_id"] for t in radar_ag.data])
+        acc_ag = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
+        self.assertEqual(acc_ag.status_code, 400)
+        self.assertEqual(acc_ag.data["codigo"], "ORDER_NOT_READY_FOR_DISPATCH")
+        disp_ag = executar_algoritmo_despacho_logistico(pedido_id=str(pedido.id), tentativa_raio_index=0)
+        self.assertEqual(disp_ag["status"], "pedido_ainda_nao_pronto")
+        self.assertFalse(
+            EventoPedido.objects.filter(pedido=pedido, tipo_evento=EventoPedido.TipoEvento.DELIVERY_OFFERED).exists()
+        )
+
+        # Fase 2: Parceiro aceita -> EM_PREPARACAO -> continua bloqueado ao estafeta
         self.partner_api.post(
             f"/api/v1/partner/store/orders/{pedido.id}/accept/",
             {"tempo_preparacao_minutos": 15},
             format="json",
         )
-        self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
-        pickup_resp = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/pickup/", {}, format="json")
-        self.assertEqual(pickup_resp.status_code, 200)
+        radar_prep = self.courier1_api.get("/api/v1/logistics/trips/available/")
+        self.assertEqual(radar_prep.status_code, 200)
+        self.assertNotIn(str(pedido.id), [t["pedido_id"] for t in radar_prep.data])
+        acc_prep = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
+        self.assertEqual(acc_prep.status_code, 400)
+        self.assertEqual(acc_prep.data["codigo"], "ORDER_NOT_READY_FOR_DISPATCH")
+        disp_prep = executar_algoritmo_despacho_logistico(pedido_id=str(pedido.id), tentativa_raio_index=0)
+        self.assertEqual(disp_prep["status"], "pedido_ainda_nao_pronto")
+        self.assertFalse(
+            EventoPedido.objects.filter(pedido=pedido, tipo_evento=EventoPedido.TipoEvento.DELIVERY_OFFERED).exists()
+        )
 
-        pedido.refresh_from_db()
-        self.assertEqual(pedido.estado, Pedido.EstadoPedido.EM_TRANSITO)
-        tipos_eventos = set(EventoPedido.objects.filter(pedido=pedido).values_list("tipo_evento", flat=True))
-        self.assertIn(EventoPedido.TipoEvento.ORDER_READY, tipos_eventos)
-        self.assertIn(EventoPedido.TipoEvento.ORDER_PICKED_UP, tipos_eventos)
-        self.assertIn(EventoPedido.TipoEvento.ORDER_IN_TRANSIT, tipos_eventos)
+        # Fase 3: Parceiro marca como PRONTO -> aparece no Radar, motor despacha oferta e estafeta aceita
+        self.partner_api.post(f"/api/v1/partner/store/orders/{pedido.id}/ready/", {}, format="json")
+        radar_ready = self.courier1_api.get("/api/v1/logistics/trips/available/")
+        self.assertEqual(radar_ready.status_code, 200)
+        self.assertIn(str(pedido.id), [t["pedido_id"] for t in radar_ready.data])
+
+        with patch("apps.logistics.tasks.task_timeout_oferta_estafeta.apply_async"):
+            disp_ready = executar_algoritmo_despacho_logistico(pedido_id=str(pedido.id), tentativa_raio_index=0)
+        self.assertEqual(disp_ready["status"], "oferta_enviada")
+        self.assertTrue(
+            EventoPedido.objects.filter(pedido=pedido, tipo_evento=EventoPedido.TipoEvento.DELIVERY_OFFERED).exists()
+        )
+
+        acc_ready = self.courier1_api.post(f"/api/v1/logistics/trips/{entrega.id}/accept/", {}, format="json")
+        self.assertEqual(acc_ready.status_code, 200, acc_ready.content)
+        self.assertTrue(acc_ready.data["sucesso"])
 
     def test_websocket_jwt_auth_e_broadcast_status_tempo_real(self) -> None:
         """Valida que JwtAuthMiddlewareStack autentica JWT e que broadcast_order_realtime entrega eventos instantaneamente."""

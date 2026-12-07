@@ -1544,7 +1544,7 @@ class CourierActiveTripView(APIView):
 class CourierTripsListView(APIView):
     """
     Endpoint: GET /api/v1/logistics/trips/available/
-    Lista corridas reais que estão prontas para recolha ou aguardando estafeta na zona.
+    Lista apenas corridas reais cujo pedido já está na etapa 'PRONTO' para recolha imediata no restaurante.
     """
 
     permission_classes = [IsCourierOrStaff]
@@ -1564,25 +1564,11 @@ class CourierTripsListView(APIView):
             return Response([], status=status.HTTP_200_OK)
 
         pedidos_disponiveis = list(
-            Pedido.objects.filter(
-                estado__in=[
-                    Pedido.EstadoPedido.PRONTO,
-                    Pedido.EstadoPedido.EM_PREPARACAO,
-                    Pedido.EstadoPedido.ACEITE,
-                ]
-            )
+            Pedido.objects.filter(estado=Pedido.EstadoPedido.PRONTO)
             .select_related("loja", "cliente", "entrega_logistica")
             .prefetch_related("linhas__item", "cliente__moradas")
             .order_by("-data_criacao")[:20]
         )
-
-        # Prioriza pedidos PRONTO no topo do Radar para recolha imediata
-        prioridade_estado = {
-            Pedido.EstadoPedido.PRONTO: 0,
-            Pedido.EstadoPedido.EM_PREPARACAO: 1,
-            Pedido.EstadoPedido.ACEITE: 2,
-        }
-        pedidos_disponiveis.sort(key=lambda p: prioridade_estado.get(p.estado, 9))
 
         trips = []
         for p in pedidos_disponiveis:
@@ -1735,18 +1721,6 @@ class CourierTripActionView(APIView):
                     .select_related("pedido", "pedido__loja", "pedido__cliente")
                     .get(pk=entrega.pk)
                 )
-                estados_despachaveis = {
-                    Pedido.EstadoPedido.PRONTO,
-                    Pedido.EstadoPedido.EM_PREPARACAO,
-                    Pedido.EstadoPedido.ACEITE,
-                    Pedido.EstadoPedido.RECOLHIDO,
-                    Pedido.EstadoPedido.EM_TRANSITO,
-                }
-                if entrega.pedido.estado not in estados_despachaveis:
-                    return Response(
-                        {"erro": "Este pedido não se encontra disponível para despacho.", "codigo": "ORDER_NOT_READY_FOR_DISPATCH"},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
                 if entrega.estado_logistico in (Entrega.EstadoEntrega.ENTREGUE, Entrega.EstadoEntrega.FALHOU):
                     return Response(
                         {"erro": "Esta corrida já foi encerrada.", "codigo": "TRIP_CLOSED"},
@@ -1756,6 +1730,28 @@ class CourierTripActionView(APIView):
                     return Response(
                         {"erro": "Esta corrida já foi aceite por outro estafeta.", "codigo": "TRIP_ALREADY_TAKEN"},
                         status=status.HTTP_409_CONFLICT,
+                    )
+
+                ja_atribuido_mesmo_estafeta = (
+                    entrega.estafeta_id == estafeta.id
+                    and entrega.estado_logistico != Entrega.EstadoEntrega.PENDENTE
+                )
+                estados_aceitacao_idempotente = {
+                    Pedido.EstadoPedido.PRONTO,
+                    Pedido.EstadoPedido.RECOLHIDO,
+                    Pedido.EstadoPedido.EM_TRANSITO,
+                }
+                pode_despachar = (
+                    entrega.pedido.estado == Pedido.EstadoPedido.PRONTO
+                    or (ja_atribuido_mesmo_estafeta and entrega.pedido.estado in estados_aceitacao_idempotente)
+                )
+                if not pode_despachar:
+                    return Response(
+                        {
+                            "erro": "Este pedido ainda está em preparação no restaurante e só ficará disponível quando estiver PRONTO.",
+                            "codigo": "ORDER_NOT_READY_FOR_DISPATCH",
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
                     )
 
                 entrega.estafeta = estafeta

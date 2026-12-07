@@ -497,20 +497,20 @@ class OrderStateMachineManager:
                 )
 
             elif novo_estado == Pedido.EstadoPedido.ACEITE:
-                # Inicia o motor de despacho logístico para matching de estafetas (RN-090)
+                # Sinal comercial de aceitação; despacho ao estafeta só ocorre quando ficar PRONTO no restaurante
                 signals.order_accepted.send(sender=cls, pedido=pedido, evento=evento)
-                _disparar_task_segura(
-                    iniciar_motor_despacho_logistico,
-                    kwargs={"pedido_id": pedido_id_str},
-                )
 
             elif novo_estado == Pedido.EstadoPedido.EM_PREPARACAO:
                 # Notifica cliente e atualiza previsões de cozinha
                 signals.order_in_preparation.send(sender=cls, pedido=pedido, evento=evento)
 
             elif novo_estado == Pedido.EstadoPedido.PRONTO:
-                # Notifica o estafeta para levantamento imediato na loja
+                # Inicia o motor de despacho e alerta o estafeta apenas quando o pedido entra em PRONTO (Secção 8, RN-090)
                 signals.order_ready_for_pickup.send(sender=cls, pedido=pedido, evento=evento)
+                _disparar_task_segura(
+                    iniciar_motor_despacho_logistico,
+                    kwargs={"pedido_id": pedido_id_str},
+                )
                 _disparar_task_segura(
                     notificar_estafeta_pronto_recolha,
                     kwargs={"pedido_id": pedido_id_str},

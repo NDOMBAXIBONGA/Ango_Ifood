@@ -56,7 +56,8 @@
 
       if (availRes.status === 'fulfilled') {
         notApprovedNotified = false;
-        const list = Array.isArray(availRes.value) ? availRes.value : (availRes.value?.results || []);
+        const rawList = Array.isArray(availRes.value) ? availRes.value : (availRes.value?.results || []);
+        const list = rawList.filter((t) => String(t.estado_pedido || 'PRONTO').toUpperCase() === 'PRONTO');
         availableTrips = list;
         renderTrips();
 

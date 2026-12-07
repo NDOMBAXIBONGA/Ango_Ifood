@@ -146,6 +146,18 @@ def executar_algoritmo_despacho_logistico(
                 logger.error("[DESPACHO] Pedido ou Entrega %s não encontrado.", pedido_id)
                 return {"status": "pedido_nao_encontrado", "pedido_id": pedido_id}
 
+        if pedido.estado != Pedido.EstadoPedido.PRONTO:
+            logger.info(
+                "[DESPACHO] Pedido %s ignorado no despacho: estado='%s' (aguarda PRONTO no restaurante).",
+                pedido.id,
+                pedido.estado,
+            )
+            return {
+                "status": "pedido_ainda_nao_pronto",
+                "pedido_id": str(pedido.id),
+                "estado": pedido.estado,
+            }
+
         ponto_loja: Point | None = pedido.loja.geolocalizacao
         if not ponto_loja:
             logger.error("[DESPACHO] Loja %s não possui coordenadas geográficas PostGIS.", pedido.loja_id)
