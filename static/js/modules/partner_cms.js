@@ -321,9 +321,11 @@
         const inp = document.getElementById(urlInputId);
         if (inp) inp.value = res.url || '';
       }
-      window.UI.toast(destino === 'galeria' ? 'Item adicionado à galeria!' : 'Mídia enviada!', 'success');
+      window.UI.toast(destino === 'galeria' ? 'Item adicionado à galeria!' : 'Mídia enviada e guardada!', 'success');
       if (destino === 'galeria') {
         await loadCms();
+      } else {
+        await saveAllCms();
       }
     } catch (err) {
       window.UI.toast(err.message, 'error');

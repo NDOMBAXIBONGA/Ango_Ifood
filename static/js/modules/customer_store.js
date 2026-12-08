@@ -25,6 +25,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const loc = v.localizacao_contacto || {};
     const heroImg = window.UI.resolveMediaUrl(home.hero_imagem_url) || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1200';
     const logoImg = window.UI.resolveMediaUrl(home.logo_url);
+    const accentColor = home.cor_destaque_hex || '#E11D48';
+    root.style.setProperty('--primary', accentColor);
     const acceptsReservations = home.aceita_reservas !== false && resCfg.aceita_reservas !== false;
     const horarios = storeData.horarios || [];
 
@@ -104,9 +106,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         ${videoUrl ? `
         <div class="card" style="padding:10px;">
-          <video controls playsinline preload="metadata" style="width:100%;max-height:240px;border-radius:12px;background:#000;">
-            <source src="${window.UI.escapeHtml(videoUrl)}" type="video/mp4" />
-          </video>
+          <video src="${window.UI.escapeHtml(videoUrl)}" controls playsinline preload="metadata" style="width:100%;max-height:240px;border-radius:12px;background:#000;"></video>
         </div>` : ''}
       </div>
 
