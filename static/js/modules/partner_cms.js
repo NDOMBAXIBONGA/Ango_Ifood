@@ -12,6 +12,10 @@
     try {
       const data = await window.API.get('/api/v1/partner/store/storefront/');
       state = data || {};
+      const previewBtn = document.getElementById('btn-cms-preview-store');
+      if (previewBtn && state.loja_id) {
+        previewBtn.href = `/loja/${state.loja_id}/`;
+      }
       const v = state.vitrine || {};
       const home = v.identidade_home || {};
       const sobre = v.sobre_nos || {};
