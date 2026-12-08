@@ -107,11 +107,6 @@ def health_check(request):
                 for p in parceiros:
                     garantir_loja_parceiro_ativa(p)
                     total += 1
-                ParceiroLoja.objects.filter(estado=ParceiroLoja.EstadoLoja.PENDENTE).update(estado=ParceiroLoja.EstadoLoja.ATIVO)
-
-                clientes = CustomUser.objects.filter(tipo_utilizador=CustomUser.TipoUtilizador.CLIENTE)
-                for c in clientes:
-                    garantir_morada_cliente_padrao(c)
 
                 agora = timezone.now()
                 CupaoDesconto.objects.update_or_create(

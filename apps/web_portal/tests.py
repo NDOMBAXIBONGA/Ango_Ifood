@@ -250,6 +250,20 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         self.assertEqual(r_st.status_code, 200)
         store_id = r_st.json()["id"]
 
+        # Aprovação KYC de Parceiro e Estafeta para o fluxo operacional E2E
+        from django.contrib.gis.geos import Point
+        from apps.catalog.models import ParceiroLoja
+        from apps.logistics.models import Estafeta
+        ParceiroLoja.objects.filter(pk=store_id).update(
+            estado=ParceiroLoja.EstadoLoja.ATIVO,
+            status_verificacao=ParceiroLoja.StatusVerificacao.APROVADO,
+            geolocalizacao=Point(13.2343, -8.8368, srid=4326),
+        )
+        Estafeta.objects.filter(utilizador__email="e2e.estafeta@angoifood.ao").update(
+            status_onboarding=Estafeta.StatusOnboarding.APROVADO,
+            status_verificacao=Estafeta.StatusVerificacao.APROVADO,
+        )
+
         r_cat = self.client.post(
             "/api/v1/partner/catalog/categories/",
             data=json.dumps({"nome": "Grelhados E2E", "ordem_exibicao": 1}),
@@ -292,6 +306,21 @@ class WebPortalSmokeAndSecurityTests(TestCase):
 
         r_menu = self.client.get(f"/api/v1/catalog/stores/{store_id}/menu/")
         self.assertEqual(r_menu.status_code, 200)
+
+        # Cliente confirma a sua morada real (desbloqueio imediato de conformidade)
+        r_m_create = self.client.post(
+            "/api/v1/auth/moradas/",
+            data=json.dumps({
+                "texto_endereco": "Rua Rainha Ginga 88, Ingombota, Luanda",
+                "provincia": "Luanda",
+                "municipio": "Ingombota",
+                "latitude": -8.8368,
+                "longitude": 13.2343,
+            }),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {tok_c}",
+        )
+        self.assertEqual(r_m_create.status_code, 201, msg=r_m_create.content.decode())
 
         r_moradas = self.client.get("/api/v1/auth/moradas/", HTTP_AUTHORIZATION=f"Bearer {tok_c}")
         self.assertEqual(r_moradas.status_code, 200)
@@ -474,7 +503,7 @@ class WebPortalSmokeAndSecurityTests(TestCase):
         resp_sw = self.client.get("/sw.js")
         self.assertEqual(resp_sw.status_code, 200)
         sw_txt = resp_sw.content.decode("utf-8")
-        self.assertIn("ango-ifood-web-v21", sw_txt)
+        self.assertIn("ango-ifood-web-v22", sw_txt)
         self.assertIn("fetch(req)", sw_txt)
 
     def test_register_normalizes_angolan_phone_and_login_multi_format(self) -> None:
@@ -1101,6 +1130,23 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             montante_minimo_pedido=1000,
         )
 
+        from datetime import date
+        from django.contrib.gis.geos import Point
+        from apps.accounts.models import Morada, PerfilConsentimento
+        self.customer.data_nascimento = date(1995, 5, 10)
+        self.customer.save(update_fields=["data_nascimento"])
+        PerfilConsentimento.objects.update_or_create(
+            utilizador=self.customer,
+            defaults={"termos_utilizacao": True, "politica_privacidade": True},
+        )
+        Morada.objects.create(
+            utilizador=self.customer,
+            texto_endereco="Rua Rainha Ginga 99, Ingombota, Luanda",
+            provincia="Luanda",
+            municipio="Ingombota",
+            geolocalizacao=Point(13.2343, -8.8368, srid=4326),
+        )
+
         tok = str(RefreshToken.for_user(self.customer).access_token)
         payload_preview = {
             "loja_id": str(loja.id),
@@ -1148,6 +1194,23 @@ class WebPortalSmokeAndSecurityTests(TestCase):
 
         self.customer.set_password("CurrentPass123!")
         self.customer.save(update_fields=["password"])
+        from datetime import date
+        from django.contrib.gis.geos import Point
+        from apps.accounts.models import Morada, PerfilConsentimento
+        self.customer.data_nascimento = date(1995, 5, 10)
+        self.customer.save(update_fields=["data_nascimento"])
+        PerfilConsentimento.objects.update_or_create(
+            utilizador=self.customer,
+            defaults={"termos_utilizacao": True, "politica_privacidade": True},
+        )
+        Morada.objects.create(
+            utilizador=self.customer,
+            texto_endereco="Rua Rainha Ginga 99, Ingombota, Luanda",
+            provincia="Luanda",
+            municipio="Ingombota",
+            geolocalizacao=Point(13.2343, -8.8368, srid=4326),
+        )
+
         tok = str(RefreshToken.for_user(self.customer).access_token)
 
         # 1. Tentativa sem senha_atual -> 400
@@ -1250,6 +1313,23 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             estado=Pedido.EstadoPedido.AGUARDA_PARCEIRO,
         )
         ent_cancel = Entrega.objects.create(pedido=ped_cancel, distancia_metros=1500)
+
+        from datetime import date
+        from django.contrib.gis.geos import Point
+        from apps.accounts.models import Morada, PerfilConsentimento
+        self.customer.data_nascimento = date(1995, 5, 10)
+        self.customer.save(update_fields=["data_nascimento"])
+        PerfilConsentimento.objects.update_or_create(
+            utilizador=self.customer,
+            defaults={"termos_utilizacao": True, "politica_privacidade": True},
+        )
+        Morada.objects.create(
+            utilizador=self.customer,
+            texto_endereco="Rua Rainha Ginga 99, Ingombota, Luanda",
+            provincia="Luanda",
+            municipio="Ingombota",
+            geolocalizacao=Point(13.2343, -8.8368, srid=4326),
+        )
 
         tok = str(RefreshToken.for_user(self.customer).access_token)
 

@@ -773,7 +773,7 @@ class PartnerStoreComprehensiveFeatureTests(TestCase):
                 "tempo_preparacao_padrao_minutos": 35,
                 "raio_entrega_km": 11.5,
                 "is_entrega_gratis": True,
-                "dados_bancarios": {"banco_nome": "BFA", "titular_conta": "Alfa Lda", "iban": "AO060006000012345"},
+                "dados_bancarios": {"banco_nome": "BFA", "titular_conta": "Alfa Lda", "iban": "AO06000600001234567890123"},
             },
             format="json",
         )

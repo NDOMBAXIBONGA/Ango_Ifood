@@ -4,8 +4,10 @@
 
 {% block content %}
 <div class="page-container" style="max-width:840px;">
-  <h1 class="section-title mb-1">Perfil &amp; Preferências do Estafeta</h1>
-  <p class="section-subtitle mb-4">Gerencie veículo, navegador GPS preferido e conta bancária.</p>
+  <h1 class="section-title mb-1">Perfil &amp; Conformidade Legal do Estafeta</h1>
+  <p class="section-subtitle mb-4">Complete os dados exigidos em Angola (BI, NIF, veículo, seguro obrigatório e IBAN AO06) para receber corridas.</p>
+
+  <div id="courier-compliance-slot"></div>
 
   <div class="grid-3 mb-4">
     <div class="kpi-card">
@@ -24,48 +26,73 @@
 
   <div class="card mb-4">
     <form id="courier-profile-form">
+      <h3 class="text-sm font-bold mb-2">1. Identidade Civil &amp; Residência (KYC Lei n.º 5/20)</h3>
       <div class="grid-2">
         <div class="form-group">
-          <label class="form-label">Nome</label>
+          <label class="form-label">Nome Completo *</label>
           <input id="cp-nome" type="text" class="form-control" required />
         </div>
         <div class="form-group">
-          <label class="form-label">Telemóvel</label>
+          <label class="form-label">Telemóvel (+244)</label>
           <input id="cp-tel" type="text" class="form-control" readonly />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">N.º Bilhete de Identidade / Cartão Residente *</label>
+          <input id="cp-bi" type="text" class="form-control" placeholder="Ex: 004512890LA042" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">NIF (AGT) * <button type="button" id="btn-copy-bi-nif" class="btn btn-secondary btn-sm" style="padding:2px 6px;font-size:0.72rem;margin-left:6px;">Usar o meu BI</button></label>
+          <input id="cp-nif" type="text" class="form-control" placeholder="Igual ao BI para pessoa singular" />
         </div>
       </div>
 
       <div class="grid-3">
         <div class="form-group">
-          <label class="form-label">Tipo de Veículo</label>
+          <label class="form-label">Foto BI — Frente *</label>
+          <input id="cp-doc-bi-frente" type="file" accept="image/*,.pdf" class="form-control" />
+          <div id="prev-bi-frente" class="text-xs text-muted mt-1"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Foto BI — Verso *</label>
+          <input id="cp-doc-bi-verso" type="file" accept="image/*,.pdf" class="form-control" />
+          <div id="prev-bi-verso" class="text-xs text-muted mt-1"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Selfie segurando o BI *</label>
+          <input id="cp-doc-selfie" type="file" accept="image/*" class="form-control" />
+          <div id="prev-selfie" class="text-xs text-muted mt-1"></div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="form-group">
+          <label class="form-label">Província de Residência *</label>
+          <input id="cp-provincia" type="text" class="form-control" placeholder="Ex: Luanda" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Município *</label>
+          <input id="cp-municipio" type="text" class="form-control" placeholder="Ex: Talatona" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Morada / Bairro *</label>
+          <input id="cp-morada" type="text" class="form-control" placeholder="Bairro, rua, casa" />
+        </div>
+      </div>
+
+      <hr class="divider" />
+      <h3 class="text-sm font-bold mb-2">2. Veículo &amp; Conformidade Rodoviária (Código de Estrada / ARSEG)</h3>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Tipo de Veículo *</label>
           <select id="cp-veiculo" class="form-control">
             <option value="MOTA">Mota / Motociclo</option>
-            <option value="BICICLETA">Bicicleta</option>
+            <option value="BICICLETA">Bicicleta (isenta de Carta/Seguro)</option>
             <option value="CARRO">Carro Ligeiro</option>
           </select>
         </div>
-        <div class="form-group">
-          <label class="form-label">Marca e Modelo</label>
-          <input id="cp-modelo" type="text" class="form-control" />
-        </div>
-        <div class="form-group">
-          <label class="form-label">Matrícula</label>
-          <input id="cp-matricula" type="text" class="form-control" />
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div class="form-group">
-          <label class="form-label">Carta de Condução / BI</label>
-          <input id="cp-carta" type="text" class="form-control" placeholder="Número da carta ou BI" />
-        </div>
-        <div class="form-group">
-          <label class="form-label">NIF</label>
-          <input id="cp-nif" type="text" class="form-control" placeholder="Número de Contribuinte" />
-        </div>
-      </div>
-
-      <div class="grid-2">
         <div class="form-group">
           <label class="form-label">Navegador GPS Preferido</label>
           <select id="cp-nav" class="form-control">
@@ -74,22 +101,87 @@
             <option value="WAZE">Waze</option>
           </select>
         </div>
+      </div>
+
+      <div id="cp-motorized-section">
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Marca e Modelo da Viatura *</label>
+            <input id="cp-modelo" type="text" class="form-control" placeholder="Ex: Honda CG 150" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Matrícula Oficial *</label>
+            <input id="cp-matricula" type="text" class="form-control" placeholder="Ex: LD-44-99-AF" />
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">N.º Carta de Condução *</label>
+            <input id="cp-carta" type="text" class="form-control" placeholder="Número da carta" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Validade da Carta *</label>
+            <input id="cp-carta-val" type="date" class="form-control" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Foto da Carta de Condução *</label>
+            <input id="cp-doc-carta" type="file" accept="image/*,.pdf" class="form-control" />
+            <div id="prev-carta" class="text-xs text-muted mt-1"></div>
+          </div>
+        </div>
         <div class="form-group">
-          <label class="form-label">Banco</label>
-          <input id="cp-banco" type="text" class="form-control" />
+          <label class="form-label">Livrete / Registo de Propriedade (Foto/PDF) *</label>
+          <input id="cp-doc-livrete" type="file" accept="image/*,.pdf" class="form-control" />
+          <div id="prev-livrete" class="text-xs text-muted mt-1"></div>
+        </div>
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">Seguradora (Seguro Obrigatório) *</label>
+            <input id="cp-seguradora" type="text" class="form-control" placeholder="ENSA, Nossa, Fidelidade..." />
+          </div>
+          <div class="form-group">
+            <label class="form-label">N.º Apólice de Seguro *</label>
+            <input id="cp-apolice" type="text" class="form-control" placeholder="Número da apólice" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Validade do Seguro *</label>
+            <input id="cp-seguro-val" type="date" class="form-control" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Comprovativo do Seguro Obrigatório (Foto/PDF) *</label>
+          <input id="cp-doc-seguro" type="file" accept="image/*,.pdf" class="form-control" />
+          <div id="prev-seguro" class="text-xs text-muted mt-1"></div>
         </div>
       </div>
 
+      <hr class="divider" />
+      <h3 class="text-sm font-bold mb-2">3. Dados Bancários Angolanos para Repasses (BNA / UIF)</h3>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Banco *</label>
+          <input id="cp-banco" type="text" class="form-control" placeholder="BAI, BFA, BIC, Sol..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Titular da Conta (próprio estafeta) *</label>
+          <input id="cp-titular" type="text" class="form-control" placeholder="Nome completo igual ao BI" />
+        </div>
+      </div>
       <div class="grid-2">
         <div class="form-group">
           <label class="form-label">Número de Conta</label>
           <input id="cp-conta" type="text" class="form-control" />
         </div>
         <div class="form-group">
-          <label class="form-label">IBAN</label>
-          <input id="cp-iban" type="text" class="form-control" />
+          <label class="form-label">IBAN Angolano (AO06...) *</label>
+          <input id="cp-iban" type="text" class="form-control" placeholder="AO06004000001234567890123" />
         </div>
       </div>
+
+      <label class="flex items-center gap-2 text-sm mb-3" style="cursor:pointer;">
+        <input id="cp-contrato" type="checkbox" style="width:18px;height:18px;" />
+        <span>Aceito o <strong>Contrato de Prestação de Serviços Independente</strong> e autorizo a partilha de localização GPS durante as entregas (Lei n.º 22/11). *</span>
+      </label>
 
       <div class="flex justify-between items-center mt-2" style="flex-wrap:wrap;gap:10px;">
         <a href="/estafeta/onboarding/" class="btn btn-secondary">📋 Editar Onboarding Completo</a>
@@ -121,5 +213,5 @@
 {% endblock %}
 
 {% block courier_js %}
-<script src="{% static 'js/modules/courier_profile.js' %}?v=14"></script>
+<script src="{% static 'js/modules/courier_profile.js' %}?v=15"></script>
 {% endblock %}

@@ -1761,13 +1761,15 @@ class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
         content_type = getattr(arquivo, "content_type", "").lower()
 
         extensoes_permitidas = {
-            ".jpg", ".jpeg", ".png", ".webp", ".gif",
+            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf",
             ".mp4", ".mov", ".webm", ".avi", ".m4v"
         }
 
         # Dedução resiliente a partir do content_type se a extensão estiver ausente ou incorreta
         if ext not in extensoes_permitidas:
-            if "video/mp4" in content_type or "mp4" in content_type:
+            if "pdf" in content_type:
+                ext = ".pdf"
+            elif "video/mp4" in content_type or "mp4" in content_type:
                 ext = ".mp4"
             elif "video/webm" in content_type:
                 ext = ".webm"
@@ -1869,12 +1871,34 @@ class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
                     dados["vitrine_cms"] = vitrine
                 elif destino_midia == "alvara":
                     dados["alvara_url"] = url_absoluta
+                    loja.alvara_url = url_absoluta
+                elif destino_midia == "licenca_sanitaria":
+                    loja.licenca_sanitaria_url = url_absoluta
+                elif destino_midia == "representante_bi":
+                    loja.representante_bi_url = url_absoluta
+                elif destino_midia == "comprovativo_iban":
+                    loja.comprovativo_iban_url = url_absoluta
 
                 # Desincha dados_bancarios removendo dumps binários antigos para prevenir OOM no Render
                 dados.pop("arquivos_binarios", None)
 
                 loja.dados_bancarios = dados
-                loja.save(update_fields=["dados_bancarios"])
+                update_cols = ["dados_bancarios"]
+                if destino_midia == "alvara":
+                    update_cols.append("alvara_url")
+                elif destino_midia == "licenca_sanitaria":
+                    update_cols.append("licenca_sanitaria_url")
+                elif destino_midia == "representante_bi":
+                    update_cols.append("representante_bi_url")
+                elif destino_midia == "comprovativo_iban":
+                    update_cols.append("comprovativo_iban_url")
+                loja.save(update_fields=update_cols)
+                if destino_midia in ("alvara", "licenca_sanitaria", "representante_bi", "comprovativo_iban"):
+                    from apps.accounts.compliance import (
+                        atualizar_estado_verificacao_apos_edicao,
+                        avaliar_conformidade_perfil,
+                    )
+                    atualizar_estado_verificacao_apos_edicao(loja, avaliar_conformidade_perfil(request.user))
                 invalidar_cache_catalogo_imediato(loja_id=str(loja.id), motivo="media_uploaded_saved")
         except Exception as exc_salvar:
             logger.warning("Aviso ao sincronizar MidiaLoja/Vitrine em background: %s", exc_salvar)
@@ -2100,20 +2124,36 @@ class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
 
     permission_classes = [IsActivePartner]
 
-    def _serialize_settings(self, loja: ParceiroLoja) -> dict[str, Any]:
+    def _serialize_settings(self, loja: ParceiroLoja, user=None) -> dict[str, Any]:
+        from apps.accounts.compliance import avaliar_conformidade_perfil
+
         dados_bancarios = loja.dados_bancarios if isinstance(loja.dados_bancarios, dict) else {}
         tempo_prep = dados_bancarios.get("tempo_preparacao_minutos", 25)
-        alvara_url = dados_bancarios.get("alvara_url") or ""
+        alvara_url = loja.alvara_url or dados_bancarios.get("alvara_url") or ""
+        lat = float(loja.geolocalizacao.y) if loja.geolocalizacao else None
+        lng = float(loja.geolocalizacao.x) if loja.geolocalizacao else None
         return {
             "loja_id": str(loja.id),
             "loja_nome": loja.nome,
             "nome": loja.nome,
             "nif": loja.nif,
-            "morada_texto": loja.morada_texto,
-            "contacto": loja.contacto,
-            "licenca_sanitaria": loja.licenca_sanitaria,
-            "alvara": loja.alvara,
+            "provincia": loja.provincia or "",
+            "municipio": loja.municipio or "",
+            "morada_texto": loja.morada_texto or "",
+            "contacto": loja.contacto or "",
+            "latitude": lat,
+            "longitude": lng,
+            "licenca_sanitaria": loja.licenca_sanitaria or "",
+            "licenca_sanitaria_url": loja.licenca_sanitaria_url or "",
+            "alvara": loja.alvara or "",
             "alvara_url": alvara_url,
+            "representante_nome": loja.representante_nome or "",
+            "representante_bi": loja.representante_bi or "",
+            "representante_bi_url": loja.representante_bi_url or "",
+            "comprovativo_iban_url": loja.comprovativo_iban_url or "",
+            "contrato_aceite_em": loja.contrato_aceite_em.isoformat() if loja.contrato_aceite_em else None,
+            "status_verificacao": loja.status_verificacao,
+            "motivo_rejeicao": loja.motivo_rejeicao or "",
             "is_entrega_gratis": bool(loja.is_entrega_gratis),
             "estado": loja.estado,
             "score_reputacao": str(loja.score_reputacao),
@@ -2121,18 +2161,31 @@ class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
             "tempo_preparacao_padrao_minutos": int(tempo_prep),
             "raio_entrega_km": float(loja.raio_entrega_km or Decimal("7.00")),
             "dados_bancarios": {
-                "iban": dados_bancarios.get("iban", "AO06.0040.0000.0000.0000.0000.0"),
-                "banco_nome": dados_bancarios.get("banco_nome", "Banco Angolano de Investimentos (BAI)"),
-                "titular_conta": dados_bancarios.get("titular_conta", loja.nome),
+                "iban": dados_bancarios.get("iban", ""),
+                "banco_nome": dados_bancarios.get("banco_nome", ""),
+                "titular_conta": dados_bancarios.get("titular_conta", ""),
             },
+            "conformidade_perfil": avaliar_conformidade_perfil(user) if user else None,
         }
 
     def get(self, request: Request) -> Response:
         loja = self.obter_loja_parceiro(exigir_loja=True)
-        return Response(self._serialize_settings(loja), status=status.HTTP_200_OK)
+        return Response(self._serialize_settings(loja, user=request.user), status=status.HTTP_200_OK)
 
     @transaction.atomic
     def patch(self, request: Request) -> Response:
+        from django.contrib.gis.geos import Point
+        from apps.accounts.compliance import (
+            atualizar_estado_verificacao_apos_edicao,
+            avaliar_conformidade_perfil,
+        )
+        from apps.accounts.validators_ao import (
+            normalizar_e_validar_iban_angola,
+            normalizar_e_validar_nif_angola,
+            validar_bi_angola,
+            validar_telemovel_angola,
+        )
+
         loja = self.obter_loja_parceiro(exigir_loja=True)
         dados = request.data if isinstance(request.data, dict) else {}
         dados_bancarios = dict(loja.dados_bancarios or {})
@@ -2165,17 +2218,59 @@ class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
             loja.raio_entrega_km = novo_raio
             update_fields.append("raio_entrega_km")
 
-        for field_name in ("nome", "licenca_sanitaria", "alvara", "morada_texto", "contacto"):
+        for field_name in (
+            "nome",
+            "licenca_sanitaria",
+            "alvara",
+            "morada_texto",
+            "provincia",
+            "municipio",
+            "representante_nome",
+            "representante_bi_url",
+            "alvara_url",
+            "licenca_sanitaria_url",
+            "comprovativo_iban_url",
+        ):
             if field_name in dados and isinstance(dados[field_name], str) and dados[field_name].strip():
                 setattr(loja, field_name, dados[field_name].strip())
                 update_fields.append(field_name)
 
+        if "contacto" in dados and isinstance(dados["contacto"], str) and dados["contacto"].strip():
+            tel_ok, tel_res = validar_telemovel_angola(dados["contacto"])
+            if not tel_ok:
+                raise ValidationError({"contacto": tel_res})
+            loja.contacto = tel_res
+            update_fields.append("contacto")
+
+        if "representante_bi" in dados and isinstance(dados["representante_bi"], str) and dados["representante_bi"].strip():
+            bi_ok, bi_res = validar_bi_angola(dados["representante_bi"])
+            if not bi_ok:
+                raise ValidationError({"representante_bi": bi_res})
+            loja.representante_bi = bi_res
+            update_fields.append("representante_bi")
+
         if "nif" in dados and isinstance(dados["nif"], str) and dados["nif"].strip():
-            novo_nif = dados["nif"].strip()
+            nif_ok, novo_nif = normalizar_e_validar_nif_angola(dados["nif"])
+            if not nif_ok:
+                raise ValidationError({"nif": novo_nif})
             if ParceiroLoja.objects.filter(nif=novo_nif).exclude(pk=loja.pk).exists():
                 raise ValidationError({"nif": _("Já existe outro estabelecimento registado com este NIF.")})
             loja.nif = novo_nif
             update_fields.append("nif")
+
+        if "latitude" in dados and "longitude" in dados and dados["latitude"] is not None and dados["longitude"] is not None:
+            try:
+                lat_val = float(dados["latitude"])
+                lng_val = float(dados["longitude"])
+                if -90.0 <= lat_val <= 90.0 and -180.0 <= lng_val <= 180.0:
+                    loja.geolocalizacao = Point(lng_val, lat_val, srid=4326)
+                    update_fields.append("geolocalizacao")
+            except (ValueError, TypeError):
+                raise ValidationError({"latitude": _("Coordenadas GPS inválidas.")})
+
+        if dados.get("aceitar_contrato") is True and not loja.contrato_aceite_em:
+            loja.contrato_aceite_em = timezone.now()
+            update_fields.append("contrato_aceite_em")
 
         if "is_entrega_gratis" in dados:
             val_gratis = dados["is_entrega_gratis"]
@@ -2185,20 +2280,27 @@ class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
                 loja.is_entrega_gratis = bool(val_gratis)
             update_fields.append("is_entrega_gratis")
 
-        if "alvara_url" in dados and isinstance(dados["alvara_url"], str):
+        if "alvara_url" in dados and isinstance(dados["alvara_url"], str) and dados["alvara_url"].strip():
             dados_bancarios["alvara_url"] = dados["alvara_url"].strip()
 
         if "dados_bancarios" in dados and isinstance(dados["dados_bancarios"], dict):
             banco_in = dados["dados_bancarios"]
-            if "iban" in banco_in:
-                dados_bancarios["iban"] = str(banco_in["iban"]).strip()
-            if "banco_nome" in banco_in:
-                dados_bancarios["banco_nome"] = str(banco_in["banco_nome"]).strip()
-            if "titular_conta" in banco_in:
-                dados_bancarios["titular_conta"] = str(banco_in["titular_conta"]).strip()
+            if "iban" in banco_in and isinstance(banco_in["iban"], str) and banco_in["iban"].strip():
+                iban_ok, iban_res = normalizar_e_validar_iban_angola(banco_in["iban"])
+                if not iban_ok:
+                    raise ValidationError({"iban": iban_res})
+                dados_bancarios["iban"] = iban_res
+            if "banco_nome" in banco_in and isinstance(banco_in["banco_nome"], str):
+                dados_bancarios["banco_nome"] = banco_in["banco_nome"].strip()
+            if "titular_conta" in banco_in and isinstance(banco_in["titular_conta"], str):
+                dados_bancarios["titular_conta"] = banco_in["titular_conta"].strip()
 
         loja.dados_bancarios = dados_bancarios
         loja.save(update_fields=list(dict.fromkeys(update_fields)))
+
+        conf = avaliar_conformidade_perfil(request.user)
+        if atualizar_estado_verificacao_apos_edicao(loja, conf):
+            conf = avaliar_conformidade_perfil(request.user)
 
         invalidar_cache_catalogo_imediato(loja_id=str(loja.id), motivo="partner_settings_updated")
 
@@ -2206,7 +2308,7 @@ class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
             {
                 "sucesso": True,
                 "mensagem": _("Definições da loja atualizadas com sucesso."),
-                **self._serialize_settings(loja),
+                **self._serialize_settings(loja, user=request.user),
             },
             status=status.HTTP_200_OK,
         )

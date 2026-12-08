@@ -312,6 +312,7 @@ class UtilizadorResumoSerializer(serializers.ModelSerializer):
             "loja_id",
             "estafeta_id",
             "data_nascimento",
+            "nif",
             "data_criacao",
         )
         read_only_fields = fields
@@ -567,12 +568,15 @@ class MoradaSerializer(serializers.ModelSerializer):
             "referencia",
             "andar_porta",
             "instrucoes_estafeta",
+            "provincia",
+            "municipio",
+            "is_placeholder",
             "latitude",
             "longitude",
             "lat",
             "lng",
         ]
-        read_only_fields = ["id", "lat", "lng"]
+        read_only_fields = ["id", "lat", "lng", "is_placeholder"]
 
     def validate_latitude(self, value: float) -> float:
         if value < -90 or value > 90:
@@ -612,6 +616,8 @@ class MoradaSerializer(serializers.ModelSerializer):
         validated_data.pop("utilizador", None)
         if lat is not None and lng is not None:
             instance.geolocalizacao = Point(float(lng), float(lat), srid=4326)
+        # Ao editar/confirmar a morada no mapa, deixa de ser provisória
+        instance.is_placeholder = False
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
@@ -627,6 +633,7 @@ class CustomerProfileUpdateSerializer(serializers.Serializer):
     telemovel = serializers.CharField(max_length=20, required=False, allow_blank=True)
     email = serializers.EmailField(required=False)
     data_nascimento = serializers.DateField(required=False, allow_null=True)
+    nif = serializers.CharField(max_length=30, required=False, allow_blank=True)
     marketing = serializers.BooleanField(required=False)
     localizacao_segundo_plano = serializers.BooleanField(required=False)
 

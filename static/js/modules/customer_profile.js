@@ -195,6 +195,7 @@ document.addEventListener('DOMContentLoaded', () => {
           localStorage.setItem('ango_active_address_id', String(saved.id));
         }
         window.UI.toast(editId ? 'Morada atualizada com sucesso!' : 'Morada guardada com sucesso!', 'success');
+        window.Compliance?.refresh(true);
         e.target.reset();
         const editIdEl = document.getElementById('addr-edit-id');
         if (editIdEl) editIdEl.value = '';
@@ -232,6 +233,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const c = data.consentimentos || {};
 
         profileRoot.innerHTML = `
+          <div id="customer-compliance-slot"></div>
           <div class="card card-lg mb-3">
             <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
               <div>
@@ -258,9 +260,13 @@ document.addEventListener('DOMContentLoaded', () => {
                   <input id="prof-email" type="email" class="input" value="${window.UI.escapeHtml(p.email || '')}" />
                 </div>
                 <div class="field">
-                  <label>Telemóvel</label>
-                  <input id="prof-tel" type="tel" class="input" value="${window.UI.escapeHtml(p.telemovel || '')}" />
+                  <label>Telemóvel (+244)</label>
+                  <input id="prof-tel" type="tel" class="input" value="${window.UI.escapeHtml(p.telemovel || '')}" placeholder="+244 923 000 000" />
                 </div>
+              </div>
+              <div class="field mb-2">
+                <label>NIF Pessoal (Opcional — para Fatura AGT)</label>
+                <input id="prof-nif" type="text" class="input" value="${window.UI.escapeHtml(p.nif || '')}" placeholder="Ex: 004512890LA042 ou 5401234567" />
               </div>
               <label class="flex items-center gap-2 text-sm mb-2" style="cursor:pointer;">
                 <input type="checkbox" id="prof-mkt" ${c.marketing ? 'checked' : ''} />
@@ -307,6 +313,10 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         `;
 
+        if (data.conformidade_perfil && window.Compliance?.renderProfileCard) {
+          window.Compliance.renderProfileCard('customer-compliance-slot', data.conformidade_perfil);
+        }
+
         document.getElementById('profile-edit-form')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const dobVal = document.getElementById('prof-dob').value;
@@ -315,12 +325,14 @@ document.addEventListener('DOMContentLoaded', () => {
               nome: document.getElementById('prof-nome').value.trim(),
               email: document.getElementById('prof-email').value.trim(),
               telemovel: document.getElementById('prof-tel').value.trim(),
+              nif: document.getElementById('prof-nif')?.value.trim() || '',
               marketing: document.getElementById('prof-mkt').checked,
               localizacao_segundo_plano: document.getElementById('prof-gps').checked,
             };
             if (dobVal) payload.data_nascimento = dobVal;
             const upd = await window.API.patch('/api/v1/auth/profile/', payload);
             window.Auth.saveSession(null, upd.perfil);
+            window.Compliance?.refresh(true);
             window.UI.toast('Perfil atualizado com sucesso!', 'success');
             loadProfile();
           } catch (err) {

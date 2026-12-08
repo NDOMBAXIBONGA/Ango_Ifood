@@ -41,6 +41,14 @@ class ParceiroLoja(gis_models.Model):
         PAUSADO = "PAUSADO", _("Pausado")
         SUSPENSO = "SUSPENSO", _("Suspenso")
 
+    class StatusVerificacao(models.TextChoices):
+        """Estado da verificação documental legal (KYC Angola)."""
+
+        INCOMPLETO = "INCOMPLETO", _("Dados Incompletos")
+        EM_ANALISE = "EM_ANALISE", _("Em Análise")
+        APROVADO = "APROVADO", _("Aprovado")
+        REJEITADO = "REJEITADO", _("Correção Solicitada")
+
     # Secção 11: Identificador primário UUID v4
     id = models.UUIDField(
         primary_key=True,
@@ -81,6 +89,8 @@ class ParceiroLoja(gis_models.Model):
     # RN-010: Endereço físico completo da loja para recolha pelos estafetas e faturação
     morada_texto = models.CharField(
         max_length=255,
+        blank=True,
+        default="",
         verbose_name=_("Morada Física"),
         help_text=_("RN-010: Endereço textual completo do estabelecimento comercial."),
     )
@@ -88,6 +98,8 @@ class ParceiroLoja(gis_models.Model):
     # RN-010: Contacto telefónico ou eletrónico operacional da loja
     contacto = models.CharField(
         max_length=50,
+        blank=True,
+        default="",
         verbose_name=_("Contacto Operacional"),
         help_text=_("RN-010: Telefone/contacto direto do representante ou balcão da loja."),
     )
@@ -104,6 +116,8 @@ class ParceiroLoja(gis_models.Model):
     # RN-010: Identificador/referência da licença sanitária obrigatória para segurança alimentar
     licenca_sanitaria = models.CharField(
         max_length=100,
+        blank=True,
+        default="",
         verbose_name=_("Licença Sanitária"),
         help_text=_("RN-010: Número ou referência da licença sanitária válida do estabelecimento."),
     )
@@ -111,6 +125,8 @@ class ParceiroLoja(gis_models.Model):
     # RN-010: Identificador/referência do alvará comercial
     alvara = models.CharField(
         max_length=100,
+        blank=True,
+        default="",
         verbose_name=_("Alvará Comercial"),
         help_text=_("RN-010: Número ou referência do alvará de funcionamento comercial."),
     )
@@ -207,6 +223,44 @@ class ParceiroLoja(gis_models.Model):
             "RN-028: Indica se o estabelecimento tem campanha ou condição de entrega grátis ativa."
         ),
     )
+
+    # ===== Conformidade Legal Angola (KYC Empresarial / MINDCOM / ANIESA / BNA) =====
+    provincia = models.CharField(max_length=60, blank=True, default="", verbose_name=_("Província"))
+    municipio = models.CharField(max_length=80, blank=True, default="", verbose_name=_("Município / Bairro"))
+    representante_nome = models.CharField(
+        max_length=150, blank=True, default="", verbose_name=_("Representante Legal — Nome")
+    )
+    representante_bi = models.CharField(
+        max_length=30, blank=True, default="", verbose_name=_("Representante Legal — N.º BI / Cartão Residente")
+    )
+    representante_bi_url = models.CharField(
+        max_length=500, blank=True, default="", verbose_name=_("Representante Legal — Documento BI")
+    )
+    alvara_url = models.CharField(max_length=500, blank=True, default="", verbose_name=_("Comprovativo do Alvará"))
+    licenca_sanitaria_url = models.CharField(
+        max_length=500, blank=True, default="", verbose_name=_("Comprovativo da Licença Sanitária")
+    )
+    comprovativo_iban_url = models.CharField(
+        max_length=500, blank=True, default="", verbose_name=_("Comprovativo de IBAN")
+    )
+    contrato_aceite_em = models.DateTimeField(null=True, blank=True, verbose_name=_("Contrato Comercial Aceite Em"))
+    status_verificacao = models.CharField(
+        max_length=15,
+        choices=StatusVerificacao.choices,
+        default=StatusVerificacao.INCOMPLETO,
+        db_index=True,
+        verbose_name=_("Estado da Verificação Legal"),
+    )
+    motivo_rejeicao = models.TextField(blank=True, default="", verbose_name=_("Motivo da Correção Solicitada"))
+    verificado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="lojas_verificadas",
+        verbose_name=_("Verificado Por"),
+    )
+    verificado_em = models.DateTimeField(null=True, blank=True, verbose_name=_("Verificado Em"))
 
     class Meta:
         db_table = "catalog_parceiro_loja"

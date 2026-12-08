@@ -178,6 +178,9 @@ window.API = (() => {
     }
 
     if (!res.ok) {
+      if (res.status === 403 && data && window.Compliance?.isBlockCode?.(data.codigo)) {
+        window.Compliance.showRestrictionModal(data);
+      }
       const err = new Error(extractErrorMessage(data, res.status));
       err.status = res.status;
       err.data = data;

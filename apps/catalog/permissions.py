@@ -66,13 +66,12 @@ class IsActivePartner(permissions.BasePermission):
             )
 
         if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE:
-            if getattr(user, "tipo_utilizador", None) == CustomUser.TipoUtilizador.PARCEIRO:
-                loja.estado = ParceiroLoja.EstadoLoja.ATIVO
-                loja.save(update_fields=["estado"])
-            else:
+            if getattr(user, "tipo_utilizador", None) != CustomUser.TipoUtilizador.PARCEIRO:
                 raise PermissionDenied(
                     _("RN-011: A sua loja encontra-se em aprovação documental pendente. Aguarde validação pelas Operações.")
                 )
+            # Permite acesso em modo limitado (configuração de cardápio, horários, vitrine e perfil legal)
+            # sem promover automaticamente para ATIVO — a ativação ocorre apenas após aprovação KYC pelo Admin.
 
         if loja.estado == ParceiroLoja.EstadoLoja.SUSPENSO:
             raise PermissionDenied(

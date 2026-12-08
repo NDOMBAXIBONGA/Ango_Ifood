@@ -8,6 +8,7 @@ from apps.logistics.views import (
     CalcularFreteView,
     CourierActiveTripView,
     CourierAvailabilityView,
+    CourierDocumentUploadView,
     CourierOnboardingView,
     CourierProfileMeView,
     CourierTripActionView,
@@ -26,6 +27,7 @@ urlpatterns = [
     path("calcular-frete/", CalcularFreteView.as_view(), name="calcular-frete"),
     # Onboarding documental e submissão de viatura/dados bancários do estafeta (RN-082)
     path("couriers/onboarding/", CourierOnboardingView.as_view(), name="courier-onboarding"),
+    path("couriers/documents/upload/", CourierDocumentUploadView.as_view(), name="courier-doc-upload"),
     # Perfil real do estafeta autenticado (GET e PATCH)
     path("couriers/me/", CourierProfileMeView.as_view(), name="courier-me"),
     # Disponibilidade operacional Online/Offline e atualização de GPS PostGIS (RN-083)

@@ -1393,6 +1393,7 @@
 
         // 2. Cria a conta definitivamente (só aceite pelo backend se is_verificado == True)
         const res = await window.API.post('/api/v1/auth/email/register/', payload, { skipAuth: true });
+        try { sessionStorage.setItem('ango_just_registered', '1'); } catch {}
         await completeSessionAndRedirect(res, 'E-mail verificado e conta criada com sucesso! Bem-vindo ao Ango_Ifood.', {
           ignoreNext: true,
           fallbackRole: selectedRole,

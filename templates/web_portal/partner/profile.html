@@ -4,8 +4,10 @@
 
 {% block content %}
 <div class="page-container" style="max-width:920px;">
-  <h1 class="section-title mb-1">Loja, Finanças &amp; Parâmetros</h1>
-  <p class="section-subtitle mb-4">Consulte a receita diária, comissão da plataforma e configure parâmetros operacionais e bancários.</p>
+  <h1 class="section-title mb-1">Loja, Finanças &amp; Conformidade Legal</h1>
+  <p class="section-subtitle mb-4">Consulte a receita diária, complete os dados obrigatórios exigidos em Angola e configure dados bancários.</p>
+
+  <div id="partner-compliance-slot"></div>
 
   <!-- Métricas Financeiras -->
   <div class="grid-4 mb-3">
@@ -43,24 +45,78 @@
     <form id="partner-settings-form">
       <div class="grid-2">
         <div class="form-group">
-          <label class="form-label">Nome Comercial da Loja *</label>
+          <label class="form-label">Nome Comercial / Razão Social *</label>
           <input id="set-nome" type="text" class="form-control" required />
         </div>
         <div class="form-group">
-          <label class="form-label">NIF</label>
-          <input id="set-nif" type="text" class="form-control" placeholder="5400000000" />
+          <label class="form-label">NIF da Empresa (AGT) *</label>
+          <input id="set-nif" type="text" class="form-control" placeholder="Ex: 5401234567" />
+        </div>
+      </div>
+      <div class="grid-3">
+        <div class="form-group">
+          <label class="form-label">Província *</label>
+          <input id="set-provincia" type="text" class="form-control" placeholder="Ex: Luanda" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Município / Bairro *</label>
+          <input id="set-municipio" type="text" class="form-control" placeholder="Ex: Ingombota" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Telemóvel Comercial (+244) *</label>
+          <input id="set-contacto" type="tel" class="form-control" placeholder="+244 923 000 000" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Morada Física Completa *</label>
+        <input id="set-morada" type="text" class="form-control" placeholder="Rua, número, prédio ou ponto de referência" />
+      </div>
+
+      <hr class="divider" />
+      <h3 class="text-sm font-bold mb-2">Licenciamento &amp; Segurança Alimentar (MINDCOM / ANIESA)</h3>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">N.º do Alvará Comercial *</label>
+          <input id="set-alvara" type="text" class="form-control" placeholder="ALV-2026-..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Comprovativo do Alvará (Foto/PDF) *</label>
+          <input id="set-doc-alvara" type="file" accept="image/*,.pdf" class="form-control" />
+          <div id="prev-doc-alvara" class="text-xs text-muted mt-1"></div>
         </div>
       </div>
       <div class="grid-2">
         <div class="form-group">
-          <label class="form-label">Alvará Comercial</label>
-          <input id="set-alvara" type="text" class="form-control" placeholder="ALV-2026-..." />
-        </div>
-        <div class="form-group">
-          <label class="form-label">Licença Sanitária</label>
+          <label class="form-label">N.º da Licença Sanitária *</label>
           <input id="set-licenca" type="text" class="form-control" placeholder="LIC-2026-..." />
         </div>
+        <div class="form-group">
+          <label class="form-label">Comprovativo da Licença Sanitária (Foto/PDF) *</label>
+          <input id="set-doc-licenca" type="file" accept="image/*,.pdf" class="form-control" />
+          <div id="prev-doc-licenca" class="text-xs text-muted mt-1"></div>
+        </div>
       </div>
+
+      <hr class="divider" />
+      <h3 class="text-sm font-bold mb-2">Representante Legal (KYC Lei n.º 5/20)</h3>
+      <div class="grid-3">
+        <div class="form-group">
+          <label class="form-label">Nome Completo do Representante *</label>
+          <input id="set-rep-nome" type="text" class="form-control" placeholder="Nome e apelido" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">N.º BI / Cartão Residente *</label>
+          <input id="set-rep-bi" type="text" class="form-control" placeholder="Ex: 004512890LA042" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Foto do BI do Representante *</label>
+          <input id="set-doc-rep-bi" type="file" accept="image/*,.pdf" class="form-control" />
+          <div id="prev-doc-rep-bi" class="text-xs text-muted mt-1"></div>
+        </div>
+      </div>
+
+      <hr class="divider" />
+      <h3 class="text-sm font-bold mb-2">Parâmetros Operacionais</h3>
       <div class="grid-2">
         <div class="form-group">
           <label class="form-label">Tempo Padrão de Preparação (minutos)</label>
@@ -77,21 +133,30 @@
       </div>
 
       <hr class="divider" />
-      <h3 class="text-sm font-bold mb-2">Dados Bancários para Repasse Semanal</h3>
+      <h3 class="text-sm font-bold mb-2">Dados Bancários Angolanos para Repasse (BNA / UIF)</h3>
       <div class="grid-3">
         <div class="form-group">
-          <label class="form-label">Banco</label>
-          <input id="set-banco" type="text" class="form-control" placeholder="Ex: BAI" />
+          <label class="form-label">Banco *</label>
+          <input id="set-banco" type="text" class="form-control" placeholder="BAI, BFA, BIC, Sol..." />
         </div>
         <div class="form-group">
-          <label class="form-label">Titular da Conta</label>
-          <input id="set-titular" type="text" class="form-control" placeholder="Nome completo ou empresa" />
+          <label class="form-label">Titular da Conta *</label>
+          <input id="set-titular" type="text" class="form-control" placeholder="Nome da empresa ou representante" />
         </div>
         <div class="form-group">
-          <label class="form-label">IBAN</label>
-          <input id="set-iban" type="text" class="form-control" placeholder="AO06..." />
+          <label class="form-label">IBAN Angolano (AO06...) *</label>
+          <input id="set-iban" type="text" class="form-control" placeholder="AO06004000001234567890123" />
         </div>
       </div>
+      <div class="form-group">
+        <label class="form-label">Comprovativo de IBAN (Declaração Bancária / ATM) *</label>
+        <input id="set-doc-iban" type="file" accept="image/*,.pdf" class="form-control" />
+        <div id="prev-doc-iban" class="text-xs text-muted mt-1"></div>
+      </div>
+      <label class="flex items-center gap-2 text-sm mb-3" style="cursor:pointer;">
+        <input id="set-contrato" type="checkbox" style="width:18px;height:18px;" />
+        <span>Declaro que os dados fornecidos são verdadeiros e aceito o <strong>Contrato Comercial de Parceiro</strong> e a taxa de comissão da plataforma. *</span>
+      </label>
 
       <div class="flex justify-between items-center mt-3" style="flex-wrap:wrap;gap:10px;">
         <a href="/parceiro/onboarding/" class="btn btn-secondary">📋 Reabrir Assistente de Onboarding</a>
@@ -124,5 +189,5 @@
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_profile.js' %}?v=13"></script>
+<script src="{% static 'js/modules/partner_profile.js' %}?v=15"></script>
 {% endblock %}

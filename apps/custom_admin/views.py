@@ -489,3 +489,174 @@ def theme_preset_view(request: HttpRequest, theme_name: str) -> HttpResponse:
         resp.delete_cookie(ck, path="/")
     resp.set_cookie("custom_admin_theme", val, max_age=365 * 24 * 3600, path="/")
     return resp
+
+
+@staff_required_html
+def kyc_verification_queue_view(request: HttpRequest) -> HttpResponse:
+    """Fila de Verificação Legal (KYC Angola) para Parceiros/Lojas e Estafetas."""
+    from apps.accounts.compliance import avaliar_conformidade_perfil
+    from apps.catalog.models import ParceiroLoja
+    from apps.logistics.models import Estafeta
+
+    filtro = (request.GET.get("estado") or "EM_ANALISE").strip().upper()
+    valid_filters = {"EM_ANALISE", "INCOMPLETO", "REJEITADO", "APROVADO", "TODOS"}
+    if filtro not in valid_filters:
+        filtro = "EM_ANALISE"
+
+    lojas_qs = ParceiroLoja.objects.select_related("proprietario").order_by("-id")
+    estafetas_qs = Estafeta.objects.select_related("utilizador").order_by("-id")
+    if filtro != "TODOS":
+        lojas_qs = lojas_qs.filter(status_verificacao=filtro)
+        estafetas_qs = estafetas_qs.filter(status_verificacao=filtro)
+
+    parceiros_cards = []
+    for loja in lojas_qs[:100]:
+        conf = avaliar_conformidade_perfil(loja.proprietario) if loja.proprietario else None
+        db = loja.dados_bancarios if isinstance(loja.dados_bancarios, dict) else {}
+        parceiros_cards.append({
+            "obj": loja,
+            "conf": conf,
+            "iban": db.get("iban", ""),
+            "banco_nome": db.get("banco_nome", ""),
+            "titular_conta": db.get("titular_conta", ""),
+        })
+
+    estafetas_cards = []
+    for est in estafetas_qs[:100]:
+        conf = avaliar_conformidade_perfil(est.utilizador) if est.utilizador else None
+        estafetas_cards.append({
+            "obj": est,
+            "conf": conf,
+        })
+
+    counts = {
+        "em_analise": (
+            ParceiroLoja.objects.filter(status_verificacao="EM_ANALISE").count()
+            + Estafeta.objects.filter(status_verificacao="EM_ANALISE").count()
+        ),
+        "incompleto": (
+            ParceiroLoja.objects.filter(status_verificacao="INCOMPLETO").count()
+            + Estafeta.objects.filter(status_verificacao="INCOMPLETO").count()
+        ),
+        "rejeitado": (
+            ParceiroLoja.objects.filter(status_verificacao="REJEITADO").count()
+            + Estafeta.objects.filter(status_verificacao="REJEITADO").count()
+        ),
+        "aprovado": (
+            ParceiroLoja.objects.filter(status_verificacao="APROVADO").count()
+            + Estafeta.objects.filter(status_verificacao="APROVADO").count()
+        ),
+    }
+
+    ctx = _base_context(
+        request,
+        active_key="kyc_verification",
+        page_title="Verificação Legal (KYC Angola)",
+    )
+    ctx.update({
+        "filtro": filtro,
+        "counts": counts,
+        "parceiros_cards": parceiros_cards,
+        "estafetas_cards": estafetas_cards,
+    })
+    return render(request, "custom_admin/kyc_verification.html", ctx)
+
+
+@staff_required_html
+@require_POST
+def kyc_verification_decide_view(request: HttpRequest, entity_type: str, pk: str) -> HttpResponse:
+    """Aprova ou solicita correção (rejeita com motivo) de um Parceiro ou Estafeta na fila KYC."""
+    from apps.catalog.models import ParceiroLoja
+    from apps.logistics.models import Estafeta
+
+    acao = (request.POST.get("acao") or "").strip().lower()
+    motivo = (request.POST.get("motivo") or "").strip()
+    filtro_retorno = (request.POST.get("filtro") or "EM_ANALISE").strip().upper()
+
+    if acao not in ("aprovar", "rejeitar"):
+        messages.error(request, "Ação inválida.")
+        return redirect(f"/painel-admin/verificacao/?estado={filtro_retorno}")
+
+    if acao == "rejeitar" and len(motivo) < 10:
+        messages.error(request, "Informe um motivo claro com pelo menos 10 caracteres ao solicitar correção.")
+        return redirect(f"/painel-admin/verificacao/?estado={filtro_retorno}")
+
+    agora = timezone.now()
+    if entity_type == "parceiro":
+        loja = get_object_or_404(ParceiroLoja, pk=pk)
+        if acao == "aprovar":
+            loja.status_verificacao = ParceiroLoja.StatusVerificacao.APROVADO
+            loja.estado = ParceiroLoja.EstadoLoja.ATIVO
+            loja.motivo_rejeicao = ""
+            loja.verificado_por = request.user
+            loja.verificado_em = agora
+            loja.save(update_fields=["status_verificacao", "estado", "motivo_rejeicao", "verificado_por", "verificado_em"])
+            record_audit_log(
+                request,
+                app_label="catalog",
+                model_name="parceiroloja",
+                object_id=loja.pk,
+                object_repr=str(loja),
+                action_type="UPDATE",
+                message=f"KYC Angola APROVADO para loja '{loja.nome}' (ativada no catálogo).",
+            )
+            messages.success(request, f"Loja '{loja.nome}' aprovada e ativada com sucesso!")
+        else:
+            loja.status_verificacao = ParceiroLoja.StatusVerificacao.REJEITADO
+            loja.estado = ParceiroLoja.EstadoLoja.PENDENTE
+            loja.motivo_rejeicao = motivo
+            loja.verificado_por = request.user
+            loja.verificado_em = agora
+            loja.save(update_fields=["status_verificacao", "estado", "motivo_rejeicao", "verificado_por", "verificado_em"])
+            record_audit_log(
+                request,
+                app_label="catalog",
+                model_name="parceiroloja",
+                object_id=loja.pk,
+                object_repr=str(loja),
+                action_type="UPDATE",
+                message=f"KYC Angola REJEITADO para loja '{loja.nome}': {motivo[:120]}",
+            )
+            messages.warning(request, f"Correção solicitada para a loja '{loja.nome}'.")
+    elif entity_type == "estafeta":
+        est = get_object_or_404(Estafeta.objects.select_related("utilizador"), pk=pk)
+        nome_est = est.utilizador.nome if est.utilizador else str(est.id)
+        if acao == "aprovar":
+            est.status_verificacao = Estafeta.StatusVerificacao.APROVADO
+            est.status_onboarding = Estafeta.StatusOnboarding.APROVADO
+            est.motivo_rejeicao = ""
+            est.verificado_por = request.user
+            est.verificado_em = agora
+            est.save(update_fields=["status_verificacao", "status_onboarding", "motivo_rejeicao", "verificado_por", "verificado_em"])
+            record_audit_log(
+                request,
+                app_label="logistics",
+                model_name="estafeta",
+                object_id=est.pk,
+                object_repr=str(est),
+                action_type="UPDATE",
+                message=f"KYC Angola APROVADO para estafeta '{nome_est}'.",
+            )
+            messages.success(request, f"Estafeta '{nome_est}' aprovado com sucesso!")
+        else:
+            est.status_verificacao = Estafeta.StatusVerificacao.REJEITADO
+            est.status_onboarding = Estafeta.StatusOnboarding.PENDENTE
+            est.is_online = False
+            est.motivo_rejeicao = motivo
+            est.verificado_por = request.user
+            est.verificado_em = agora
+            est.save(update_fields=["status_verificacao", "status_onboarding", "is_online", "motivo_rejeicao", "verificado_por", "verificado_em"])
+            record_audit_log(
+                request,
+                app_label="logistics",
+                model_name="estafeta",
+                object_id=est.pk,
+                object_repr=str(est),
+                action_type="UPDATE",
+                message=f"KYC Angola REJEITADO para estafeta '{nome_est}': {motivo[:120]}",
+            )
+            messages.warning(request, f"Correção solicitada para o estafeta '{nome_est}'.")
+    else:
+        raise Http404("Tipo de entidade inválido.")
+
+    return redirect(f"/painel-admin/verificacao/?estado={filtro_retorno}")

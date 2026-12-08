@@ -34,6 +34,9 @@
           <a href="{% url 'custom_admin:dashboard' %}" class="ca-nav-link {% if active_key == 'dashboard' %}active{% endif %}">
             <span class="ca-nav-dot"></span><span>Dashboard Executivo</span>
           </a>
+          <a href="{% url 'custom_admin:kyc-queue' %}" class="ca-nav-link {% if active_key == 'kyc_verification' %}active{% endif %}">
+            <span class="ca-nav-dot"></span><span>🛡️ Verificação Legal (KYC)</span>
+          </a>
           <a href="{% url 'custom_admin:system-config' %}" class="ca-nav-link {% if active_key == 'core.systemconfiguration' %}active{% endif %}">
             <span class="ca-nav-dot"></span><span>Configuração Global</span>
           </a>

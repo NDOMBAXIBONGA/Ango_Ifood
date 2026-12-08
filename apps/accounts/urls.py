@@ -14,6 +14,7 @@ from apps.accounts.views import (
     GoogleAuthView,
     MoradaViewSet,
     PasswordResetConfirmView,
+    ProfileComplianceView,
     RequestOTPView,
     VerifyOTPView,
 )
@@ -28,6 +29,7 @@ moradas_detail = MoradaViewSet.as_view(
 urlpatterns = [
     # Gestão de Perfil e Segurança do Utilizador
     path("profile/", CustomerProfileView.as_view(), name="customer-profile"),
+    path("profile-compliance/", ProfileComplianceView.as_view(), name="profile-compliance"),
     path("change-password/", ChangePasswordView.as_view(), name="change-password"),
     # Gestão de Moradas do Utilizador (RN-005)
     path("moradas/", moradas_list, name="moradas-list"),

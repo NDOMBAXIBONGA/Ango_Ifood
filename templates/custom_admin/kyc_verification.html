@@ -1,0 +1,134 @@
+{% extends "custom_admin/base_admin.html" %}
+{% block content %}
+<div class="ca-card" style="margin-bottom: 18px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <div>
+      <h2 style="margin:0 0 4px;">🛡️ Verificação Legal &amp; Documental (KYC Angola)</h2>
+      <p style="margin:0;color:var(--ca-text-subtle);font-size:0.88rem;">
+        Revise documentos obrigatórios (NIF AGT, Alvará, Licença Sanitária, BI, Carta, Livrete, Seguro e IBAN AO06) antes de ativar Parceiros e Estafetas.
+      </p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="?estado=EM_ANALISE" class="ca-btn {% if filtro == 'EM_ANALISE' %}ca-btn-primary{% else %}ca-btn-outline{% endif %} ca-btn-sm">⏳ Em Análise ({{ counts.em_analise }})</a>
+      <a href="?estado=INCOMPLETO" class="ca-btn {% if filtro == 'INCOMPLETO' %}ca-btn-primary{% else %}ca-btn-outline{% endif %} ca-btn-sm">⚠️ Incompletos ({{ counts.incompleto }})</a>
+      <a href="?estado=REJEITADO" class="ca-btn {% if filtro == 'REJEITADO' %}ca-btn-primary{% else %}ca-btn-outline{% endif %} ca-btn-sm">❌ Correção ({{ counts.rejeitado }})</a>
+      <a href="?estado=APROVADO" class="ca-btn {% if filtro == 'APROVADO' %}ca-btn-primary{% else %}ca-btn-outline{% endif %} ca-btn-sm">✅ Aprovados ({{ counts.aprovado }})</a>
+      <a href="?estado=TODOS" class="ca-btn {% if filtro == 'TODOS' %}ca-btn-primary{% else %}ca-btn-outline{% endif %} ca-btn-sm">Todos</a>
+    </div>
+  </div>
+</div>
+
+<!-- Parceiros / Lojas -->
+<div class="ca-card" style="margin-bottom: 20px;">
+  <h3 style="margin:0 0 12px;">🏪 Parceiros / Lojas ({{ parceiros_cards|length }})</h3>
+  {% if parceiros_cards %}
+  <div style="display:grid;gap:14px;">
+    {% for item in parceiros_cards %}
+    <div style="border:1px solid var(--ca-border);border-radius:10px;padding:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div>
+          <strong>{{ item.obj.nome }}</strong>
+          <span class="ca-badge ca-badge-info" style="margin-left:6px;">{{ item.obj.status_verificacao }}</span>
+          <span class="ca-badge" style="margin-left:4px;">Loja: {{ item.obj.estado }}</span>
+          {% if item.conf %}<span class="ca-badge ca-badge-purple" style="margin-left:4px;">{{ item.conf.percentagem }}% completo</span>{% endif %}
+          <div style="font-size:0.82rem;color:var(--ca-text-subtle);margin-top:4px;">
+            NIF: <strong>{{ item.obj.nif }}</strong> • Alvará: <strong>{{ item.obj.alvara|default:"—" }}</strong> • Licença Sanitária: <strong>{{ item.obj.licenca_sanitaria|default:"—" }}</strong>
+          </div>
+          <div style="font-size:0.82rem;color:var(--ca-text-subtle);">
+            Representante: <strong>{{ item.obj.representante_nome|default:"—" }}</strong> (BI: {{ item.obj.representante_bi|default:"—" }}) • IBAN: <strong>{{ item.iban|default:"—" }}</strong> ({{ item.banco_nome|default:"—" }})
+          </div>
+          <div style="font-size:0.82rem;color:var(--ca-text-subtle);">
+            Morada: {{ item.obj.provincia|default:"—" }} / {{ item.obj.municipio|default:"—" }} — {{ item.obj.morada_texto|default:"—" }} • Contacto: {{ item.obj.contacto|default:"—" }}
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:0.8rem;">
+          {% if item.obj.alvara_url %}<a href="{{ item.obj.alvara_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">📄 Alvará</a>{% endif %}
+          {% if item.obj.licenca_sanitaria_url %}<a href="{{ item.obj.licenca_sanitaria_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">🏥 Lic. Sanitária</a>{% endif %}
+          {% if item.obj.representante_bi_url %}<a href="{{ item.obj.representante_bi_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">🪪 BI Rep.</a>{% endif %}
+          {% if item.obj.comprovativo_iban_url %}<a href="{{ item.obj.comprovativo_iban_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">🏦 Comp. IBAN</a>{% endif %}
+        </div>
+      </div>
+      {% if item.obj.motivo_rejeicao %}
+      <div style="font-size:0.82rem;color:#b91c1c;margin-bottom:8px;"><strong>Motivo anterior:</strong> {{ item.obj.motivo_rejeicao }}</div>
+      {% endif %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <form method="post" action="{% url 'custom_admin:kyc-decide' 'parceiro' item.obj.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="aprovar" />
+          <input type="hidden" name="filtro" value="{{ filtro }}" />
+          <button type="submit" class="ca-btn ca-btn-primary ca-btn-sm">✓ Aprovar e Ativar Loja</button>
+        </form>
+        <form method="post" action="{% url 'custom_admin:kyc-decide' 'parceiro' item.obj.pk %}" style="display:flex;gap:6px;flex:1;min-width:240px;">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="rejeitar" />
+          <input type="hidden" name="filtro" value="{{ filtro }}" />
+          <input type="text" name="motivo" class="ca-input ca-input-sm" placeholder="Motivo da correção (mín. 10 chars)..." required minlength="10" style="flex:1;" />
+          <button type="submit" class="ca-btn ca-btn-outline ca-btn-sm">✕ Solicitar Correção</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p style="color:var(--ca-text-subtle);margin:0;">Nenhum parceiro neste filtro.</p>
+  {% endif %}
+</div>
+
+<!-- Estafetas -->
+<div class="ca-card">
+  <h3 style="margin:0 0 12px;">🛵 Estafetas ({{ estafetas_cards|length }})</h3>
+  {% if estafetas_cards %}
+  <div style="display:grid;gap:14px;">
+    {% for item in estafetas_cards %}
+    <div style="border:1px solid var(--ca-border);border-radius:10px;padding:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div>
+          <strong>{{ item.obj.utilizador.nome|default:item.obj.utilizador.email }}</strong>
+          <span class="ca-badge ca-badge-info" style="margin-left:6px;">{{ item.obj.status_verificacao }}</span>
+          <span class="ca-badge" style="margin-left:4px;">{{ item.obj.tipo_veiculo }}</span>
+          {% if item.conf %}<span class="ca-badge ca-badge-purple" style="margin-left:4px;">{{ item.conf.percentagem }}% completo</span>{% endif %}
+          <div style="font-size:0.82rem;color:var(--ca-text-subtle);margin-top:4px;">
+            BI: <strong>{{ item.obj.numero_bi|default:"—" }}</strong> • NIF: <strong>{{ item.obj.nif|default:"—" }}</strong> • Telemóvel: {{ item.obj.utilizador.telemovel|default:"—" }}
+          </div>
+          <div style="font-size:0.82rem;color:var(--ca-text-subtle);">
+            Veículo: <strong>{{ item.obj.marca_modelo_veiculo|default:"—" }}</strong> ({{ item.obj.matricula_veiculo|default:"—" }}) • Carta: {{ item.obj.carta_conducao|default:"—" }} (Val: {{ item.obj.carta_conducao_validade|default:"—" }}) • Seguro: {{ item.obj.seguro_seguradora|default:"—" }} / {{ item.obj.seguro_apolice|default:"—" }} (Val: {{ item.obj.seguro_validade|default:"—" }})
+          </div>
+          <div style="font-size:0.82rem;color:var(--ca-text-subtle);">
+            Residência: {{ item.obj.provincia|default:"—" }} / {{ item.obj.municipio|default:"—" }} — {{ item.obj.morada_residencia|default:"—" }} • IBAN: <strong>{{ item.obj.iban|default:"—" }}</strong> ({{ item.obj.banco_nome|default:"—" }})
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:0.8rem;">
+          {% if item.obj.bi_frente_url %}<a href="{{ item.obj.bi_frente_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">🪪 BI Frente</a>{% endif %}
+          {% if item.obj.bi_verso_url %}<a href="{{ item.obj.bi_verso_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">🪪 BI Verso</a>{% endif %}
+          {% if item.obj.selfie_verificacao_url %}<a href="{{ item.obj.selfie_verificacao_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">🤳 Selfie</a>{% endif %}
+          {% if item.obj.carta_conducao_url %}<a href="{{ item.obj.carta_conducao_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">🚗 Carta</a>{% endif %}
+          {% if item.obj.livrete_url %}<a href="{{ item.obj.livrete_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">📘 Livrete</a>{% endif %}
+          {% if item.obj.seguro_url %}<a href="{{ item.obj.seguro_url }}" target="_blank" class="ca-btn ca-btn-outline ca-btn-sm">🛡️ Seguro</a>{% endif %}
+        </div>
+      </div>
+      {% if item.obj.motivo_rejeicao %}
+      <div style="font-size:0.82rem;color:#b91c1c;margin-bottom:8px;"><strong>Motivo anterior:</strong> {{ item.obj.motivo_rejeicao }}</div>
+      {% endif %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <form method="post" action="{% url 'custom_admin:kyc-decide' 'estafeta' item.obj.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="aprovar" />
+          <input type="hidden" name="filtro" value="{{ filtro }}" />
+          <button type="submit" class="ca-btn ca-btn-primary ca-btn-sm">✓ Aprovar Estafeta</button>
+        </form>
+        <form method="post" action="{% url 'custom_admin:kyc-decide' 'estafeta' item.obj.pk %}" style="display:flex;gap:6px;flex:1;min-width:240px;">
+          {% csrf_token %}
+          <input type="hidden" name="acao" value="rejeitar" />
+          <input type="hidden" name="filtro" value="{{ filtro }}" />
+          <input type="text" name="motivo" class="ca-input ca-input-sm" placeholder="Motivo da correção (mín. 10 chars)..." required minlength="10" style="flex:1;" />
+          <button type="submit" class="ca-btn ca-btn-outline ca-btn-sm">✕ Solicitar Correção</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p style="color:var(--ca-text-subtle);margin:0;">Nenhum estafeta neste filtro.</p>
+  {% endif %}
+</div>
+{% endblock %}

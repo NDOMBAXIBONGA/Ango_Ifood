@@ -745,7 +745,12 @@ def _resolver_estafeta(request: Request, *, allow_create: bool = False) -> Estaf
             utilizador=user,
             defaults={
                 "tipo_veiculo": Estafeta.TipoVeiculo.MOTA,
-                "status_onboarding": Estafeta.StatusOnboarding.APROVADO,
+                "status_onboarding": (
+                    Estafeta.StatusOnboarding.APROVADO if is_privileged else Estafeta.StatusOnboarding.PENDENTE
+                ),
+                "status_verificacao": (
+                    Estafeta.StatusVerificacao.APROVADO if is_privileged else Estafeta.StatusVerificacao.INCOMPLETO
+                ),
                 "score_reputacao": Decimal("5.00"),
                 "saldo_carteira": 0,
                 "is_online": False,
@@ -1033,21 +1038,120 @@ class CourierOnboardingView(APIView):
             "banco_nome",
             "numero_conta",
             "iban",
+            "titular_conta",
+            "numero_bi",
+            "provincia",
+            "municipio",
+            "morada_residencia",
+            "seguro_apolice",
+            "seguro_seguradora",
             "carta_conducao_url",
             "documentos_veiculo_url",
+            "bi_frente_url",
+            "bi_verso_url",
+            "selfie_verificacao_url",
+            "livrete_url",
+            "seguro_url",
         ):
             val = request.data.get(campo)
             if isinstance(val, str) and val.strip():
                 setattr(estafeta, campo, val.strip())
 
-        if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO:
-            aprovar_direto = bool(request.data.get("auto_approve", True))
-            estafeta.status_onboarding = (
-                Estafeta.StatusOnboarding.APROVADO if aprovar_direto else Estafeta.StatusOnboarding.PENDENTE
-            )
+        if request.data.get("aceitar_contrato") is True and not estafeta.contrato_aceite_em:
+            estafeta.contrato_aceite_em = timezone.now()
+
+        if is_staff and request.data.get("auto_approve") is True:
+            estafeta.status_onboarding = Estafeta.StatusOnboarding.APROVADO
+            estafeta.status_verificacao = Estafeta.StatusVerificacao.APROVADO
+
         estafeta.save()
+        if not is_staff:
+            from apps.accounts.compliance import (
+                atualizar_estado_verificacao_apos_edicao,
+                avaliar_conformidade_perfil,
+            )
+            atualizar_estado_verificacao_apos_edicao(estafeta, avaliar_conformidade_perfil(request.user))
 
         return CourierProfileMeView().get(request)
+
+
+class CourierDocumentUploadView(APIView):
+    """
+    Endpoint: POST /api/v1/logistics/couriers/documents/upload/
+    Upload de documentos legais obrigatórios do estafeta (BI frente/verso, selfie, carta, livrete, seguro).
+    """
+
+    permission_classes = [IsCourierOrStaff]
+
+    DESTINOS_VALIDOS = {
+        "bi_frente": "bi_frente_url",
+        "bi_verso": "bi_verso_url",
+        "selfie_verificacao": "selfie_verificacao_url",
+        "carta_conducao": "carta_conducao_url",
+        "livrete": "livrete_url",
+        "seguro": "seguro_url",
+    }
+
+    def post(self, request: Request) -> Response:
+        import os
+        import uuid
+        from django.conf import settings
+        from apps.accounts.compliance import (
+            atualizar_estado_verificacao_apos_edicao,
+            avaliar_conformidade_perfil,
+        )
+
+        estafeta = _resolver_estafeta(request, allow_create=True)
+        if not estafeta:
+            return Response({"erro": "Perfil de estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
+
+        destino = str(request.data.get("destino") or "").strip().lower()
+        if destino not in self.DESTINOS_VALIDOS:
+            return Response(
+                {"erro": "Destino de documento inválido.", "destinos_validos": list(self.DESTINOS_VALIDOS.keys())},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        arquivo = request.FILES.get("arquivo") or request.FILES.get("file") or request.FILES.get("documento")
+        if not arquivo:
+            return Response({"erro": "Nenhum ficheiro enviado."}, status=status.HTTP_400_BAD_REQUEST)
+
+        tamanho = getattr(arquivo, "size", 0)
+        if tamanho > 10 * 1024 * 1024:
+            return Response({"erro": "O ficheiro excede o limite máximo de 10 MB."}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+
+        nome_orig = getattr(arquivo, "name", "doc.jpg")
+        ext = os.path.splitext(nome_orig)[1].lower()
+        ct = getattr(arquivo, "content_type", "").lower()
+        if ext not in {".jpg", ".jpeg", ".png", ".webp", ".pdf"}:
+            ext = ".pdf" if "pdf" in ct else ".jpg"
+
+        diretorio = os.path.join(settings.BASE_DIR, "media", "uploads", "estafetas")
+        os.makedirs(diretorio, exist_ok=True)
+        nome_seguro = f"{estafeta.id.hex[:8]}_{destino}_{uuid.uuid4().hex[:8]}{ext}"
+        caminho = os.path.join(diretorio, nome_seguro)
+        with open(caminho, "wb+") as f_out:
+            for chunk in arquivo.chunks(65536):
+                f_out.write(chunk)
+
+        url_rel = f"/media/uploads/estafetas/{nome_seguro}"
+        campo_modelo = self.DESTINOS_VALIDOS[destino]
+        setattr(estafeta, campo_modelo, url_rel)
+        estafeta.save(update_fields=[campo_modelo])
+
+        conf = avaliar_conformidade_perfil(request.user)
+        if atualizar_estado_verificacao_apos_edicao(estafeta, conf):
+            conf = avaliar_conformidade_perfil(request.user)
+
+        return Response(
+            {
+                "sucesso": True,
+                "destino": destino,
+                "url": url_rel,
+                "conformidade_perfil": conf,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class CourierProfileMeView(APIView):
@@ -1108,6 +1212,8 @@ class CourierProfileMeView(APIView):
             .first()
         )
 
+        from apps.accounts.compliance import avaliar_conformidade_perfil
+
         return Response(
             {
                 "id": str(estafeta.id),
@@ -1118,14 +1224,31 @@ class CourierProfileMeView(APIView):
                 "marca_modelo_veiculo": estafeta.marca_modelo_veiculo or "",
                 "matricula_veiculo": estafeta.matricula_veiculo or "",
                 "carta_conducao": estafeta.carta_conducao or "",
+                "carta_conducao_validade": estafeta.carta_conducao_validade.isoformat() if estafeta.carta_conducao_validade else "",
                 "carta_conducao_url": estafeta.carta_conducao_url or "",
                 "documentos_veiculo_url": estafeta.documentos_veiculo_url or "",
+                "numero_bi": estafeta.numero_bi or "",
+                "bi_frente_url": estafeta.bi_frente_url or "",
+                "bi_verso_url": estafeta.bi_verso_url or "",
+                "selfie_verificacao_url": estafeta.selfie_verificacao_url or "",
+                "provincia": estafeta.provincia or "",
+                "municipio": estafeta.municipio or "",
+                "morada_residencia": estafeta.morada_residencia or "",
+                "livrete_url": estafeta.livrete_url or "",
+                "seguro_apolice": estafeta.seguro_apolice or "",
+                "seguro_seguradora": estafeta.seguro_seguradora or "",
+                "seguro_validade": estafeta.seguro_validade.isoformat() if estafeta.seguro_validade else "",
+                "seguro_url": estafeta.seguro_url or "",
                 "nif": estafeta.nif or "",
                 "banco_nome": estafeta.banco_nome or "",
+                "titular_conta": estafeta.titular_conta or "",
                 "numero_conta": estafeta.numero_conta or "",
                 "iban": estafeta.iban or "",
+                "contrato_aceite_em": estafeta.contrato_aceite_em.isoformat() if estafeta.contrato_aceite_em else None,
                 "navegador_padrao": estafeta.navegador_padrao or "OSRM_INTEGRADO",
                 "status_onboarding": estafeta.status_onboarding,
+                "status_verificacao": estafeta.status_verificacao,
+                "motivo_rejeicao": estafeta.motivo_rejeicao or "",
                 "is_online": estafeta.is_online,
                 "score_reputacao": str(estafeta.score_reputacao),
                 "saldo_carteira_centimos": estafeta.saldo_carteira,
@@ -1135,6 +1258,7 @@ class CourierProfileMeView(APIView):
                 "total_entregas_concluidas": total_concluidas,
                 "corrida_ativa_id": str(corrida_ativa.id) if corrida_ativa else None,
                 "ultima_posicao": {"latitude": lat, "longitude": lng},
+                "conformidade_perfil": avaliar_conformidade_perfil(request.user),
             },
             status=status.HTTP_200_OK,
         )
@@ -1185,21 +1309,87 @@ class CourierProfileMeView(APIView):
             u.nome = nome.strip()
             u.save(update_fields=["nome"])
 
+        from datetime import date
+        from apps.accounts.compliance import (
+            atualizar_estado_verificacao_apos_edicao,
+            avaliar_conformidade_perfil,
+        )
+        from apps.accounts.validators_ao import (
+            normalizar_e_validar_iban_angola,
+            normalizar_e_validar_nif_angola,
+            validar_bi_angola,
+            validar_matricula_angola,
+        )
+
+        if "numero_bi" in request.data and isinstance(request.data.get("numero_bi"), str) and request.data.get("numero_bi").strip():
+            bi_ok, bi_res = validar_bi_angola(request.data.get("numero_bi"))
+            if not bi_ok:
+                return Response({"erro": bi_res, "campo": "numero_bi"}, status=status.HTTP_400_BAD_REQUEST)
+            estafeta.numero_bi = bi_res
+
+        if "nif" in request.data and isinstance(request.data.get("nif"), str) and request.data.get("nif").strip():
+            nif_ok, nif_res = normalizar_e_validar_nif_angola(request.data.get("nif"))
+            if not nif_ok:
+                return Response({"erro": nif_res, "campo": "nif"}, status=status.HTTP_400_BAD_REQUEST)
+            estafeta.nif = nif_res
+
+        if "iban" in request.data and isinstance(request.data.get("iban"), str) and request.data.get("iban").strip():
+            iban_ok, iban_res = normalizar_e_validar_iban_angola(request.data.get("iban"))
+            if not iban_ok:
+                return Response({"erro": iban_res, "campo": "iban"}, status=status.HTTP_400_BAD_REQUEST)
+            estafeta.iban = iban_res
+
+        if "matricula_veiculo" in request.data and isinstance(request.data.get("matricula_veiculo"), str) and request.data.get("matricula_veiculo").strip():
+            if estafeta.tipo_veiculo in (Estafeta.TipoVeiculo.MOTA, Estafeta.TipoVeiculo.CARRO):
+                mat_ok, mat_res = validar_matricula_angola(request.data.get("matricula_veiculo"))
+                if not mat_ok:
+                    return Response({"erro": mat_res, "campo": "matricula_veiculo"}, status=status.HTTP_400_BAD_REQUEST)
+                estafeta.matricula_veiculo = mat_res
+            else:
+                estafeta.matricula_veiculo = request.data.get("matricula_veiculo").strip()
+
+        for date_field, label in (
+            ("carta_conducao_validade", "Validade da carta de condução"),
+            ("seguro_validade", "Validade do seguro obrigatório"),
+        ):
+            raw_d = request.data.get(date_field)
+            if isinstance(raw_d, str) and raw_d.strip():
+                try:
+                    parsed_d = date.fromisoformat(raw_d.strip())
+                except ValueError:
+                    return Response({"erro": f"{label} inválida (use AAAA-MM-DD).", "campo": date_field}, status=status.HTTP_400_BAD_REQUEST)
+                if parsed_d < timezone.localdate():
+                    return Response({"erro": f"{label} encontra-se expirada.", "campo": date_field}, status=status.HTTP_400_BAD_REQUEST)
+                setattr(estafeta, date_field, parsed_d)
+
         for campo in (
             "carta_conducao",
             "carta_conducao_url",
             "documentos_veiculo_url",
             "marca_modelo_veiculo",
-            "matricula_veiculo",
-            "nif",
             "banco_nome",
+            "titular_conta",
             "numero_conta",
-            "iban",
+            "provincia",
+            "municipio",
+            "morada_residencia",
+            "bi_frente_url",
+            "bi_verso_url",
+            "selfie_verificacao_url",
+            "livrete_url",
+            "seguro_apolice",
+            "seguro_seguradora",
+            "seguro_url",
         ):
             if campo in request.data and isinstance(request.data.get(campo), str):
                 setattr(estafeta, campo, request.data.get(campo).strip())
 
+        if request.data.get("aceitar_contrato") is True and not estafeta.contrato_aceite_em:
+            estafeta.contrato_aceite_em = timezone.now()
+
         estafeta.save()
+        if not is_staff:
+            atualizar_estado_verificacao_apos_edicao(estafeta, avaliar_conformidade_perfil(request.user))
         return self.get(request)
 
 
@@ -1216,11 +1406,14 @@ class CourierAvailabilityView(APIView):
         if not estafeta:
             return Response({"erro": "Estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
 
-        if (_is_courier_suspended(estafeta) or estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO) and not _is_staff_user(request):
+        if _is_courier_suspended(estafeta) and not _is_staff_user(request):
             return Response(
-                {"erro": "O perfil de estafeta não está aprovado ou encontra-se suspenso.", "codigo": "COURIER_NOT_APPROVED"},
+                {"erro": "Conta de estafeta suspensa. Contacte o suporte.", "codigo": "COURIER_SUSPENDED"},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO and not _is_staff_user(request):
+            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
+            return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "ficar online e receber corridas")
 
         is_online = bool(request.data.get("is_online", not estafeta.is_online))
 
@@ -1397,6 +1590,9 @@ class CourierWalletView(APIView):
         estafeta = _resolver_estafeta(request)
         if not estafeta:
             return Response({"erro": "Perfil de estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
+        if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO and not _is_staff_user(request):
+            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
+            return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "solicitar levantamentos bancários")
 
         valor_solicitado = request.data.get("valor_centimos")
 
@@ -1554,11 +1750,14 @@ class CourierTripsListView(APIView):
         if not estafeta:
             return Response({"erro": "Perfil de estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
 
-        if (_is_courier_suspended(estafeta) or estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO) and not _is_staff_user(request):
+        if _is_courier_suspended(estafeta) and not _is_staff_user(request):
             return Response(
-                {"erro": "Perfil de estafeta não aprovado ou suspenso para receber corridas.", "codigo": "COURIER_NOT_APPROVED"},
+                {"erro": "Perfil de estafeta suspenso para receber corridas.", "codigo": "COURIER_SUSPENDED"},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO and not _is_staff_user(request):
+            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
+            return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "receber corridas no Radar")
 
         if not estafeta.is_online:
             return Response([], status=status.HTTP_200_OK)
@@ -1701,11 +1900,14 @@ class CourierTripActionView(APIView):
             return Response({"erro": "Estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
 
         is_staff = _is_staff_user(request)
-        if (_is_courier_suspended(estafeta) or estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO) and not is_staff:
+        if _is_courier_suspended(estafeta) and not is_staff:
             return Response(
-                {"erro": "Perfil de estafeta não aprovado ou suspenso para operar.", "codigo": "COURIER_NOT_APPROVED"},
+                {"erro": "Perfil de estafeta suspenso para operar.", "codigo": "COURIER_SUSPENDED"},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO and not is_staff:
+            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
+            return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "aceitar e executar entregas")
 
         entrega = _resolver_entrega_por_id(pk, estafeta, require_owner=False, is_staff=is_staff)
         if not entrega:

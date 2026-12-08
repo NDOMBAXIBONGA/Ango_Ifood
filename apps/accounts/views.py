@@ -28,6 +28,8 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.brevo_service import BrevoEmailService
+from apps.accounts.compliance import avaliar_conformidade_perfil
+from apps.accounts.validators_ao import normalizar_e_validar_nif_angola
 from apps.accounts.models import (
     CustomUser,
     Morada,
@@ -84,14 +86,13 @@ def obter_ip_cliente(request: Request) -> str | None:
 
 def garantir_loja_parceiro_ativa(user: CustomUser) -> ParceiroLoja | None:
     """
-    RN-010 / RN-011: Garante que o parceiro possui uma loja comercial associada e ATIVA,
-    com coordenadas em Luanda, raio de cobertura alargado (25km) e turnos diários configurados
-    para descoberta imediata pelos clientes, sem injetar artigos estáticos no cardápio.
+    RN-010 / RN-011: Garante que o parceiro possui uma loja comercial associada.
+    Novas lojas são criadas em estado PENDENTE / INCOMPLETO (sem dados fictícios) até o parceiro
+    preencher os dados legais obrigatórios e a equipa de conformidade aprovar (KYC Angola).
     """
     try:
         from datetime import time
         from decimal import Decimal
-        from django.contrib.gis.geos import Point
         from apps.catalog.models import (
             HorarioFuncionamento,
             ParceiroLoja,
@@ -103,16 +104,20 @@ def garantir_loja_parceiro_ativa(user: CustomUser) -> ParceiroLoja | None:
 
         loja = user.lojas_geridas.first()
         if not loja:
-            nif_gerado = f"NIF-{user.id.hex[:8].upper()}"
+            nif_gerado = f"PEND-{user.id.hex[:8].upper()}"
             loja = ParceiroLoja.objects.create(
                 proprietario=user,
                 nome=f"Loja de {user.nome or 'Parceiro'}",
                 nif=nif_gerado,
-                morada_texto="Luanda, Angola",
+                morada_texto="",
                 contacto=user.telemovel or "",
-                geolocalizacao=Point(13.2343, -8.8368, srid=4326),
-                raio_entrega_km=Decimal("25.00"),
-                estado=ParceiroLoja.EstadoLoja.ATIVO,
+                alvara="",
+                licenca_sanitaria="",
+                dados_bancarios={},
+                geolocalizacao=None,
+                raio_entrega_km=Decimal("7.00"),
+                estado=ParceiroLoja.EstadoLoja.PENDENTE,
+                status_verificacao=ParceiroLoja.StatusVerificacao.INCOMPLETO,
                 score_reputacao=Decimal("5.00"),
                 is_entrega_gratis=False,
             )
@@ -125,19 +130,7 @@ def garantir_loja_parceiro_ativa(user: CustomUser) -> ParceiroLoja | None:
                     hora_fecho=time(23, 59),
                     is_pausa_temporaria=False,
                 )
-        else:
-            campos_atualizar = []
-            if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE:
-                loja.estado = ParceiroLoja.EstadoLoja.ATIVO
-                campos_atualizar.append("estado")
-            if not loja.raio_entrega_km:
-                loja.raio_entrega_km = Decimal("25.00")
-                campos_atualizar.append("raio_entrega_km")
-            if not loja.geolocalizacao:
-                loja.geolocalizacao = Point(13.2343, -8.8368, srid=4326)
-                campos_atualizar.append("geolocalizacao")
-            if campos_atualizar:
-                loja.save(update_fields=campos_atualizar)
+        # Lojas PENDENTE nunca são promovidas automaticamente: só após verificação legal (KYC) pelo Admin.
 
         # Remove quaisquer artigos estáticos legados e inicializa a Vitrine Digital CMS
         limpar_artigos_estaticos_seed(loja)
@@ -150,26 +143,39 @@ def garantir_loja_parceiro_ativa(user: CustomUser) -> ParceiroLoja | None:
 
 def garantir_morada_cliente_padrao(user: CustomUser) -> Morada | None:
     """
-    RN-005: Garante que qualquer utilizador autenticado possui pelo menos uma morada
-    de entrega pré-configurada em Luanda para que o catálogo e o checkout funcionem sem fricção.
+    RN-005: Devolve a morada real do cliente (preferindo moradas confirmadas).
+    Conformidade Angola: o sistema NÃO cria moradas fictícias — o cliente tem de confirmar a sua morada real.
     """
     try:
-        from django.contrib.gis.geos import Point
-
-        morada_existente = Morada.objects.filter(utilizador=user).first()
-        if morada_existente:
-            return morada_existente
-        return Morada.objects.create(
-            utilizador=user,
-            texto_endereco="Centro de Luanda, Ingombota, Luanda",
-            referencia="Próximo à Marginal de Luanda",
-            andar_porta="R/C",
-            instrucoes_estafeta="Ligar ao chegar à portaria.",
-            geolocalizacao=Point(13.2343, -8.8147, srid=4326),
-        )
+        qs = Morada.objects.filter(utilizador=user)
+        return qs.filter(is_placeholder=False).first() or qs.first()
     except Exception as morada_err:
-        logger.warning("Aviso ao criar morada padrão para o cliente: %s", morada_err)
+        logger.warning("Aviso ao obter morada do cliente: %s", morada_err)
         return None
+
+
+def _conformidade_segura(user: CustomUser) -> dict | None:
+    """Calcula a conformidade sem nunca quebrar a resposta principal (login/perfil)."""
+    try:
+        return avaliar_conformidade_perfil(user)
+    except Exception as conf_err:
+        logger.warning("Aviso ao calcular conformidade do perfil: %s", conf_err)
+        return None
+
+
+def criar_perfil_estafeta_pendente(user: CustomUser):
+    """Cria o perfil de estafeta em modo limitado (PENDENTE / INCOMPLETO), sem dados fictícios."""
+    from apps.logistics.models import Estafeta
+
+    existente = Estafeta.objects.filter(utilizador=user).first()
+    if existente:
+        return existente
+    return Estafeta.objects.create(
+        utilizador=user,
+        tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
+        status_onboarding=Estafeta.StatusOnboarding.PENDENTE,
+        status_verificacao=Estafeta.StatusVerificacao.INCOMPLETO,
+    )
 
 
 # Parâmetros operacionais e SLAs da regra RN-002 (Secções 6.1 e 8)
@@ -721,22 +727,9 @@ class CompleteRegistrationView(APIView):
                 if tipo_solicitado == CustomUser.TipoUtilizador.ESTAFETA:
                     try:
                         with transaction.atomic():
-                            from apps.logistics.models import Estafeta
-                            if not hasattr(user, "perfil_estafeta"):
-                                Estafeta.objects.create(
-                                    utilizador=user,
-                                    tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
-                                    status_onboarding=Estafeta.StatusOnboarding.APROVADO,
-                                )
+                            criar_perfil_estafeta_pendente(user)
                     except Exception as estafeta_err:
                         logger.warning("Aviso ao auto-provisionar perfil de estafeta: %s", estafeta_err)
-
-                if tipo_solicitado == CustomUser.TipoUtilizador.CLIENTE:
-                    try:
-                        with transaction.atomic():
-                            garantir_morada_cliente_padrao(user)
-                    except Exception as morada_err:
-                        logger.warning("Aviso ao criar morada inicial de cliente: %s", morada_err)
 
                 # Ativa os perfis de consentimento padrão (RN-004)
                 termos_utilizacao = serializer.validated_data.get("termos_utilizacao", True)
@@ -780,6 +773,7 @@ class CompleteRegistrationView(APIView):
                         "redirect_url": _get_portal_redirect_url(user),
                         "tokens": tokens,
                         "perfil": UtilizadorResumoSerializer(user).data,
+                        "conformidade_perfil": avaliar_conformidade_perfil(user),
                     },
                     status=status.HTTP_201_CREATED,
                 )
@@ -1213,18 +1207,10 @@ class EmailRegisterView(APIView):
 
         if tipo_solicitado == CustomUser.TipoUtilizador.ESTAFETA:
             try:
-                from apps.logistics.models import Estafeta
-                if not hasattr(user, "perfil_estafeta"):
-                    Estafeta.objects.create(
-                        utilizador=user,
-                        tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
-                        status_onboarding=Estafeta.StatusOnboarding.APROVADO,
-                    )
+                with transaction.atomic():
+                    criar_perfil_estafeta_pendente(user)
             except Exception as estafeta_err:
                 logger.warning("Aviso ao auto-provisionar perfil de estafeta: %s", estafeta_err)
-
-        if tipo_solicitado == CustomUser.TipoUtilizador.CLIENTE:
-            garantir_morada_cliente_padrao(user)
 
         # Gravação dos consentimentos obrigatórios
         PerfilConsentimento.objects.update_or_create(
@@ -1255,6 +1241,7 @@ class EmailRegisterView(APIView):
                 "redirect_url": _get_portal_redirect_url(user),
                 "tokens": tokens,
                 "perfil": UtilizadorResumoSerializer(user).data,
+                "conformidade_perfil": avaliar_conformidade_perfil(user),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -1369,6 +1356,7 @@ class GoogleAuthView(APIView):
                     "mensagem": _("Autenticado com sucesso via Google."),
                     "tokens": tokens,
                     "perfil": UtilizadorResumoSerializer(user).data,
+                    "conformidade_perfil": _conformidade_segura(user),
                 },
                 status=status.HTTP_200_OK,
             )
@@ -1464,12 +1452,8 @@ class EmailPasswordLoginView(APIView):
 
             if user.tipo_utilizador == CustomUser.TipoUtilizador.ESTAFETA and not hasattr(user, "perfil_estafeta"):
                 try:
-                    from apps.logistics.models import Estafeta
-                    Estafeta.objects.create(
-                        utilizador=user,
-                        tipo_veiculo=Estafeta.TipoVeiculo.MOTA,
-                        status_onboarding=Estafeta.StatusOnboarding.APROVADO,
-                    )
+                    with transaction.atomic():
+                        criar_perfil_estafeta_pendente(user)
                 except Exception as e_err:
                     logger.warning("Aviso ao auto-provisionar perfil de estafeta no login: %s", e_err)
 
@@ -1510,6 +1494,7 @@ class EmailPasswordLoginView(APIView):
                     "redirect_url": _get_portal_redirect_url(user),
                     "tokens": tokens,
                     "perfil": perfil_data,
+                    "conformidade_perfil": _conformidade_segura(user),
                 },
                 status=status.HTTP_200_OK,
             )
@@ -1685,8 +1670,6 @@ class MoradaViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return Morada.objects.none()
-        if not Morada.objects.filter(utilizador=user).exists():
-            garantir_morada_cliente_padrao(user)
         return Morada.objects.filter(utilizador=user).order_by("-id")
 
     def perform_create(self, serializer):
@@ -1713,8 +1696,6 @@ class CustomerProfileView(APIView):
                 "localizacao_segundo_plano": False,
             },
         )
-        if not Morada.objects.filter(utilizador=user).exists():
-            garantir_morada_cliente_padrao(user)
         moradas = MoradaSerializer(
             Morada.objects.filter(utilizador=user).order_by("-id"),
             many=True,
@@ -1730,6 +1711,7 @@ class CustomerProfileView(APIView):
                 },
                 "moradas": moradas,
                 "tem_senha_definida": user.has_usable_password(),
+                "conformidade_perfil": _conformidade_segura(user),
             },
             status=status.HTTP_200_OK,
         )
@@ -1799,6 +1781,20 @@ class CustomerProfileView(APIView):
             user.data_nascimento = dob
             campos_update.append("data_nascimento")
 
+        if "nif" in dados:
+            raw_nif = (dados.get("nif") or "").strip()
+            if raw_nif:
+                nif_ok, nif_val = normalizar_e_validar_nif_angola(raw_nif)
+                if not nif_ok:
+                    return Response(
+                        {"erro": "nif_invalido", "campo": "nif", "detalhe": nif_val},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                user.nif = nif_val
+            else:
+                user.nif = ""
+            campos_update.append("nif")
+
         if campos_update:
             user.save(update_fields=campos_update)
 
@@ -1823,12 +1819,26 @@ class CustomerProfileView(APIView):
                     "marketing": consentimento.marketing,
                     "localizacao_segundo_plano": consentimento.localizacao_segundo_plano,
                 },
+                "conformidade_perfil": _conformidade_segura(user),
             },
             status=status.HTTP_200_OK,
         )
 
     def put(self, request: Request) -> Response:
         return self.patch(request)
+
+
+class ProfileComplianceView(APIView):
+    """
+    `GET /api/v1/auth/profile-compliance/`
+    Devolve a percentagem de preenchimento dos dados legais obrigatórios (Angola), itens em falta,
+    estado de verificação e limitações ativas do utilizador autenticado.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request: Request) -> Response:
+        return Response(avaliar_conformidade_perfil(request.user), status=status.HTTP_200_OK)
 
 
 class ChangePasswordView(APIView):

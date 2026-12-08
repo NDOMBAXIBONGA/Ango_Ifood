@@ -51,6 +51,14 @@ class Estafeta(gis_models.Model):
         PENDENTE = "PENDENTE", _("Pendente")
         APROVADO = "APROVADO", _("Aprovado")
 
+    class StatusVerificacao(models.TextChoices):
+        """Estado da verificação documental legal (KYC Angola)."""
+
+        INCOMPLETO = "INCOMPLETO", _("Dados Incompletos")
+        EM_ANALISE = "EM_ANALISE", _("Em Análise")
+        APROVADO = "APROVADO", _("Aprovado")
+        REJEITADO = "REJEITADO", _("Correção Solicitada")
+
     # Secção 11: Identificador único universal (UUID v4) do estafeta
     id = models.UUIDField(
         primary_key=True,
@@ -88,7 +96,7 @@ class Estafeta(gis_models.Model):
     )
 
     # RN-082: URL da foto/PDF da carta de condução
-    carta_conducao_url = models.URLField(
+    carta_conducao_url = models.CharField(
         max_length=500,
         blank=True,
         default="",
@@ -97,7 +105,7 @@ class Estafeta(gis_models.Model):
     )
 
     # RN-082: URL do documento/seguro/registo do veículo armazenado de forma segura
-    documentos_veiculo_url = models.URLField(
+    documentos_veiculo_url = models.CharField(
         max_length=500,
         blank=True,
         default="",
@@ -109,7 +117,7 @@ class Estafeta(gis_models.Model):
     marca_modelo_veiculo = models.CharField(
         max_length=100,
         blank=True,
-        default="Haojue 125",
+        default="",
         verbose_name=_("Marca e Modelo da Viatura"),
         help_text=_("Marca, cilindrada e modelo da viatura do estafeta."),
     )
@@ -117,7 +125,7 @@ class Estafeta(gis_models.Model):
     matricula_veiculo = models.CharField(
         max_length=30,
         blank=True,
-        default="LD-00-00-AA",
+        default="",
         verbose_name=_("Matrícula da Viatura"),
         help_text=_("Chapa de matrícula oficial da viatura (ex.: LD-44-99-AF)."),
     )
@@ -134,7 +142,7 @@ class Estafeta(gis_models.Model):
     banco_nome = models.CharField(
         max_length=100,
         blank=True,
-        default="Banco Angolano de Investimentos (BAI)",
+        default="",
         verbose_name=_("Banco para Repasses"),
         help_text=_("Instituição bancária angolana para liquidação de repasses."),
     )
@@ -149,7 +157,7 @@ class Estafeta(gis_models.Model):
     iban = models.CharField(
         max_length=50,
         blank=True,
-        default="AO06.0040.0000.0000.0000.0000.0",
+        default="",
         verbose_name=_("IBAN"),
         help_text=_("IBAN angolano (AO06...) para transferências e saques da carteira."),
     )
@@ -217,6 +225,48 @@ class Estafeta(gis_models.Model):
             "Secção 11 / RN-146 / RN-148: Saldo financeiro do estafeta em unidades mínimas inteiras (Cêntimos/Kwanza)."
         ),
     )
+
+    # ===== Conformidade Legal Angola (KYC Lei 5/20, Código de Estrada, Seguro Obrigatório ARSEG) =====
+    numero_bi = models.CharField(max_length=30, blank=True, default="", verbose_name=_("N.º BI / Cartão Residente"))
+    bi_frente_url = models.CharField(max_length=500, blank=True, default="", verbose_name=_("BI — Frente"))
+    bi_verso_url = models.CharField(max_length=500, blank=True, default="", verbose_name=_("BI — Verso"))
+    selfie_verificacao_url = models.CharField(
+        max_length=500, blank=True, default="", verbose_name=_("Selfie de Verificação com BI")
+    )
+    provincia = models.CharField(max_length=60, blank=True, default="", verbose_name=_("Província de Residência"))
+    municipio = models.CharField(max_length=80, blank=True, default="", verbose_name=_("Município de Residência"))
+    morada_residencia = models.CharField(
+        max_length=255, blank=True, default="", verbose_name=_("Morada de Residência (Bairro / Rua)")
+    )
+    carta_conducao_validade = models.DateField(null=True, blank=True, verbose_name=_("Validade da Carta de Condução"))
+    livrete_url = models.CharField(
+        max_length=500, blank=True, default="", verbose_name=_("Livrete / Registo de Propriedade")
+    )
+    seguro_apolice = models.CharField(max_length=60, blank=True, default="", verbose_name=_("N.º Apólice de Seguro"))
+    seguro_seguradora = models.CharField(max_length=100, blank=True, default="", verbose_name=_("Seguradora"))
+    seguro_validade = models.DateField(null=True, blank=True, verbose_name=_("Validade do Seguro Obrigatório"))
+    seguro_url = models.CharField(max_length=500, blank=True, default="", verbose_name=_("Comprovativo do Seguro"))
+    titular_conta = models.CharField(max_length=150, blank=True, default="", verbose_name=_("Titular da Conta"))
+    contrato_aceite_em = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Contrato de Prestação de Serviços Aceite Em")
+    )
+    status_verificacao = models.CharField(
+        max_length=15,
+        choices=StatusVerificacao.choices,
+        default=StatusVerificacao.INCOMPLETO,
+        db_index=True,
+        verbose_name=_("Estado da Verificação Legal"),
+    )
+    motivo_rejeicao = models.TextField(blank=True, default="", verbose_name=_("Motivo da Correção Solicitada"))
+    verificado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="estafetas_verificados",
+        verbose_name=_("Verificado Por"),
+    )
+    verificado_em = models.DateTimeField(null=True, blank=True, verbose_name=_("Verificado Em"))
 
     class Meta:
         db_table = "logistics_estafeta"

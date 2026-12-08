@@ -8,7 +8,7 @@ Valida toda a cadeia ponta a ponta:
 """
 from __future__ import annotations
 
-from datetime import time
+from datetime import date, time
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -21,7 +21,7 @@ from django.test import TransactionTestCase
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.accounts.models import Morada
+from apps.accounts.models import Morada, PerfilConsentimento
 from apps.catalog.models import CategoriaItem, HorarioFuncionamento, ItemMenu, ParceiroLoja
 from apps.finance.models import LivroRazaoLedger
 from apps.logistics.models import Entrega, Estafeta
@@ -42,7 +42,13 @@ class EndToEndDeliveryLifecycleTest(TransactionTestCase):
             telemovel="+244923100001",
             password="Password123!",
             nome="Cliente E2E",
+            data_nascimento=date(1995, 5, 15),
             tipo_utilizador="CLIENTE",
+        )
+        PerfilConsentimento.objects.create(
+            utilizador=self.cliente,
+            termos_utilizacao=True,
+            politica_privacidade=True,
         )
         self.morada = Morada.objects.create(
             utilizador=self.cliente,

@@ -109,6 +109,12 @@ class CheckoutViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
+        if not getattr(utilizador, "is_staff", False) and not getattr(utilizador, "is_superuser", False):
+            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
+            conf_cli = avaliar_conformidade_perfil(utilizador)
+            if not conf_cli["aprovado_operacao"]:
+                return resposta_bloqueio_conformidade(conf_cli, "finalizar encomendas")
+
         # Mantém registo do carrinho ativo do utilizador em cache Redis (para limpeza posterior no /confirm/)
         chave_carrinho_ativo = self._construir_chave_carrinho_ativo(utilizador.id)
         cache.set(
@@ -208,6 +214,12 @@ class CheckoutViewSet(viewsets.GenericViewSet):
                 },
                 status=status.HTTP_401_UNAUTHORIZED,
             )
+
+        if not getattr(utilizador, "is_staff", False) and not getattr(utilizador, "is_superuser", False):
+            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
+            conf_cli = avaliar_conformidade_perfil(utilizador)
+            if not conf_cli["aprovado_operacao"]:
+                return resposta_bloqueio_conformidade(conf_cli, "confirmar encomendas")
 
         # 1. Validação da cotação na cache Redis (TTL de 15 minutos - RN-043)
         try:
@@ -892,6 +904,12 @@ class PartnerOrderViewSet(viewsets.ViewSet):
     @transaction.atomic
     def accept_order(self, request: Request, pk: str | None = None) -> Response:
         loja = self._resolver_loja(request)
+        if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE and not getattr(request.user, "is_staff", False):
+            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
+            return resposta_bloqueio_conformidade(
+                avaliar_conformidade_perfil(request.user),
+                "aceitar e despachar pedidos",
+            )
         pedido = get_object_or_404(Pedido, pk=pk, loja=loja)
 
         raw_tempo = request.data.get("tempo_preparacao_minutos", 25)
@@ -963,6 +981,12 @@ class PartnerOrderViewSet(viewsets.ViewSet):
     @transaction.atomic
     def mark_ready(self, request: Request, pk: str | None = None) -> Response:
         loja = self._resolver_loja(request)
+        if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE and not getattr(request.user, "is_staff", False):
+            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
+            return resposta_bloqueio_conformidade(
+                avaliar_conformidade_perfil(request.user),
+                "despachar pedidos",
+            )
         pedido = get_object_or_404(Pedido, pk=pk, loja=loja)
 
         if pedido.estado not in (

@@ -195,6 +195,15 @@ class CustomUser(AbstractUser):
         help_text=_("RN-003: Data de nascimento do utilizador para validação de elegibilidade/idade."),
     )
 
+    # AGT (DP 292/18): NIF opcional do cliente para emissão de fatura nominativa
+    nif = models.CharField(
+        max_length=30,
+        blank=True,
+        default="",
+        verbose_name=_("NIF (Opcional para Fatura AGT)"),
+        help_text=_("NIF opcional do cliente para faturas nominativas (AGT)."),
+    )
+
     # RN-003, RN-008: Timestamp imutável do momento de registo da conta para auditoria
     data_criacao = models.DateTimeField(
         auto_now_add=True,
@@ -397,6 +406,16 @@ class Morada(gis_models.Model):
         help_text=_(
             "RN-005: Instruções específicas para o estafeta (ex.: código da campainha, deixar na receção)."
         ),
+    )
+
+    # Localização administrativa angolana (Província / Município)
+    provincia = models.CharField(max_length=60, blank=True, default="", verbose_name=_("Província"))
+    municipio = models.CharField(max_length=80, blank=True, default="", verbose_name=_("Município / Bairro"))
+
+    # Indica se a morada foi criada automaticamente pelo sistema (não confirmada pelo cliente)
+    is_placeholder = models.BooleanField(
+        default=False,
+        verbose_name=_("Morada Provisória (Não Confirmada)"),
     )
 
     class Meta:
