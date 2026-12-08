@@ -298,13 +298,9 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
 
           <div class="card mb-3">
-            <h3 style="margin:0 0 10px;font-weight:800;">🔐 Segurança & Palavra-passe</h3>
-            <form id="change-pw-form" class="grid-2">
-              ${data.tem_senha_definida ? `<input id="pw-atual" type="password" class="input" placeholder="Palavra-passe atual *" required />` : ''}
-              <input id="pw-nova" type="password" class="input" placeholder="Nova palavra-passe (mín. 6)" minlength="6" required />
-              <input id="pw-conf" type="password" class="input" placeholder="Confirmar nova palavra-passe" minlength="6" required />
-              <button type="submit" class="btn btn-secondary">Alterar Senha</button>
-            </form>
+            <h3 style="margin:0 0 6px;font-weight:800;">🔐 Segurança & Palavra-passe</h3>
+            <p class="text-xs text-muted mb-3">Por segurança, enviamos um link único para o seu e-mail para redefinir a sua palavra-passe.</p>
+            <button type="button" id="btn-customer-reset-pw-link" class="btn btn-secondary">📧 Enviar E-mail para Redefinir Senha</button>
           </div>
 
           <div class="card flex justify-between items-center flex-wrap gap-2">
@@ -340,23 +336,16 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
 
-        document.getElementById('change-pw-form')?.addEventListener('submit', async (e) => {
-          e.preventDefault();
-          const novaSenha = document.getElementById('pw-nova').value;
-          const confSenha = document.getElementById('pw-conf').value;
-          if (novaSenha !== confSenha) {
-            window.UI.toast('As novas palavras-passe não coincidem.', 'warning');
-            return;
-          }
+        document.getElementById('btn-customer-reset-pw-link')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
           try {
-            await window.API.post('/api/v1/auth/change-password/', {
-              senha_atual: document.getElementById('pw-atual')?.value || '',
-              nova_senha: novaSenha,
-            });
-            window.UI.toast('Palavra-passe atualizada!', 'success');
-            loadProfile();
+            const res = await window.API.post('/api/v1/auth/password-reset/send-link/', {});
+            window.UI.toast(res?.mensagem || 'E-mail de redefinição enviado!', 'success', 6000);
           } catch (err) {
             window.UI.toast(err.message, 'error');
+          } finally {
+            btn.disabled = false;
           }
         });
 

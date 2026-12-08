@@ -187,6 +187,16 @@ def auth_register_view(request: HttpRequest) -> HttpResponse:
     )
 
 
+def auth_reset_password_link_view(request: HttpRequest) -> HttpResponse:
+    return _render_portal(
+        request,
+        "web_portal/auth/reset_password_link.html",
+        theme="theme-customer",
+        extra_context={"active_nav": "login"},
+        allow_during_maintenance=True,
+    )
+
+
 def auth_role_select_view(request: HttpRequest) -> HttpResponse:
     user = getattr(request, "user", None)
     if not (user and getattr(user, "is_authenticated", False)):

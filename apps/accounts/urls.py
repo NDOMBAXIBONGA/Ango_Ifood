@@ -14,8 +14,10 @@ from apps.accounts.views import (
     GoogleAuthView,
     MoradaViewSet,
     PasswordResetConfirmView,
+    PasswordResetLinkConfirmView,
     ProfileComplianceView,
     RequestOTPView,
+    RequestPasswordResetLinkView,
     VerifyOTPView,
 )
 
@@ -38,6 +40,8 @@ urlpatterns = [
     path("login/", EmailPasswordLoginView.as_view(), name="login"),
     path("email/login/", EmailPasswordLoginView.as_view(), name="email_login_alias"),
     path("password-reset/confirm/", PasswordResetConfirmView.as_view(), name="password_reset_confirm"),
+    path("password-reset/send-link/", RequestPasswordResetLinkView.as_view(), name="password_reset_send_link"),
+    path("password-reset/confirm-link/", PasswordResetLinkConfirmView.as_view(), name="password_reset_confirm_link"),
 
     # Fluxo Passwordless por Telemóvel / SMS
     path("request-otp/", RequestOTPView.as_view(), name="request_otp"),

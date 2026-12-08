@@ -1914,6 +1914,128 @@ class ChangePasswordView(APIView):
         )
 
 
+class RequestPasswordResetLinkView(APIView):
+    """
+    `POST /api/v1/auth/password-reset/send-link/`
+    Envia um e-mail com link seguro para o utilizador autenticado redefinir a palavra-passe.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request: Request) -> Response:
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+
+        user: CustomUser = request.user
+        email = (getattr(user, "email", "") or "").strip().lower()
+        if not email:
+            return Response(
+                {
+                    "erro": "email_obrigatorio",
+                    "detalhe": _("Adicione um endereço de e-mail válido ao seu perfil antes de solicitar a redefinição."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        reset_url = request.build_absolute_uri(f"/redefinir-senha/?uid={uid}&token={token}")
+        if "onrender.com" in reset_url and reset_url.startswith("http://"):
+            reset_url = reset_url.replace("http://", "https://", 1)
+
+        brevo = BrevoEmailService()
+        assunto = "Redefinição de Palavra-passe — Ango_Ifood"
+        html_body = (
+            f"<p>Olá <strong>{user.nome or 'Utilizador'}</strong>,</p>"
+            f"<p>Recebemos um pedido para alterar a palavra-passe da sua conta.</p>"
+            f"<p><a href='{reset_url}' style='display:inline-block;padding:12px 20px;background:#EA1D2C;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;'>Redefinir Palavra-passe</a></p>"
+            f"<p>Ou copie este link: <br/>{reset_url}</p>"
+            f"<p>Se não solicitou esta alteração, ignore este e-mail.</p>"
+        )
+        enviado = False
+        try:
+            res_envio = brevo.send_transactional_email(
+                to_email=email,
+                to_name=user.nome or email,
+                subject=assunto,
+                html_content=html_body,
+            )
+            enviado = bool(res_envio.get("sucesso") or res_envio.get("ok"))
+        except Exception as mail_err:
+            logger.warning("Aviso ao enviar link de redefinição de senha para %s: %s", email, mail_err)
+
+        return Response(
+            {
+                "sucesso": True,
+                "email": email,
+                "enviado_por_email": enviado,
+                "mensagem": _(f"Enviámos um link para redefinir a palavra-passe para {email}."),
+                **({"reset_link_preview": reset_url} if not enviado and settings.DEBUG else {}),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class PasswordResetLinkConfirmView(APIView):
+    """
+    `POST /api/v1/auth/password-reset/confirm-link/`
+    Valida `uid` + `token` do link enviado por e-mail e define a nova palavra-passe.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    @transaction.atomic
+    def post(self, request: Request) -> Response:
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils.encoding import force_str
+        from django.utils.http import urlsafe_base64_decode
+
+        uid = str(request.data.get("uid") or "").strip()
+        token = str(request.data.get("token") or "").strip()
+        nova_senha = str(request.data.get("nova_senha") or "")
+        confirmar = str(request.data.get("confirmar_senha") or "")
+
+        if not uid or not token:
+            return Response(
+                {"erro": "link_invalido", "detalhe": _("Link de redefinição inválido ou incompleto.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(nova_senha) < 6:
+            return Response(
+                {"erro": "senha_curta", "detalhe": _("A nova palavra-passe deve ter pelo menos 6 caracteres.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if confirmar and nova_senha != confirmar:
+            return Response(
+                {"erro": "senhas_diferentes", "detalhe": _("As palavras-passe não coincidem.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            user_id = force_str(urlsafe_base64_decode(uid))
+            user = CustomUser.objects.get(pk=user_id)
+        except Exception:
+            return Response(
+                {"erro": "utilizador_invalido", "detalhe": _("Link inválido ou expirado.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not default_token_generator.check_token(user, token):
+            return Response(
+                {"erro": "token_expirado", "detalhe": _("Este link já expirou ou já foi utilizado. Solicite um novo no seu perfil.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user.set_password(nova_senha)
+        user.save(update_fields=["password"])
+        return Response(
+            {"sucesso": True, "mensagem": _("Palavra-passe redefinida com sucesso! Já pode iniciar sessão.")},
+            status=status.HTTP_200_OK,
+        )
+
+
 class RoleAwareTokenRefreshView(APIView):
     """
     Endpoint: `POST /api/v1/auth/token/refresh/`

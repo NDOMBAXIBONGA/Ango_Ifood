@@ -18,6 +18,7 @@ urlpatterns = [
     # Autenticação & Papéis
     path("entrar/", views.auth_login_view, name="auth-login"),
     path("registar/", views.auth_register_view, name="auth-register"),
+    path("redefinir-senha/", views.auth_reset_password_link_view, name="auth-reset-password-link"),
     path("escolher-papel/", views.auth_role_select_view, name="auth-role-select"),
 
     # Portal do Cliente

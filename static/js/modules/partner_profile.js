@@ -149,6 +149,19 @@
       }
     };
 
+    document.getElementById('btn-partner-reset-pw-link')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const res = await window.API.post('/api/v1/auth/password-reset/send-link/', {});
+        window.UI.toast(res?.mensagem || 'E-mail de redefinição enviado!', 'success', 6000);
+      } catch (err) {
+        window.UI.toast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     document.getElementById('btn-partner-logout').onclick = () => window.Auth.logout('/');
   });
 })();
