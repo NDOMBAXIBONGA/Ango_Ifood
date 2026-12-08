@@ -212,11 +212,19 @@ window.Compliance = (() => {
       cachedData = data;
       lastFetchMs = Date.now();
       renderBanner(data);
-      if (sessionStorage.getItem('ango_just_registered') === '1') {
+      const justReg = sessionStorage.getItem('ango_just_registered') === '1';
+      const promptKey = `ango_compliance_prompted_${data.papel || 'USER'}`;
+      const alreadyPrompted = sessionStorage.getItem(promptKey) === '1';
+      if (justReg) {
         sessionStorage.removeItem('ango_just_registered');
-        if (!data.aprovado_operacao) {
-          setTimeout(() => showPostRegistrationModal(data), 350);
-        }
+      }
+      if (
+        !data.aprovado_operacao
+        && data.estado_verificacao !== 'EM_ANALISE'
+        && (justReg || (!alreadyPrompted && (data.papel === 'PARCEIRO' || data.papel === 'ESTAFETA')))
+      ) {
+        sessionStorage.setItem(promptKey, '1');
+        setTimeout(() => showPostRegistrationModal(data), 350);
       }
       return data;
     } catch {
