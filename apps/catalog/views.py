@@ -1803,33 +1803,54 @@ class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
                 status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             )
 
-        diretorio_upload = os.path.join(settings.BASE_DIR, "media", "uploads", "vitrine")
-        os.makedirs(diretorio_upload, exist_ok=True)
-
-        nome_seguro = f"{uuid.uuid4().hex[:12]}_{int(timezone.now().timestamp())}{ext}"
-        caminho_final = os.path.join(diretorio_upload, nome_seguro)
-
-        # Escrita em fluxo fragmentado (chunks de 64KB) para manter o consumo de RAM estritamente inferior a 10MB
-        with open(caminho_final, "wb+") as destino:
-            for chunk in arquivo.chunks(65536):
-                destino.write(chunk)
-
-        url_relativa = f"/media/uploads/vitrine/{nome_seguro}"
-        url_absoluta = request.build_absolute_uri(url_relativa)
-        if "onrender.com" in url_absoluta and url_absoluta.startswith("http://"):
-            url_absoluta = url_absoluta.replace("http://", "https://", 1)
-        elif not url_absoluta.startswith("http"):
-            url_absoluta = f"https://ango-ifood.onrender.com{url_relativa}"
-
-        # Persistência estruturada em modelo dedicado MidiaLoja (PostgreSQL bytea para itens <= 8MB)
-        # e sincronização controlada por `destino` sem poluir a galeria pública com fotos de pratos ou alvarás
         destino_midia = str(request.data.get("destino") or "catalogo").strip().lower()
+
+        if getattr(settings, "USE_CLOUDFLARE_R2", False):
+            from django.core.files.storage import default_storage
+            from core.storage_backends import gerar_caminho_r2
+
+            pasta_r2 = {
+                "logo": "restaurantes/logos",
+                "banner": "restaurantes/banners",
+                "galeria": "restaurantes/galeria",
+                "alvara": "restaurantes/documentos",
+                "licenca_sanitaria": "restaurantes/documentos",
+                "representante_bi": "restaurantes/documentos",
+                "comprovativo_iban": "restaurantes/documentos",
+            }.get(destino_midia, "produtos")
+            chave_r2 = gerar_caminho_r2(pasta_r2, f"upload{ext}")
+            caminho_salvo = default_storage.save(chave_r2, arquivo)
+            url_absoluta = default_storage.url(caminho_salvo)
+            url_relativa = url_absoluta
+            nome_seguro = os.path.basename(caminho_salvo)
+            caminho_final = None
+        else:
+            diretorio_upload = os.path.join(settings.BASE_DIR, "media", "uploads", "vitrine")
+            os.makedirs(diretorio_upload, exist_ok=True)
+
+            nome_seguro = f"{uuid.uuid4().hex[:12]}_{int(timezone.now().timestamp())}{ext}"
+            caminho_final = os.path.join(diretorio_upload, nome_seguro)
+
+            # Escrita em fluxo fragmentado (chunks de 64KB) para manter o consumo de RAM estritamente inferior a 10MB
+            with open(caminho_final, "wb+") as destino:
+                for chunk in arquivo.chunks(65536):
+                    destino.write(chunk)
+
+            url_relativa = f"/media/uploads/vitrine/{nome_seguro}"
+            url_absoluta = request.build_absolute_uri(url_relativa)
+            if "onrender.com" in url_absoluta and url_absoluta.startswith("http://"):
+                url_absoluta = url_absoluta.replace("http://", "https://", 1)
+            elif not url_absoluta.startswith("http"):
+                url_absoluta = f"https://ango-ifood.onrender.com{url_relativa}"
+
+        # Persistência estruturada em modelo dedicado MidiaLoja (PostgreSQL bytea para itens <= 8MB em modo local)
+        # e sincronização controlada por `destino` sem poluir a galeria pública com fotos de pratos ou alvarás
         try:
             if loja:
-                # 1. Guarda na tabela dedicada MidiaLoja (backup binário apenas para ficheiros <= 8MB para proteger o worker)
+                # 1. Guarda na tabela dedicada MidiaLoja (backup binário apenas para ficheiros locais <= 8MB)
                 conteudo_binario = None
-                tamanho_real = os.path.getsize(caminho_final)
-                if tamanho_real <= 8 * 1024 * 1024:
+                tamanho_real = os.path.getsize(caminho_final) if caminho_final else tamanho_arquivo
+                if caminho_final and tamanho_real <= 8 * 1024 * 1024:
                     with open(caminho_final, "rb") as f_bin:
                         conteudo_binario = f_bin.read()
 

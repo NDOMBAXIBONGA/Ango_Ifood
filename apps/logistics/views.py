@@ -1126,15 +1126,23 @@ class CourierDocumentUploadView(APIView):
         if ext not in {".jpg", ".jpeg", ".png", ".webp", ".pdf"}:
             ext = ".pdf" if "pdf" in ct else ".jpg"
 
-        diretorio = os.path.join(settings.BASE_DIR, "media", "uploads", "estafetas")
-        os.makedirs(diretorio, exist_ok=True)
-        nome_seguro = f"{estafeta.id.hex[:8]}_{destino}_{uuid.uuid4().hex[:8]}{ext}"
-        caminho = os.path.join(diretorio, nome_seguro)
-        with open(caminho, "wb+") as f_out:
-            for chunk in arquivo.chunks(65536):
-                f_out.write(chunk)
+        if getattr(settings, "USE_CLOUDFLARE_R2", False):
+            from django.core.files.storage import default_storage
+            from core.storage_backends import gerar_caminho_r2
 
-        url_rel = f"/media/uploads/estafetas/{nome_seguro}"
+            chave_r2 = gerar_caminho_r2(f"estafetas/documentos/{destino}", f"{estafeta.id.hex[:8]}{ext}")
+            caminho_salvo = default_storage.save(chave_r2, arquivo)
+            url_rel = default_storage.url(caminho_salvo)
+        else:
+            diretorio = os.path.join(settings.BASE_DIR, "media", "uploads", "estafetas")
+            os.makedirs(diretorio, exist_ok=True)
+            nome_seguro = f"{estafeta.id.hex[:8]}_{destino}_{uuid.uuid4().hex[:8]}{ext}"
+            caminho = os.path.join(diretorio, nome_seguro)
+            with open(caminho, "wb+") as f_out:
+                for chunk in arquivo.chunks(65536):
+                    f_out.write(chunk)
+
+            url_rel = f"/media/uploads/estafetas/{nome_seguro}"
         campo_modelo = self.DESTINOS_VALIDOS[destino]
         setattr(estafeta, campo_modelo, url_rel)
         estafeta.save(update_fields=[campo_modelo])

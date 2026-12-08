@@ -16,6 +16,7 @@ from apps.accounts.views import RoleAwareTokenRefreshView
 from apps.catalog.urls import partner_router as partner_catalog_router
 from apps.logistics.views import CalcularFreteView
 from apps.support.bootstrap_views import system_bootstrap_api_view
+from core.storage_views import R2PresignedUploadView
 
 
 def health_check(request):
@@ -276,7 +277,8 @@ urlpatterns = [
     # Endpoints de Logística, Entregas e Verificação de PIN (RN-094 a RN-097)
     path("api/v1/logistics/", include("apps.logistics.urls", namespace="logistics")),
     path("api/entregas/calcular-frete/", CalcularFreteView.as_view(), name="entregas-calcular-frete"),
-    # Bootstrap Unificado do Sistema & Server-Driven UI (100% Controlo Remoto)
+    # Upload direto via Presigned URL (Cloudflare R2)
+    path("api/v1/storage/presigned-url/", R2PresignedUploadView.as_view(), name="r2-presigned-url"),
     path("api/v1/system/bootstrap/", system_bootstrap_api_view, name="system-bootstrap"),
     path("api/system/bootstrap/", system_bootstrap_api_view, name="system-bootstrap-alias"),
     # Endpoints de Administração e Dashboard Operacional de KPIs (Secção 10 e Secção 8.1)
