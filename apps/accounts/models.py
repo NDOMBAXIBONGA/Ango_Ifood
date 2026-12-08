@@ -665,3 +665,25 @@ class RegistoOTPEmail(models.Model):
     def __str__(self) -> str:
         verif = " [VERIFICADO]" if self.is_verificado else ""
         return f"OTP E-mail: {self.email} (Tentativas: {self.tentativas_restantes}){verif}"
+
+
+class HistoricoSenha(models.Model):
+    """
+    Registo histórico de hashes de palavra-passe por utilizador para impedir
+    a reutilização de senhas já utilizadas anteriormente.
+    """
+
+    utilizador = models.ForeignKey(
+        CustomUser,
+        on_delete=models.CASCADE,
+        related_name="historico_senhas",
+        verbose_name=_("Utilizador"),
+    )
+    password_hash = models.CharField(max_length=255, verbose_name=_("Hash da Palavra-passe"))
+    criado_em = models.DateTimeField(auto_now_add=True, verbose_name=_("Registado Em"))
+
+    class Meta:
+        db_table = "accounts_historico_senha"
+        verbose_name = _("Histórico de Palavra-passe")
+        verbose_name_plural = _("Históricos de Palavras-passe")
+        ordering = ["-criado_em"]

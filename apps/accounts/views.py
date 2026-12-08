@@ -32,6 +32,7 @@ from apps.accounts.compliance import avaliar_conformidade_perfil
 from apps.accounts.validators_ao import normalizar_e_validar_nif_angola
 from apps.accounts.models import (
     CustomUser,
+    HistoricoSenha,
     Morada,
     PerfilConsentimento,
     RegistoOTP,
@@ -152,6 +153,35 @@ def garantir_morada_cliente_padrao(user: CustomUser) -> Morada | None:
     except Exception as morada_err:
         logger.warning("Aviso ao obter morada do cliente: %s", morada_err)
         return None
+
+
+def registar_senha_no_historico(user: CustomUser) -> None:
+    """Guarda o hash atual da palavra-passe no histórico do utilizador."""
+    if user.has_usable_password() and user.password:
+        if not HistoricoSenha.objects.filter(utilizador=user, password_hash=user.password).exists():
+            HistoricoSenha.objects.create(utilizador=user, password_hash=user.password)
+
+
+def verificar_e_atualizar_senha(user: CustomUser, nova_senha: str) -> str | None:
+    """
+    Garante que `nova_senha` nunca foi usada antes (nem é a atual).
+    Retorna `None` se atualizada com sucesso, ou mensagem de erro se reutilizada.
+    """
+    from django.contrib.auth.hashers import check_password
+
+    if user.has_usable_password() and user.password:
+        if check_password(nova_senha, user.password):
+            return _("Esta palavra-passe já foi utilizada anteriormente. Por segurança, escolha uma palavra-passe diferente.")
+        registar_senha_no_historico(user)
+
+    for reg in HistoricoSenha.objects.filter(utilizador=user).only("password_hash"):
+        if check_password(nova_senha, reg.password_hash):
+            return _("Esta palavra-passe já foi utilizada anteriormente. Por segurança, escolha uma palavra-passe diferente.")
+
+    user.set_password(nova_senha)
+    user.save(update_fields=["password"])
+    HistoricoSenha.objects.create(utilizador=user, password_hash=user.password)
+    return None
 
 
 def _conformidade_segura(user: CustomUser) -> dict | None:
@@ -1634,7 +1664,12 @@ class PasswordResetConfirmView(APIView):
                 )
 
             with transaction.atomic():
-                user.set_password(nova_senha)
+                erro_hist = verificar_e_atualizar_senha(user, nova_senha)
+                if erro_hist:
+                    return Response(
+                        {"erro": "senha_ja_utilizada", "detalhe": erro_hist},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
                 if user.estado == CustomUser.EstadoConta.PENDENTE:
                     user.estado = CustomUser.EstadoConta.ATIVO
                     user.is_active = True
@@ -1902,8 +1937,12 @@ class ChangePasswordView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        user.set_password(nova_senha)
-        user.save(update_fields=["password"])
+        erro_hist = verificar_e_atualizar_senha(user, nova_senha)
+        if erro_hist:
+            return Response(
+                {"erro": "senha_ja_utilizada", "detalhe": erro_hist},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         return Response(
             {
@@ -2028,8 +2067,12 @@ class PasswordResetLinkConfirmView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user.set_password(nova_senha)
-        user.save(update_fields=["password"])
+        erro_hist = verificar_e_atualizar_senha(user, nova_senha)
+        if erro_hist:
+            return Response(
+                {"erro": "senha_ja_utilizada", "detalhe": erro_hist},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
             {"sucesso": True, "mensagem": _("Palavra-passe redefinida com sucesso! Já pode iniciar sessão.")},
             status=status.HTTP_200_OK,

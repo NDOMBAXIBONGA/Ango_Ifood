@@ -309,3 +309,50 @@ class ConformidadeAcessoLimitadoTest(TestCase):
             format="json",
         )
         self.assertEqual(onl_ok.status_code, 200, onl_ok.content)
+
+
+class HistoricoSenhaNaoReutilizavelTest(TestCase):
+    def test_nao_permite_reutilizar_senhas_anteriores(self) -> None:
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+
+        user = User.objects.create_user(
+            email="seguranca.senha@angoifood.ao",
+            telemovel="+244923888777",
+            nome="Seguranca Teste",
+            password="SenhaInicial123!",
+            tipo_utilizador="PARCEIRO",
+        )
+        api = APIClient()
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+
+        # 1. Tentar redefinir para a mesma senha atual -> bloqueado (400 senha_ja_utilizada)
+        tok1 = default_token_generator.make_token(user)
+        r_same = api.post(
+            "/api/v1/auth/password-reset/confirm-link/",
+            {"uid": uid, "token": tok1, "nova_senha": "SenhaInicial123!", "confirmar_senha": "SenhaInicial123!"},
+            format="json",
+        )
+        self.assertEqual(r_same.status_code, 400)
+        self.assertEqual(r_same.data["erro"], "senha_ja_utilizada")
+
+        # 2. Redefinir para uma senha nova -> sucesso (200)
+        tok2 = default_token_generator.make_token(user)
+        r_new = api.post(
+            "/api/v1/auth/password-reset/confirm-link/",
+            {"uid": uid, "token": tok2, "nova_senha": "NovaSenha456!", "confirmar_senha": "NovaSenha456!"},
+            format="json",
+        )
+        self.assertEqual(r_new.status_code, 200)
+
+        # 3. Tentar voltar para a primeira senha -> bloqueado (400 senha_ja_utilizada)
+        user.refresh_from_db()
+        tok3 = default_token_generator.make_token(user)
+        r_reuse = api.post(
+            "/api/v1/auth/password-reset/confirm-link/",
+            {"uid": uid, "token": tok3, "nova_senha": "SenhaInicial123!", "confirmar_senha": "SenhaInicial123!"},
+            format="json",
+        )
+        self.assertEqual(r_reuse.status_code, 400)
+        self.assertEqual(r_reuse.data["erro"], "senha_ja_utilizada")
