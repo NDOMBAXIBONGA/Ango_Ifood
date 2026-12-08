@@ -27,10 +27,18 @@
       document.getElementById('cms-tagline').value = home.resumo_conceito || home.tagline || '';
       document.getElementById('cms-logo-url').value = home.logo_url || '';
       document.getElementById('cms-banner-url').value = home.hero_imagem_url || home.banner_url || '';
+      const vidEl = document.getElementById('cms-video-url');
+      if (vidEl) vidEl.value = home.hero_video_url || '';
+      const corEl = document.getElementById('cms-cor-destaque');
+      if (corEl) corEl.value = home.cor_destaque_hex || '#E11D48';
       document.getElementById('cms-aviso').value = home.aviso_destaque || '';
 
+      const titHistEl = document.getElementById('cms-titulo-historia');
+      if (titHistEl) titHistEl.value = sobre.titulo_historia || '';
       document.getElementById('cms-historia').value = sobre.historia_restaurante || sobre.historia || '';
       document.getElementById('cms-origem').value = sobre.origem_pratos || '';
+      const filEl = document.getElementById('cms-filosofia');
+      if (filEl) filEl.value = sobre.filosofia_equipa || '';
       document.getElementById('cms-chef-nome').value = sobre.chef_nome || '';
       document.getElementById('cms-chef-bio').value = sobre.chef_biografia || '';
       document.getElementById('cms-anos').value = sobre.anos_experiencia || '';
@@ -41,16 +49,29 @@
       document.getElementById('cms-reservas-ativas').checked = home.aceita_reservas !== false && resCfg.aceita_reservas !== false;
       document.getElementById('cms-reservas-capacidade').value = resCfg.capacidade_maxima_pessoas || resCfg.capacidade_maxima || 20;
       document.getElementById('cms-reservas-notas').value = resCfg.politica_reserva || resCfg.instrucoes || '';
+      const resHorEl = document.getElementById('cms-reservas-horarios');
+      if (resHorEl) {
+        resHorEl.value = Array.isArray(resCfg.horarios_disponiveis)
+          ? resCfg.horarios_disponiveis.join(', ')
+          : '12:30, 19:30, 20:30';
+      }
 
       document.getElementById('cms-morada').value = loc.morada_completa || loc.morada || state.morada_texto || '';
       document.getElementById('cms-contacto').value = loc.telefone_principal || loc.telemovel || loc.contacto || state.contacto || '';
       document.getElementById('cms-whatsapp').value = loc.whatsapp || '';
       document.getElementById('cms-email').value = loc.email_contacto || '';
+      const refEl = document.getElementById('cms-referencia');
+      if (refEl) refEl.value = loc.ponto_referencia || '';
+      const igEl = document.getElementById('cms-instagram');
+      if (igEl) igEl.value = loc.instagram || '';
+      const fbEl = document.getElementById('cms-facebook');
+      if (fbEl) fbEl.value = loc.facebook || '';
       if (loc.latitude && loc.longitude) {
         coords = { lat: Number(loc.latitude), lng: Number(loc.longitude) };
         updateCoordsText();
       }
 
+      renderGallery();
       renderReservations();
       renderMessages();
     } catch (err) {
@@ -181,12 +202,49 @@
     });
   }
 
+  function renderGallery() {
+    const host = document.getElementById('cms-galeria-list');
+    if (!host) return;
+    const galeria = state.vitrine?.sobre_nos?.galeria_midia || [];
+    if (!galeria.length) {
+      host.innerHTML = '<div class="text-xs text-muted">Sem itens na galeria ainda.</div>';
+      return;
+    }
+    host.innerHTML = galeria.map((g, idx) => `
+      <div class="card" style="padding:8px;">
+        ${g.tipo === 'video'
+          ? `<video controls style="width:100%;height:120px;border-radius:8px;background:#000;"><source src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(g.url))}" /></video>`
+          : `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(g.url))}" style="width:100%;height:120px;object-fit:cover;border-radius:8px;" />`}
+        <div class="flex justify-between items-center mt-2 gap-1">
+          <span class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${window.UI.escapeHtml(g.legenda || 'Mídia')}</span>
+          <button type="button" class="btn btn-danger btn-sm" data-del-gal="${idx}">✕</button>
+        </div>
+      </div>
+    `).join('');
+    host.querySelectorAll('[data-del-gal]').forEach((btn) => {
+      btn.onclick = async () => {
+        const idx = Number(btn.getAttribute('data-del-gal'));
+        const nextGal = galeria.filter((_, i) => i !== idx);
+        state.vitrine = state.vitrine || {};
+        state.vitrine.sobre_nos = state.vitrine.sobre_nos || {};
+        state.vitrine.sobre_nos.galeria_midia = nextGal;
+        renderGallery();
+        await saveAllCms();
+      };
+    });
+  }
+
   async function saveAllCms() {
     const prev = state.vitrine || {};
     const bannerUrl = document.getElementById('cms-banner-url').value.trim();
+    const videoUrl = document.getElementById('cms-video-url')?.value.trim() || '';
+    const corHex = document.getElementById('cms-cor-destaque')?.value || '#E11D48';
     const aceitaRes = document.getElementById('cms-reservas-ativas').checked;
     const historiaVal = document.getElementById('cms-historia').value.trim();
     const diffsRaw = document.getElementById('cms-diferenciais').value;
+    const horariosRaw = document.getElementById('cms-reservas-horarios')?.value || '12:30, 19:30, 20:30';
+    const horariosLista = horariosRaw.split(',').map((h) => h.trim()).filter(Boolean);
+
     const vitrine = {
       ...prev,
       identidade_home: {
@@ -197,18 +255,21 @@
         logo_url: document.getElementById('cms-logo-url').value.trim(),
         hero_imagem_url: bannerUrl,
         banner_url: bannerUrl,
+        hero_video_url: videoUrl,
+        cor_destaque_hex: corHex,
         aviso_destaque: document.getElementById('cms-aviso').value.trim(),
         aceita_reservas: aceitaRes,
       },
       sobre_nos: {
         ...(prev.sobre_nos || {}),
+        titulo_historia: document.getElementById('cms-titulo-historia')?.value.trim() || '',
         historia_restaurante: historiaVal,
         historia: historiaVal,
         origem_pratos: document.getElementById('cms-origem').value.trim(),
+        filosofia_equipa: document.getElementById('cms-filosofia')?.value.trim() || diffsRaw.trim(),
         chef_nome: document.getElementById('cms-chef-nome').value.trim(),
         chef_biografia: document.getElementById('cms-chef-bio').value.trim(),
         anos_experiencia: document.getElementById('cms-anos').value.trim(),
-        filosofia_equipa: diffsRaw.trim(),
         diferenciais: diffsRaw.split(',').map((s) => s.trim()).filter(Boolean),
       },
       config_reservas: {
@@ -218,6 +279,7 @@
         capacidade_maxima: Number(document.getElementById('cms-reservas-capacidade').value || 20),
         politica_reserva: document.getElementById('cms-reservas-notas').value.trim(),
         instrucoes: document.getElementById('cms-reservas-notas').value.trim(),
+        horarios_disponiveis: horariosLista.length ? horariosLista : ['12:30', '19:30', '20:30'],
       },
       localizacao_contacto: {
         ...(prev.localizacao_contacto || {}),
@@ -227,6 +289,9 @@
         telemovel: document.getElementById('cms-contacto').value.trim(),
         whatsapp: document.getElementById('cms-whatsapp').value.trim(),
         email_contacto: document.getElementById('cms-email').value.trim(),
+        ponto_referencia: document.getElementById('cms-referencia')?.value.trim() || '',
+        instagram: document.getElementById('cms-instagram')?.value.trim() || '',
+        facebook: document.getElementById('cms-facebook')?.value.trim() || '',
         latitude: coords.lat,
         longitude: coords.lng,
       },
@@ -247,13 +312,19 @@
     const f = document.getElementById(fileInputId)?.files?.[0];
     if (!f) return;
     try {
-      const compressed = await window.API.compressImageFile(f);
+      const processed = f.type.startsWith('image/') ? await window.API.compressImageFile(f) : f;
       const fd = new FormData();
-      fd.append('arquivo', compressed);
+      fd.append('arquivo', processed);
       fd.append('destino', destino);
       const res = await window.API.post('/api/v1/partner/store/upload/', fd, { isMultipart: true });
-      document.getElementById(urlInputId).value = res.url || '';
-      window.UI.toast('Imagem enviada!', 'success');
+      if (urlInputId) {
+        const inp = document.getElementById(urlInputId);
+        if (inp) inp.value = res.url || '';
+      }
+      window.UI.toast(destino === 'galeria' ? 'Item adicionado à galeria!' : 'Mídia enviada!', 'success');
+      if (destino === 'galeria') {
+        await loadCms();
+      }
     } catch (err) {
       window.UI.toast(err.message, 'error');
     }
@@ -273,6 +344,8 @@
     });
     document.getElementById('cms-logo-file').onchange = () => handleFileUpload('cms-logo-file', 'cms-logo-url', 'logo');
     document.getElementById('cms-banner-file').onchange = () => handleFileUpload('cms-banner-file', 'cms-banner-url', 'banner');
+    document.getElementById('cms-video-file')?.addEventListener('change', () => handleFileUpload('cms-video-file', 'cms-video-url', 'banner'));
+    document.getElementById('cms-galeria-file')?.addEventListener('change', () => handleFileUpload('cms-galeria-file', null, 'galeria'));
     document.getElementById('btn-cms-save-all').onclick = saveAllCms;
   });
 })();
