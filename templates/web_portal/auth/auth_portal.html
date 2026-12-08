@@ -29,7 +29,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="auth-viewport" id="auth-portal-root" data-initial-mode="{{ initial_auth_mode|default:'login' }}">
+<div class="auth-viewport" id="auth-portal-root" data-initial-mode="{{ initial_auth_mode|default:'login' }}" data-google-client-id="{{ google_client_id|default:'' }}">
   <div class="auth-split">
     <!-- Coluna Esquerda (Desktop): Brand Showcase com Transição em Tempo Real -->
     <aside class="auth-brand-panel" aria-label="Sobre o Ango_Ifood">
@@ -212,6 +212,15 @@
                 Entrar na Conta
               </button>
             </form>
+
+            <div id="google-login-section" class="hidden mt-3">
+              <div style="display:flex;align-items:center;gap:10px;margin:12px 0;color:var(--text-muted);font-size:0.8rem;">
+                <span style="flex:1;height:1px;background:var(--border-color,#e2e8f0);"></span>
+                <span>ou</span>
+                <span style="flex:1;height:1px;background:var(--border-color,#e2e8f0);"></span>
+              </div>
+              <div id="google-signin-login-btn" style="display:flex;justify-content:center;"></div>
+            </div>
 
             <div class="auth-divider">ou</div>
 
@@ -505,6 +514,15 @@
               <button type="button" id="btn-reg-next" class="btn btn-primary btn-lg w-full">
                 Continuar como Cliente →
               </button>
+
+              <div id="google-register-section" class="hidden mt-3">
+                <div style="display:flex;align-items:center;gap:10px;margin:12px 0;color:var(--text-muted);font-size:0.8rem;">
+                  <span style="flex:1;height:1px;background:var(--border-color,#e2e8f0);"></span>
+                  <span>ou criar conta rápida</span>
+                  <span style="flex:1;height:1px;background:var(--border-color,#e2e8f0);"></span>
+                </div>
+                <div id="google-signin-register-btn" style="display:flex;justify-content:center;"></div>
+              </div>
             </div>
 
             <!-- PASSO 2: DATA NASCIMENTO, SENHA, CONFIRMAÇÃO & RGPD -->
@@ -653,5 +671,8 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/modules/auth_flow.js' %}?v=13"></script>
+{% if google_client_id %}
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+{% endif %}
+<script src="{% static 'js/modules/auth_flow.js' %}?v=14"></script>
 {% endblock %}

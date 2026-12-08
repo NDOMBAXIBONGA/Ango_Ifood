@@ -1485,11 +1485,25 @@
   window.handleGoogleCredentialResponse = async (response) => {
     if (!response || !response.credential) return;
     const alertBox = document.getElementById('auth-inline-alert');
+    const regView = document.getElementById('view-register');
+    const isRegisterMode = regView && !regView.classList.contains('hidden');
+    const selectedRoleCard = document.querySelector('.role-card.is-selected');
+    const tipoUtilizador = isRegisterMode
+      ? (selectedRoleCard?.getAttribute('data-role-card') || 'CLIENTE')
+      : 'CLIENTE';
     try {
       const res = await window.API.post('/api/v1/auth/google/', {
         id_token: response.credential,
+        tipo_utilizador: tipoUtilizador,
       }, { skipAuth: true });
-      await completeSessionAndRedirect(res, 'Autenticado com Google!');
+      if (res?.is_new_user) {
+        try { sessionStorage.setItem('ango_just_registered', '1'); } catch {}
+      }
+      await completeSessionAndRedirect(
+        res,
+        res?.is_new_user ? 'Conta criada com Google!' : 'Autenticado com Google!',
+        { ignoreNext: Boolean(res?.is_new_user), fallbackRole: tipoUtilizador }
+      );
     } catch (err) {
       const msg = err?.data?.detalhe || err.message || 'Falha na autenticação Google.';
       if (alertBox) {
@@ -1500,11 +1514,57 @@
     }
   };
 
+  function initGoogleSignIn() {
+    const root = document.getElementById('auth-portal-root');
+    const clientId = (root?.getAttribute('data-google-client-id') || '').trim();
+    if (!clientId) return;
+
+    const tryInit = (attempt = 0) => {
+      if (!window.google?.accounts?.id) {
+        if (attempt < 25) setTimeout(() => tryInit(attempt + 1), 200);
+        return;
+      }
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: window.handleGoogleCredentialResponse,
+        auto_select: false,
+      });
+
+      const loginSec = document.getElementById('google-login-section');
+      const loginBtn = document.getElementById('google-signin-login-btn');
+      if (loginSec && loginBtn) {
+        loginSec.classList.remove('hidden');
+        window.google.accounts.id.renderButton(loginBtn, {
+          theme: 'outline',
+          size: 'large',
+          text: 'signin_with',
+          shape: 'rectangular',
+          width: 320,
+        });
+      }
+
+      const regSec = document.getElementById('google-register-section');
+      const regBtn = document.getElementById('google-signin-register-btn');
+      if (regSec && regBtn) {
+        regSec.classList.remove('hidden');
+        window.google.accounts.id.renderButton(regBtn, {
+          theme: 'outline',
+          size: 'large',
+          text: 'signup_with',
+          shape: 'rectangular',
+          width: 320,
+        });
+      }
+    };
+    tryInit(0);
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     initSpaModeSwitcher();
     initSessionBanner('already-auth-banner');
     initLoginPage();
     initRegisterPage();
     initRoleSelectPage();
+    initGoogleSignIn();
   });
 })();

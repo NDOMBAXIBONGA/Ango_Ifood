@@ -1300,6 +1300,16 @@ class GoogleAuthView(APIView):
             )
 
         payload = google_response.json()
+        expected_client_id = getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "")
+        if expected_client_id and payload.get("aud") != expected_client_id:
+            return Response(
+                {
+                    "erro": "token_audiencia_invalida",
+                    "detalhe": _("O token Google não pertence a esta aplicação."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         email = payload.get("email")
         if not email:
             return Response(
@@ -1312,8 +1322,16 @@ class GoogleAuthView(APIView):
 
         email_normalizado = email.strip().lower()
         nome = payload.get("name") or payload.get("given_name") or email_normalizado.split("@")[0]
+        raw_tipo = str(request.data.get("tipo_utilizador") or CustomUser.TipoUtilizador.CLIENTE).strip().upper()
+        if raw_tipo not in (
+            CustomUser.TipoUtilizador.CLIENTE,
+            CustomUser.TipoUtilizador.PARCEIRO,
+            CustomUser.TipoUtilizador.ESTAFETA,
+        ):
+            raw_tipo = CustomUser.TipoUtilizador.CLIENTE
 
         # Procura ou cria o utilizador
+        is_new_user = False
         try:
             with transaction.atomic():
                 user = CustomUser.objects.filter(email=email_normalizado).first()
@@ -1327,11 +1345,17 @@ class GoogleAuthView(APIView):
                             status=status.HTTP_403_FORBIDDEN,
                         )
                 else:
+                    is_new_user = True
                     user = CustomUser.objects.create_user(
                         email=email_normalizado,
                         nome=nome,
+                        tipo_utilizador=raw_tipo,
                         estado=CustomUser.EstadoConta.ATIVO,
                     )
+                    if raw_tipo == CustomUser.TipoUtilizador.PARCEIRO:
+                        garantir_loja_parceiro_ativa(user)
+                    elif raw_tipo == CustomUser.TipoUtilizador.ESTAFETA:
+                        criar_perfil_estafeta_pendente(user)
                     # Cria os consentimentos obrigatórios
                     PerfilConsentimento.objects.get_or_create(
                         utilizador=user,
@@ -1353,7 +1377,9 @@ class GoogleAuthView(APIView):
             logger.info("Autenticação Google bem-sucedida para o e-mail: %s", user.email)
             return Response(
                 {
-                    "mensagem": _("Autenticado com sucesso via Google."),
+                    "mensagem": _("Conta criada com Google!" if is_new_user else "Autenticado com sucesso via Google."),
+                    "is_new_user": is_new_user,
+                    "redirect_url": _get_portal_redirect_url(user),
                     "tokens": tokens,
                     "perfil": UtilizadorResumoSerializer(user).data,
                     "conformidade_perfil": _conformidade_segura(user),

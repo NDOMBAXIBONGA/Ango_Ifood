@@ -164,7 +164,11 @@ def auth_login_view(request: HttpRequest) -> HttpResponse:
         request,
         "web_portal/auth/auth_portal.html",
         theme="theme-customer",
-        extra_context={"active_nav": "login", "initial_auth_mode": "login"},
+        extra_context={
+            "active_nav": "login",
+            "initial_auth_mode": "login",
+            "google_client_id": getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", ""),
+        },
         allow_during_maintenance=True,
     )
 
@@ -174,7 +178,11 @@ def auth_register_view(request: HttpRequest) -> HttpResponse:
         request,
         "web_portal/auth/auth_portal.html",
         theme="theme-customer",
-        extra_context={"active_nav": "register", "initial_auth_mode": "register"},
+        extra_context={
+            "active_nav": "register",
+            "initial_auth_mode": "register",
+            "google_client_id": getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", ""),
+        },
         allow_during_maintenance=True,
     )
 
