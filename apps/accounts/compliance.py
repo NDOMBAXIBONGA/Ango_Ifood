@@ -66,6 +66,7 @@ def _montar_resultado(
     completo = ok_count == len(itens)
 
     if exige_aprovacao_admin:
+        aprovado_operacao = bool(completo and aprovado_operacao)
         if aprovado_operacao and status_verificacao_modelo in (None, "", ESTADO_APROVADO):
             estado = ESTADO_APROVADO
         elif aprovado_operacao:
