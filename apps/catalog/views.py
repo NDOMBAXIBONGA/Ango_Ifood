@@ -633,12 +633,25 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         """
         limpar_artigos_estaticos_seed()
 
+        from apps.accounts.compliance import is_kyc_angola_ativo
+
         loja = get_object_or_404(
-            ParceiroLoja.objects.exclude(
-                estado__in=[ParceiroLoja.EstadoLoja.SUSPENSO, ParceiroLoja.EstadoLoja.PENDENTE]
-            ),
+            ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO),
             pk=pk,
         )
+        if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE and is_kyc_angola_ativo():
+            user = getattr(request, "user", None)
+            is_owner_or_staff = bool(
+                user
+                and getattr(user, "is_authenticated", False)
+                and (
+                    getattr(user, "is_staff", False)
+                    or getattr(user, "is_superuser", False)
+                    or loja.proprietario_id == user.id
+                )
+            )
+            if not is_owner_or_staff:
+                raise Http404("Loja não encontrada.")
 
         prefetch_itens = Prefetch(
             "itens_categoria",
