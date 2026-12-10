@@ -537,10 +537,22 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             ).distinct()
 
         provincia_filtro = (request.query_params.get("provincia") or "").strip()
+        if not provincia_filtro and getattr(request, "user", None) and request.user.is_authenticated:
+            from apps.accounts.models import Morada
+            morada_cli = (
+                Morada.objects.filter(utilizador=request.user, is_placeholder=False)
+                .exclude(provincia="")
+                .order_by("-id")
+                .first()
+            )
+            if morada_cli:
+                provincia_filtro = morada_cli.provincia.strip()
+
         if provincia_filtro:
             qs = qs.filter(
-                Q(morada_texto__icontains=provincia_filtro)
-                | Q(dados_bancarios__vitrine_cms__localizacao_contacto__morada_completa__icontains=provincia_filtro)
+                Q(provincia__iexact=provincia_filtro)
+                | Q(provincia="", morada_texto__icontains=provincia_filtro)
+                | Q(provincia="", dados_bancarios__vitrine_cms__localizacao_contacto__morada_completa__icontains=provincia_filtro)
             ).distinct()
 
         if avaliacao_min is not None:
