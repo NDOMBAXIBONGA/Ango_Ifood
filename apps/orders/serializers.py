@@ -141,6 +141,27 @@ class CheckoutConfirmInputSerializer(serializers.Serializer):
         max_length=100,
         help_text=_("Alias compatível para 'metodo_pagamento_id'."),
     )
+    latitude = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        required=False,
+        allow_null=True,
+        help_text=_("Latitude exata do ponto de entrega selecionada no mapa interativo."),
+    )
+    longitude = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        required=False,
+        allow_null=True,
+        help_text=_("Longitude exata do ponto de entrega selecionada no mapa interativo."),
+    )
+    endereco_referencia = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=255,
+        default="",
+        help_text=_("Ponto de referência ou instrução de endereço digitada pelo cliente."),
+    )
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         # 1. Resolução de `id_cotacao`

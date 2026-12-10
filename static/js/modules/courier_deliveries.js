@@ -95,16 +95,26 @@
     const cliTel = document.getElementById('act-client-tel-btn');
     if (cliTel) cliTel.href = cli.telemovel ? `tel:${cli.telemovel}` : '#';
 
-    // Navegação externa (Google Maps / Waze)
-    const dest = (stage === 'aCaminhoLoja' || stage === 'naLoja')
-      ? { lat: loja.latitude || -8.8368, lng: loja.longitude || 13.2343 }
-      : { lat: cli.latitude || -8.8147, lng: cli.longitude || 13.2343 };
-    const pref = window.CourierGPS.getProfile()?.navegador_padrao || 'GOOGLE_MAPS';
-    const navBtn = document.getElementById('btn-external-nav');
-    if (navBtn) {
-      navBtn.href = pref === 'WAZE'
-        ? `https://waze.com/ul?ll=${dest.lat},${dest.lng}&navigate=yes`
-        : `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}`;
+    // Navegação externa gratuita (Google Maps + Waze Universal Links)
+    const isGoingToStore = (stage === 'aCaminhoLoja' || stage === 'naLoja');
+    const rawLat = isGoingToStore ? loja.latitude : cli.latitude;
+    const rawLng = isGoingToStore ? loja.longitude : cli.longitude;
+    const hasCoords = rawLat !== null && rawLat !== undefined && rawLng !== null && rawLng !== undefined
+      && Number.isFinite(Number(rawLat)) && Number.isFinite(Number(rawLng));
+
+    const navWrap = document.getElementById('courier-gps-nav-buttons');
+    const gmapsBtn = document.getElementById('btn-nav-gmaps');
+    const wazeBtn = document.getElementById('btn-nav-waze');
+    if (navWrap && gmapsBtn && wazeBtn) {
+      if (hasCoords) {
+        const destLat = Number(rawLat).toFixed(6);
+        const destLng = Number(rawLng).toFixed(6);
+        gmapsBtn.href = `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}&travelmode=driving`;
+        wazeBtn.href = `https://waze.com/ul?ll=${destLat},${destLng}&navigate=yes`;
+        navWrap.classList.remove('hidden');
+      } else {
+        navWrap.classList.add('hidden');
+      }
     }
 
     // Itens & Financeiro

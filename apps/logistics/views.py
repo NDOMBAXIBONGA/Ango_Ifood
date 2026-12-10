@@ -831,22 +831,25 @@ def _serializar_corrida_ativa(entrega: Entrega, estafeta: Estafeta) -> dict[str,
     lng_loja = float(loja.geolocalizacao.x) if loja and loja.geolocalizacao else 13.2343
 
     morada_cliente_obj = cliente.moradas.order_by("-id").first() if cliente and hasattr(cliente, "moradas") else None
-    lat_cliente = (
-        float(morada_cliente_obj.geolocalizacao.y)
-        if morada_cliente_obj and morada_cliente_obj.geolocalizacao
-        else -8.8147
-    )
-    lng_cliente = (
-        float(morada_cliente_obj.geolocalizacao.x)
-        if morada_cliente_obj and morada_cliente_obj.geolocalizacao
-        else 13.2343
-    )
+    if pedido and pedido.latitude is not None and pedido.longitude is not None:
+        lat_cliente = float(pedido.latitude)
+        lng_cliente = float(pedido.longitude)
+    elif morada_cliente_obj and morada_cliente_obj.geolocalizacao:
+        lat_cliente = float(morada_cliente_obj.geolocalizacao.y)
+        lng_cliente = float(morada_cliente_obj.geolocalizacao.x)
+    else:
+        lat_cliente = None
+        lng_cliente = None
     morada_entrega_texto = (
         getattr(pedido, "morada_entrega_texto", "")
         or (morada_cliente_obj.texto_endereco if morada_cliente_obj else "")
         or "Rua Rainha Ginga, Ingombota, Luanda"
     )
-    referencia_cliente = morada_cliente_obj.referencia if morada_cliente_obj else "Próximo à Marginal de Luanda"
+    referencia_cliente = (
+        (getattr(pedido, "endereco_referencia", "") or "").strip()
+        or (morada_cliente_obj.referencia if morada_cliente_obj else "")
+        or "Próximo à Marginal de Luanda"
+    )
     andar_porta_cliente = morada_cliente_obj.andar_porta if morada_cliente_obj else "R/C"
     instrucoes_cliente = (
         getattr(pedido, "instrucoes_entrega", "")
@@ -1832,16 +1835,15 @@ class CourierTripsListView(APIView):
 
             moradas_cli = list(cliente.moradas.all()) if cliente and hasattr(cliente, "moradas") else []
             morada_cliente_obj = max(moradas_cli, key=lambda m: str(m.id)) if moradas_cli else None
-            lat_cliente = (
-                float(morada_cliente_obj.geolocalizacao.y)
-                if morada_cliente_obj and morada_cliente_obj.geolocalizacao
-                else -8.8147
-            )
-            lng_cliente = (
-                float(morada_cliente_obj.geolocalizacao.x)
-                if morada_cliente_obj and morada_cliente_obj.geolocalizacao
-                else 13.2343
-            )
+            if p.latitude is not None and p.longitude is not None:
+                lat_cliente = float(p.latitude)
+                lng_cliente = float(p.longitude)
+            elif morada_cliente_obj and morada_cliente_obj.geolocalizacao:
+                lat_cliente = float(morada_cliente_obj.geolocalizacao.y)
+                lng_cliente = float(morada_cliente_obj.geolocalizacao.x)
+            else:
+                lat_cliente = -8.8147
+                lng_cliente = 13.2343
             morada_entrega_texto = (
                 getattr(p, "morada_entrega_texto", "")
                 or (morada_cliente_obj.texto_endereco if morada_cliente_obj else "")

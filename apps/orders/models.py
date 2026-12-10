@@ -243,6 +243,31 @@ class Pedido(models.Model):
         help_text=_("RN-043: Data e hora limite até à qual os valores cotados são garantidos antes de expiração."),
     )
 
+    # Geolocalização exata do ponto de entrega capturada no checkout (pino arrastável / GPS)
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        verbose_name=_("Latitude de Entrega"),
+        help_text=_("Coordenada GPS de latitude exata do ponto de entrega escolhida pelo cliente no mapa."),
+    )
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        verbose_name=_("Longitude de Entrega"),
+        help_text=_("Coordenada GPS de longitude exata do ponto de entrega escolhida pelo cliente no mapa."),
+    )
+    endereco_referencia = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        verbose_name=_("Ponto de Referência / Endereço"),
+        help_text=_("Descrição ou ponto de referência adicional fornecido pelo cliente no checkout."),
+    )
+
     # Secção 11: Carimbo temporal de criação do pedido
     data_criacao = models.DateTimeField(
         auto_now_add=True,

@@ -33,9 +33,12 @@
           <span class="badge badge-primary" id="act-order-code">#PEDIDO</span>
           <strong class="ml-2" id="act-stage-label">A Caminho da Loja</strong>
         </div>
-        <div class="flex gap-2 items-center">
+        <div class="flex gap-2 items-center" style="flex-wrap:wrap;">
           <span class="badge badge-neutral" id="act-eta-badge">— km • ~ — min</span>
-          <a id="btn-external-nav" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🧭 Abrir GPS Externo</a>
+          <div id="courier-gps-nav-buttons" class="flex gap-2 items-center hidden" style="flex-wrap:wrap;">
+            <a id="btn-nav-gmaps" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🗺️ Abrir rota no Google Maps</a>
+            <a id="btn-nav-waze" href="#" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">🚗 Abrir rota no Waze</a>
+          </div>
         </div>
       </div>
 
@@ -91,5 +94,5 @@
 {% endblock %}
 
 {% block courier_js %}
-<script src="{% static 'js/modules/courier_deliveries.js' %}?v=15"></script>
+<script src="{% static 'js/modules/courier_deliveries.js' %}?v=16"></script>
 {% endblock %}

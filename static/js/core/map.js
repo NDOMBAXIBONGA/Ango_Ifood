@@ -28,6 +28,54 @@ window.MapHelper = (() => {
     return map;
   }
 
+  /**
+   * Cria um mapa interativo Mobile-First com pino arrastável (draggable: true)
+   * e clique no mapa para capturar coordenadas exatas (latitude, longitude).
+   */
+  function createDraggablePinMap(containerId, options = {}) {
+    const lat = Number.isFinite(Number(options.lat)) ? Number(options.lat) : -8.8368;
+    const lng = Number.isFinite(Number(options.lng)) ? Number(options.lng) : 13.2343;
+    const zoom = options.zoom || 15;
+    const onMove = typeof options.onMove === 'function' ? options.onMove : () => {};
+
+    const map = createMap(containerId, lat, lng, zoom);
+    if (!map) return null;
+
+    const marker = L.marker([lat, lng], {
+      draggable: true,
+      autoPan: true,
+    }).addTo(map);
+
+    const emitPosition = (latLng) => {
+      const roundedLat = Number(latLng.lat.toFixed(6));
+      const roundedLng = Number(latLng.lng.toFixed(6));
+      onMove(roundedLat, roundedLng);
+    };
+
+    marker.on('dragend', () => {
+      emitPosition(marker.getLatLng());
+    });
+
+    map.on('click', (e) => {
+      marker.setLatLng(e.latlng);
+      emitPosition(e.latlng);
+    });
+
+    const setPosition = (newLat, newLng, newZoom) => {
+      const latNum = Number(newLat);
+      const lngNum = Number(newLng);
+      if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
+      marker.setLatLng([latNum, lngNum]);
+      map.setView([latNum, lngNum], newZoom || Math.max(map.getZoom(), 16), { animate: true });
+      emitPosition({ lat: latNum, lng: lngNum });
+    };
+
+    // Emite posição inicial para sincronizar inputs ocultos
+    emitPosition({ lat, lng });
+
+    return { map, marker, setPosition };
+  }
+
   function divIcon(emoji, bg = '#EA1D2C', size = 36) {
     return L.divIcon({
       className: 'custom-map-pin',
@@ -64,5 +112,5 @@ window.MapHelper = (() => {
     return fallbackPoints;
   }
 
-  return { isAvailable, createMap, divIcon, fetchOsrmRoute, decodeRoutePoints };
+  return { isAvailable, createMap, createDraggablePinMap, divIcon, fetchOsrmRoute, decodeRoutePoints };
 })();

@@ -14,6 +14,22 @@ document.addEventListener('DOMContentLoaded', () => {
   let cupaoCodigo = '';
   let metodoPagamento = 'CARTEIRA_DIGITAL';
   let ttlTimer = null;
+  let deliveryLat = null;
+  let deliveryLng = null;
+  let enderecoReferencia = '';
+  let pinMapController = null;
+
+  function resolveInitialCoords(moradaObj) {
+    if (moradaObj && moradaObj.latitude != null && moradaObj.longitude != null) {
+      return { lat: Number(moradaObj.latitude), lng: Number(moradaObj.longitude) };
+    }
+    const storedLat = parseFloat(localStorage.getItem('ango_user_lat') || '');
+    const storedLng = parseFloat(localStorage.getItem('ango_user_lng') || '');
+    if (Number.isFinite(storedLat) && Number.isFinite(storedLng)) {
+      return { lat: storedLat, lng: storedLng };
+    }
+    return { lat: -8.8368, lng: 13.2343 };
+  }
 
   async function initCheckout() {
     if (!window.Auth.requireAuth({ reason: 'Inicie sessão para finalizar a sua encomenda.' })) return;
@@ -36,7 +52,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const savedAddrId = localStorage.getItem('ango_active_address_id');
       const matchedMorada = savedAddrId ? moradas.find((m) => String(m.id) === String(savedAddrId)) : null;
-      selectedMoradaId = matchedMorada ? matchedMorada.id : (moradas[0]?.id || null);
+      const activeMorada = matchedMorada || moradas[0] || null;
+      selectedMoradaId = activeMorada ? activeMorada.id : null;
+      const initCoords = resolveInitialCoords(activeMorada);
+      deliveryLat = initCoords.lat;
+      deliveryLng = initCoords.lng;
       window.addEventListener('beforeunload', () => clearInterval(ttlTimer));
       await refreshPreview();
     } catch (err) {
@@ -116,6 +136,24 @@ document.addEventListener('DOMContentLoaded', () => {
               </select>
             `}
             <div class="text-xs text-muted mt-1">${window.UI.escapeHtml(preview.morada_texto || '')}</div>
+
+            <!-- Mapa Interativo com Pino Arrastável (Custo Zero - CARTO Voyager) -->
+            <div class="mt-3" style="border-top:1px solid var(--border);padding-top:12px;">
+              <div class="flex justify-between items-center gap-2 mb-2" style="flex-wrap:wrap;">
+                <span class="text-xs font-bold">📌 Ajuste o pino exato da entrega no mapa</span>
+                <button type="button" id="chk-use-my-gps" class="btn btn-secondary btn-sm">📍 Usar minha localização atual</button>
+              </div>
+              <div id="checkout-pin-map" style="height:300px;width:100%;border-radius:8px;overflow:hidden;border:1px solid var(--border);"></div>
+              <input type="hidden" name="latitude" id="checkout-latitude" value="${deliveryLat != null ? Number(deliveryLat).toFixed(6) : ''}" />
+              <input type="hidden" name="longitude" id="checkout-longitude" value="${deliveryLng != null ? Number(deliveryLng).toFixed(6) : ''}" />
+              <div class="flex justify-between items-center text-xs text-muted mt-1" style="flex-wrap:wrap;gap:6px;">
+                <span>Arraste o pino ou toque no mapa para definir o ponto exato.</span>
+                <span id="checkout-coords-label" class="font-bold">GPS: ${deliveryLat != null ? Number(deliveryLat).toFixed(6) : '—'}, ${deliveryLng != null ? Number(deliveryLng).toFixed(6) : '—'}</span>
+              </div>
+              <div class="mt-2">
+                <input type="text" id="chk-endereco-ref" class="input" value="${window.UI.escapeHtml(enderecoReferencia)}" placeholder="Ponto de referência (ex.: Portão azul, prédio 3, 2º andar)" maxlength="255" />
+              </div>
+            </div>
           </div>
 
           <!-- Cupão & Gorjeta -->
@@ -192,8 +230,74 @@ document.addEventListener('DOMContentLoaded', () => {
       if (m) {
         localStorage.setItem('ango_active_address_id', String(m.id));
         if (m.texto_endereco) localStorage.setItem('ango_active_address_label', m.texto_endereco);
+        const c = resolveInitialCoords(m);
+        deliveryLat = c.lat;
+        deliveryLng = c.lng;
       }
       refreshPreview();
+    });
+
+    // Inicializa mapa interativo com pino arrastável
+    if (pinMapController && pinMapController.map) {
+      try { pinMapController.map.remove(); } catch (_) {}
+      pinMapController = null;
+    }
+    if (window.MapHelper && typeof window.MapHelper.createDraggablePinMap === 'function') {
+      pinMapController = window.MapHelper.createDraggablePinMap('checkout-pin-map', {
+        lat: deliveryLat ?? -8.8368,
+        lng: deliveryLng ?? 13.2343,
+        zoom: 15,
+        onMove: (lat, lng) => {
+          deliveryLat = lat;
+          deliveryLng = lng;
+          const latEl = document.getElementById('checkout-latitude');
+          const lngEl = document.getElementById('checkout-longitude');
+          const lblEl = document.getElementById('checkout-coords-label');
+          if (latEl) latEl.value = lat.toFixed(6);
+          if (lngEl) lngEl.value = lng.toFixed(6);
+          if (lblEl) lblEl.textContent = `GPS: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        },
+      });
+    }
+
+    document.getElementById('chk-use-my-gps')?.addEventListener('click', () => {
+      const gpsBtn = document.getElementById('chk-use-my-gps');
+      if (!navigator.geolocation) {
+        window.UI.toast('O seu navegador não suporta geolocalização GPS.', 'warning');
+        return;
+      }
+      gpsBtn.disabled = true;
+      gpsBtn.textContent = '📡 A localizar...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          deliveryLat = lat;
+          deliveryLng = lng;
+          localStorage.setItem('ango_user_lat', String(lat));
+          localStorage.setItem('ango_user_lng', String(lng));
+          if (pinMapController) {
+            pinMapController.setPosition(lat, lng, 17);
+          }
+          gpsBtn.disabled = false;
+          gpsBtn.textContent = '📍 Usar minha localização atual';
+          window.UI.toast('Localização GPS atualizada no mapa!', 'success');
+        },
+        (err) => {
+          gpsBtn.disabled = false;
+          gpsBtn.textContent = '📍 Usar minha localização atual';
+          let msg = 'Não foi possível obter a sua localização atual.';
+          if (err.code === 1) msg = 'Permissão de localização negada. Ative o GPS no navegador ou arraste o pino manualmente.';
+          else if (err.code === 2) msg = 'Sinal GPS indisponível no momento. Arraste o pino manualmente no mapa.';
+          else if (err.code === 3) msg = 'Tempo limite excedido ao obter o GPS. Tente novamente ou arraste o pino.';
+          window.UI.toast(msg, 'warning');
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    });
+
+    document.getElementById('chk-endereco-ref')?.addEventListener('input', (e) => {
+      enderecoReferencia = e.target.value;
     });
     document.getElementById('chk-apply-coupon')?.addEventListener('click', () => {
       cupaoCodigo = document.getElementById('chk-coupon-input').value.trim().toUpperCase();
@@ -221,10 +325,19 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.disabled = true;
       btn.textContent = 'A processar pedido...';
       try {
-        const res = await window.API.post('/api/v1/orders/checkout/confirm/', {
+        const latInput = document.getElementById('checkout-latitude')?.value;
+        const lngInput = document.getElementById('checkout-longitude')?.value;
+        const refInput = document.getElementById('chk-endereco-ref')?.value || enderecoReferencia || '';
+        const confirmPayload = {
           id_cotacao: preview.id_cotacao,
           metodo_pagamento_id: metodoPagamento,
-        });
+          endereco_referencia: refInput.trim(),
+        };
+        if (latInput && lngInput) {
+          confirmPayload.latitude = Number(latInput).toFixed(6);
+          confirmPayload.longitude = Number(lngInput).toFixed(6);
+        }
+        const res = await window.API.post('/api/v1/orders/checkout/confirm/', confirmPayload);
         window.UI.toast('Pedido enviado com sucesso!', 'success');
         window.refreshCustomerCartBadge();
         const pedId = res?.pedido?.id;

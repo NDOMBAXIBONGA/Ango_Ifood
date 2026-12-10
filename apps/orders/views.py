@@ -262,6 +262,21 @@ class CheckoutViewSet(viewsets.GenericViewSet):
                     )
 
                 # Passo A: Cria o registo na tabela `Pedido` com o estado inicial '1. CRIADO' (Secção 5.1)
+                lat_entrega = serializer.validated_data.get("latitude")
+                lng_entrega = serializer.validated_data.get("longitude")
+                ref_entrega = (serializer.validated_data.get("endereco_referencia") or "").strip()
+
+                if (lat_entrega is None or lng_entrega is None) and cotacao.get("morada_id"):
+                    try:
+                        from decimal import Decimal
+                        from apps.accounts.models import Morada
+                        morada_obj = Morada.objects.filter(id=cotacao["morada_id"]).first()
+                        if morada_obj and morada_obj.geolocalizacao:
+                            lat_entrega = Decimal(f"{float(morada_obj.geolocalizacao.y):.6f}")
+                            lng_entrega = Decimal(f"{float(morada_obj.geolocalizacao.x):.6f}")
+                    except Exception:
+                        pass
+
                 pedido = Pedido(
                     cliente=utilizador,
                     loja_id=cotacao["loja_id"],
@@ -274,6 +289,9 @@ class CheckoutViewSet(viewsets.GenericViewSet):
                     descontos=int(cotacao["descontos"]),
                     total_cobrado=int(cotacao["total_cobrado"]),
                     metodo_pagamento=metodo_pagamento_canonico,
+                    latitude=lat_entrega,
+                    longitude=lng_entrega,
+                    endereco_referencia=ref_entrega,
                 )
                 pedido.full_clean()
                 pedido.save()
