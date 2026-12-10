@@ -19,9 +19,10 @@ window.MapHelper = (() => {
     }
 
     const map = L.map(el).setView([lat, lng], zoom);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap',
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      subdomains: 'abcd',
+      maxZoom: 20,
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
     }).addTo(map);
     setTimeout(() => map.invalidateSize(), 200);
     return map;
