@@ -2426,11 +2426,10 @@ class PublicProductDiscoveryView(APIView):
             )
 
         itens = list(qs[:limit])
-        agora = timezone.now()
         resultados = []
         for item in itens:
             loja = item.loja
-            loja_aberta = bool(loja and loja.esta_aberta_agora(agora)) if loja else True
+            loja_aberta = bool(getattr(loja, "is_aberto", True)) if loja else True
             resultados.append(
                 {
                     "id": str(item.id),
