@@ -672,7 +672,7 @@ def kyc_verification_toggle_view(request: HttpRequest) -> HttpResponse:
     cfg = SystemConfiguration.get_settings()
     novo_estado = not bool(cfg.exigir_kyc_angola)
     cfg.exigir_kyc_angola = novo_estado
-    cfg.save(update_fields=["exigir_kyc_angola"])
+    cfg.save()
 
     record_audit_log(
         request,

@@ -356,3 +356,109 @@ class HistoricoSenhaNaoReutilizavelTest(TestCase):
         )
         self.assertEqual(r_reuse.status_code, 400)
         self.assertEqual(r_reuse.data["erro"], "senha_ja_utilizada")
+
+
+class ToggleKycAngolaTest(TestCase):
+    def test_desativar_kyc_desbloqueia_tudo_e_reativar_volta_a_bloquear(self) -> None:
+        from apps.orders.models import Pedido
+
+        admin = User.objects.create_superuser(
+            telemovel="+244923999111",
+            email="admin.toggle@angoifood.ao",
+            nome="Admin Toggle",
+            password="Password123!",
+        )
+        api = APIClient()
+
+        # Cria Parceiro (PENDENTE) e Estafeta (PENDENTE)
+        r_par = api.post(
+            "/api/v1/auth/complete-registration/",
+            {
+                "nome": "Loja Teste Toggle",
+                "email": "parceiro.toggle@angoifood.ao",
+                "telemovel": "+244923444111",
+                "data_nascimento": "1990-01-01",
+                "password": "Password123!",
+                "tipo_utilizador": "PARCEIRO",
+                "termos_utilizacao": True,
+                "politica_privacidade": True,
+            },
+            format="json",
+        )
+        self.assertEqual(r_par.status_code, 201)
+        tok_par = r_par.data["tokens"]["access"]
+        loja = ParceiroLoja.objects.get(proprietario__email="parceiro.toggle@angoifood.ao")
+
+        r_est = api.post(
+            "/api/v1/auth/complete-registration/",
+            {
+                "nome": "Estafeta Teste Toggle",
+                "email": "estafeta.toggle@angoifood.ao",
+                "telemovel": "+244923444222",
+                "data_nascimento": "1991-01-01",
+                "password": "Password123!",
+                "tipo_utilizador": "ESTAFETA",
+                "termos_utilizacao": True,
+                "politica_privacidade": True,
+            },
+            format="json",
+        )
+        self.assertEqual(r_est.status_code, 201)
+        tok_est = r_est.data["tokens"]["access"]
+
+        cli = User.objects.create_user(
+            email="cli.toggle@angoifood.ao",
+            telemovel="+244923444333",
+            nome="Cliente Toggle",
+            password="Password123!",
+            tipo_utilizador="CLIENTE",
+        )
+        pedido = Pedido.objects.create(
+            cliente=cli,
+            loja=loja,
+            estado=Pedido.EstadoPedido.AGUARDA_PARCEIRO,
+            subtotal=100000,
+            taxa_entrega=50000,
+            taxa_servico=5000,
+            total_cobrado=155000,
+        )
+
+        # 1. Com KYC ATIVO -> Parceiro e Estafeta são bloqueados (403)
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {tok_par}")
+        self.assertEqual(
+            api.post(f"/api/v1/partner/store/orders/{pedido.id}/accept/", {"tempo_preparacao_minutos": 20}, format="json").status_code,
+            403,
+        )
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {tok_est}")
+        self.assertEqual(
+            api.post("/api/v1/logistics/couriers/availability/", {"is_online": True, "latitude": -8.8368, "longitude": 13.2343}, format="json").status_code,
+            403,
+        )
+
+        # 2. Admin DESATIVA KYC -> Parceiro e Estafeta ficam 100% disponíveis
+        self.client.force_login(admin)
+        self.assertEqual(self.client.post("/painel-admin/verificacao/toggle/", {"filtro": "EM_ANALISE"}).status_code, 302)
+
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {tok_par}")
+        self.assertEqual(
+            api.post(f"/api/v1/partner/store/orders/{pedido.id}/accept/", {"tempo_preparacao_minutos": 20}, format="json").status_code,
+            200,
+        )
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {tok_est}")
+        self.assertEqual(
+            api.post("/api/v1/logistics/couriers/availability/", {"is_online": True, "latitude": -8.8368, "longitude": 13.2343}, format="json").status_code,
+            200,
+        )
+        self.assertEqual(api.get("/api/v1/auth/profile-compliance/").data["aprovado_operacao"], True)
+
+        # 3. Admin REATIVA KYC -> Volta a bloquear tudo imediatamente (403)
+        self.assertEqual(self.client.post("/painel-admin/verificacao/toggle/", {"filtro": "EM_ANALISE"}).status_code, 302)
+
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {tok_par}")
+        self.assertEqual(
+            api.post(f"/api/v1/partner/store/orders/{pedido.id}/ready/", {}, format="json").status_code,
+            403,
+        )
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {tok_est}")
+        self.assertEqual(api.get("/api/v1/logistics/trips/available/").status_code, 403)
+        self.assertEqual(api.get("/api/v1/auth/profile-compliance/").data["aprovado_operacao"], False)

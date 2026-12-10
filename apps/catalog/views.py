@@ -468,11 +468,15 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             queryset=CategoriaItem.objects.order_by("ordem_exibicao", "nome"),
         )
 
-        # 4. Elegibilidade de estados: apenas lojas Ativas ou Pausadas (exclui Pendentes e Suspensas per RN-011/RN-019)
+        # 4. Elegibilidade de estados: apenas lojas Ativas ou Pausadas (inclui Pendentes apenas se KYC estiver desativado para testes)
+        from apps.accounts.compliance import is_kyc_angola_ativo
+
         estados_elegiveis = [
             ParceiroLoja.EstadoLoja.ATIVO,
             ParceiroLoja.EstadoLoja.PAUSADO,
         ]
+        if not is_kyc_angola_ativo():
+            estados_elegiveis.append(ParceiroLoja.EstadoLoja.PENDENTE)
 
         is_postgis = connection.vendor == "postgresql"
 
