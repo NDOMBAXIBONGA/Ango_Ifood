@@ -2,6 +2,24 @@
 {% load static %}
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/customer.css' %}?v=11" />
+<style>
+  @media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+    .app-header {
+      display: none !important;
+    }
+  }
+  body.is-pwa-standalone .app-header {
+    display: none !important;
+  }
+</style>
+<script>
+  if (window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches) {
+    document.documentElement.classList.add('is-pwa-standalone');
+    document.addEventListener('DOMContentLoaded', function () {
+      document.body.classList.add('is-pwa-standalone');
+    });
+  }
+</script>
 {% endblock %}
 
 {% block shell_header %}
