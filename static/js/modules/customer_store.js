@@ -252,7 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.UI.openModal({
       title: item.nome,
       bodyHtml: `
-        ${storeData.is_aberta === false ? `<div class="card mb-2" style="background:var(--warning-bg);border-left:4px solid var(--warning);padding:10px 12px;font-size:0.82rem;"><strong>⚠️ Loja fechada neste momento:</strong> Pode adicionar itens ao carrinho, mas a loja só processará quando abrir.</div>` : ''}
+        ${storeData.is_aberta === false ? `<div class="card mb-2" style="background:rgba(239,68,68,.1);border-left:4px solid #dc2626;padding:10px 12px;font-size:0.82rem;color:#991b1b;"><strong>🔴 Loja fechada neste momento:</strong> Pode consultar os produtos e preços, mas não é possível comprar enquanto a loja estiver fechada.</div>` : ''}
         ${img ? `<img src="${window.UI.escapeHtml(img)}" style="width:100%;height:190px;object-fit:cover;border-radius:14px;margin-bottom:12px;" />` : ''}
         <p class="text-sm text-muted" style="margin:0 0 12px;">${window.UI.escapeHtml(item.descricao || '')}</p>
         ${(item.alergenos || []).length ? `<div class="mb-2 flex gap-1 flex-wrap">${item.alergenos.map((a) => `<span class="badge badge-warning">⚠ ${window.UI.escapeHtml(a)}</span>`).join('')}</div>` : ''}
@@ -267,8 +267,8 @@ document.addEventListener('DOMContentLoaded', () => {
             <strong id="modal-qty-val" style="min-width:24px;text-align:center;">1</strong>
             <button type="button" class="btn btn-secondary btn-sm" id="modal-qty-plus">+</button>
           </div>
-          <button type="button" class="btn btn-primary btn-lg" id="modal-add-cart-btn" style="flex:1;">
-            Adicionar • ${window.UI.formatKwanza(item.preco || 0)}
+          <button type="button" class="btn btn-primary btn-lg" id="modal-add-cart-btn" style="flex:1;" ${storeData.is_aberta === false ? 'disabled' : ''}>
+            ${storeData.is_aberta === false ? '🔴 Loja Fechada — Indisponível' : `Adicionar • ${window.UI.formatKwanza(item.preco || 0)}`}
           </button>
         </div>
       `,
@@ -279,6 +279,7 @@ document.addEventListener('DOMContentLoaded', () => {
             extra += Number(inp.dataset.extra || 0);
           });
           const total = ((item.preco || 0) + extra) * qty;
+          if (storeData.is_aberta === false) return;
           body.querySelector('#modal-add-cart-btn').textContent = `Adicionar • ${window.UI.formatKwanza(total)}`;
         };
         grupos.forEach((g, gi) => {
@@ -303,6 +304,10 @@ document.addEventListener('DOMContentLoaded', () => {
           if (qty < 20) { qty += 1; body.querySelector('#modal-qty-val').textContent = qty; calcTotal(); }
         };
         body.querySelector('#modal-add-cart-btn').onclick = async () => {
+          if (storeData.is_aberta === false) {
+            window.UI.toast('Esta loja está fechada neste momento e não aceita pedidos.', 'warning');
+            return;
+          }
           if (!window.Auth.requireAuth({ reason: 'Inicie sessão para adicionar artigos ao seu carrinho.' })) {
             return;
           }
