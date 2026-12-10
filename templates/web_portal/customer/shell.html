@@ -91,6 +91,21 @@
         return;
       }
     }
+    const uRole = String(window.Auth?.getUser?.()?.tipo_utilizador || '').toUpperCase();
+    const isPartnerPreview = (
+      (uRole === 'PARCEIRO' && !window.Auth?.isStaffOrSuperuser?.())
+      || new URLSearchParams(window.location.search).get('preview') === 'parceiro'
+    );
+    if (isPartnerPreview && window.location.pathname.startsWith('/loja/')) {
+      document.getElementById('header-active-address')?.classList.add('hidden');
+      document.querySelector('.header-nav-desktop')?.classList.add('hidden');
+      document.querySelector('.bottom-nav')?.classList.add('hidden');
+      const actions = document.querySelector('.header-actions');
+      if (actions) {
+        actions.innerHTML = '<a href="/parceiro/vitrine/" class="btn btn-primary btn-sm">← Voltar à Área do Parceiro</a>';
+      }
+      return;
+    }
     const savedAddr = localStorage.getItem('ango_active_address_label');
     if (savedAddr) {
       const lbl = document.getElementById('header-address-label');

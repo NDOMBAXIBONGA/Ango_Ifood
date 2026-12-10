@@ -14,7 +14,7 @@
       state = data || {};
       const previewBtn = document.getElementById('btn-cms-preview-store');
       if (previewBtn && state.loja_id) {
-        previewBtn.href = `/loja/${state.loja_id}/`;
+        previewBtn.href = `/loja/${state.loja_id}/?preview=parceiro`;
       }
       const v = state.vitrine || {};
       const home = v.identidade_home || {};

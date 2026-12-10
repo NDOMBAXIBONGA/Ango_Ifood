@@ -5,6 +5,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const root = document.getElementById('store-root');
   if (!root) return;
   const storeId = root.dataset.storeId;
+  const isPartnerPreview = (
+    (String(window.Auth?.getUser?.()?.tipo_utilizador || '').toUpperCase() === 'PARCEIRO' && !window.Auth?.isStaffOrSuperuser?.())
+    || new URLSearchParams(window.location.search).get('preview') === 'parceiro'
+  );
   let storeData = null;
   let activeTab = 'home';
 
