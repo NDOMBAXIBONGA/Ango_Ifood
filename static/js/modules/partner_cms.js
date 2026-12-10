@@ -316,7 +316,10 @@
       const fd = new FormData();
       fd.append('arquivo', processed);
       fd.append('destino', destino);
-      const res = await window.API.post('/api/v1/partner/store/upload/', fd, { isMultipart: true });
+      const res = await window.API.post('/api/v1/partner/store/upload/', fd, {
+        isMultipart: true,
+        timeoutMs: 120000,
+      });
       if (urlInputId) {
         const inp = document.getElementById(urlInputId);
         if (inp) inp.value = res.url || '';

@@ -1821,27 +1821,37 @@ class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
             )
 
         destino_midia = str(request.data.get("destino") or "catalogo").strip().lower()
+        r2_ok = False
+        caminho_final = None
 
         if getattr(settings, "USE_CLOUDFLARE_R2", False):
-            from django.core.files.storage import default_storage
-            from core.storage_backends import gerar_caminho_r2
+            try:
+                from django.core.files.storage import default_storage
+                from core.storage_backends import gerar_caminho_r2
 
-            pasta_r2 = {
-                "logo": "restaurantes/logos",
-                "banner": "restaurantes/banners",
-                "galeria": "restaurantes/galeria",
-                "alvara": "restaurantes/documentos",
-                "licenca_sanitaria": "restaurantes/documentos",
-                "representante_bi": "restaurantes/documentos",
-                "comprovativo_iban": "restaurantes/documentos",
-            }.get(destino_midia, "produtos")
-            chave_r2 = gerar_caminho_r2(pasta_r2, f"upload{ext}")
-            caminho_salvo = default_storage.save(chave_r2, arquivo)
-            url_absoluta = default_storage.url(caminho_salvo)
-            url_relativa = url_absoluta
-            nome_seguro = os.path.basename(caminho_salvo)
-            caminho_final = None
-        else:
+                pasta_r2 = {
+                    "logo": "restaurantes/logos",
+                    "banner": "restaurantes/banners",
+                    "galeria": "restaurantes/galeria",
+                    "alvara": "restaurantes/documentos",
+                    "licenca_sanitaria": "restaurantes/documentos",
+                    "representante_bi": "restaurantes/documentos",
+                    "comprovativo_iban": "restaurantes/documentos",
+                }.get(destino_midia, "produtos")
+                if hasattr(arquivo, "seek"):
+                    arquivo.seek(0)
+                chave_r2 = gerar_caminho_r2(pasta_r2, f"upload{ext}")
+                caminho_salvo = default_storage.save(chave_r2, arquivo)
+                url_absoluta = default_storage.url(caminho_salvo)
+                url_relativa = url_absoluta
+                nome_seguro = os.path.basename(caminho_salvo)
+                r2_ok = True
+            except Exception as r2_err:
+                logger.warning("Falha ao enviar para Cloudflare R2 (%s); usando fallback local.", r2_err)
+
+        if not r2_ok:
+            if hasattr(arquivo, "seek"):
+                arquivo.seek(0)
             diretorio_upload = os.path.join(settings.BASE_DIR, "media", "uploads", "vitrine")
             os.makedirs(diretorio_upload, exist_ok=True)
 
