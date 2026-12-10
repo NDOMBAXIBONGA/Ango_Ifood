@@ -905,11 +905,16 @@ class PartnerOrderViewSet(viewsets.ViewSet):
     def accept_order(self, request: Request, pk: str | None = None) -> Response:
         loja = self._resolver_loja(request)
         if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE and not getattr(request.user, "is_staff", False):
-            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
-            return resposta_bloqueio_conformidade(
-                avaliar_conformidade_perfil(request.user),
-                "aceitar e despachar pedidos",
+            from apps.accounts.compliance import (
+                avaliar_conformidade_perfil,
+                is_kyc_angola_ativo,
+                resposta_bloqueio_conformidade,
             )
+            if is_kyc_angola_ativo():
+                return resposta_bloqueio_conformidade(
+                    avaliar_conformidade_perfil(request.user),
+                    "aceitar e despachar pedidos",
+                )
         pedido = get_object_or_404(Pedido, pk=pk, loja=loja)
 
         raw_tempo = request.data.get("tempo_preparacao_minutos", 25)
@@ -982,11 +987,16 @@ class PartnerOrderViewSet(viewsets.ViewSet):
     def mark_ready(self, request: Request, pk: str | None = None) -> Response:
         loja = self._resolver_loja(request)
         if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE and not getattr(request.user, "is_staff", False):
-            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
-            return resposta_bloqueio_conformidade(
-                avaliar_conformidade_perfil(request.user),
-                "despachar pedidos",
+            from apps.accounts.compliance import (
+                avaliar_conformidade_perfil,
+                is_kyc_angola_ativo,
+                resposta_bloqueio_conformidade,
             )
+            if is_kyc_angola_ativo():
+                return resposta_bloqueio_conformidade(
+                    avaliar_conformidade_perfil(request.user),
+                    "despachar pedidos",
+                )
         pedido = get_object_or_404(Pedido, pk=pk, loja=loja)
 
         if pedido.estado not in (

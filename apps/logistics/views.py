@@ -1420,8 +1420,13 @@ class CourierAvailabilityView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO and not _is_staff_user(request):
-            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
-            return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "ficar online e receber corridas")
+            from apps.accounts.compliance import (
+                avaliar_conformidade_perfil,
+                is_kyc_angola_ativo,
+                resposta_bloqueio_conformidade,
+            )
+            if is_kyc_angola_ativo():
+                return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "ficar online e receber corridas")
 
         is_online = bool(request.data.get("is_online", not estafeta.is_online))
 
@@ -1599,8 +1604,13 @@ class CourierWalletView(APIView):
         if not estafeta:
             return Response({"erro": "Perfil de estafeta não encontrado."}, status=status.HTTP_403_FORBIDDEN)
         if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO and not _is_staff_user(request):
-            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
-            return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "solicitar levantamentos bancários")
+            from apps.accounts.compliance import (
+                avaliar_conformidade_perfil,
+                is_kyc_angola_ativo,
+                resposta_bloqueio_conformidade,
+            )
+            if is_kyc_angola_ativo():
+                return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "solicitar levantamentos bancários")
 
         valor_solicitado = request.data.get("valor_centimos")
 
@@ -1764,8 +1774,13 @@ class CourierTripsListView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO and not _is_staff_user(request):
-            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
-            return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "receber corridas no Radar")
+            from apps.accounts.compliance import (
+                avaliar_conformidade_perfil,
+                is_kyc_angola_ativo,
+                resposta_bloqueio_conformidade,
+            )
+            if is_kyc_angola_ativo():
+                return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "receber corridas no Radar")
 
         if not estafeta.is_online:
             return Response([], status=status.HTTP_200_OK)
@@ -1914,8 +1929,13 @@ class CourierTripActionView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         if estafeta.status_onboarding != Estafeta.StatusOnboarding.APROVADO and not is_staff:
-            from apps.accounts.compliance import avaliar_conformidade_perfil, resposta_bloqueio_conformidade
-            return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "aceitar e executar entregas")
+            from apps.accounts.compliance import (
+                avaliar_conformidade_perfil,
+                is_kyc_angola_ativo,
+                resposta_bloqueio_conformidade,
+            )
+            if is_kyc_angola_ativo():
+                return resposta_bloqueio_conformidade(avaliar_conformidade_perfil(request.user), "aceitar e executar entregas")
 
         entrega = _resolver_entrega_por_id(pk, estafeta, require_owner=False, is_staff=is_staff)
         if not entrega:

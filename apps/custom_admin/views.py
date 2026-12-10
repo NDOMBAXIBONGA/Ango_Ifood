@@ -558,6 +558,7 @@ def kyc_verification_queue_view(request: HttpRequest) -> HttpResponse:
         "counts": counts,
         "parceiros_cards": parceiros_cards,
         "estafetas_cards": estafetas_cards,
+        "kyc_ativo": __import__("apps.accounts.compliance", fromlist=["is_kyc_angola_ativo"]).is_kyc_angola_ativo(),
     })
     return render(request, "custom_admin/kyc_verification.html", ctx)
 
@@ -660,3 +661,36 @@ def kyc_verification_decide_view(request: HttpRequest, entity_type: str, pk: str
         raise Http404("Tipo de entidade inválido.")
 
     return redirect(f"/painel-admin/verificacao/?estado={filtro_retorno}")
+
+
+@staff_required_html
+@require_POST
+def kyc_verification_toggle_view(request: HttpRequest) -> HttpResponse:
+    """Ativa ou desativa globalmente a Verificação Legal & Documental (KYC Angola) para manutenção/testes."""
+    from core.models import SystemConfiguration
+
+    cfg = SystemConfiguration.get_settings()
+    novo_estado = not bool(cfg.exigir_kyc_angola)
+    cfg.exigir_kyc_angola = novo_estado
+    cfg.save(update_fields=["exigir_kyc_angola"])
+
+    record_audit_log(
+        request,
+        app_label="core",
+        model_name="systemconfiguration",
+        object_id=cfg.pk,
+        object_repr=str(cfg),
+        action_type="UPDATE",
+        message=(
+            "Verificação Legal & Documental (KYC Angola) ATIVADA."
+            if novo_estado
+            else "Verificação Legal & Documental (KYC Angola) DESATIVADA para manutenção/testes."
+        ),
+    )
+    if novo_estado:
+        messages.success(request, "🟢 Verificação Legal & Documental (KYC Angola) ATIVADA.")
+    else:
+        messages.warning(request, "🟡 Verificação Legal & Documental (KYC Angola) DESATIVADA (Modo Manutenção/Testes).")
+
+    filtro = (request.POST.get("filtro") or "EM_ANALISE").strip().upper()
+    return redirect(f"/painel-admin/verificacao/?estado={filtro}")

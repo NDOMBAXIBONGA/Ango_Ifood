@@ -8,6 +8,17 @@
         Revise documentos obrigatórios (NIF AGT, Alvará, Licença Sanitária, BI, Carta, Livrete, Seguro e IBAN AO06) antes de ativar Parceiros e Estafetas.
       </p>
     </div>
+    <form method="post" action="{% url 'custom_admin:kyc-toggle' %}" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      {% csrf_token %}
+      <input type="hidden" name="filtro" value="{{ filtro }}" />
+      {% if kyc_ativo %}
+      <span class="ca-badge ca-badge-success">🟢 KYC Ativo (Produção)</span>
+      <button type="submit" class="ca-btn ca-btn-outline ca-btn-sm">⏸️ Desativar KYC (Manutenção/Testes)</button>
+      {% else %}
+      <span class="ca-badge ca-badge-warning">🟡 KYC Desativado (Modo Testes)</span>
+      <button type="submit" class="ca-btn ca-btn-primary ca-btn-sm">▶️ Ativar KYC (Produção)</button>
+      {% endif %}
+    </form>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <a href="?estado=EM_ANALISE" class="ca-btn {% if filtro == 'EM_ANALISE' %}ca-btn-primary{% else %}ca-btn-outline{% endif %} ca-btn-sm">⏳ Em Análise ({{ counts.em_analise }})</a>
       <a href="?estado=INCOMPLETO" class="ca-btn {% if filtro == 'INCOMPLETO' %}ca-btn-primary{% else %}ca-btn-outline{% endif %} ca-btn-sm">⚠️ Incompletos ({{ counts.incompleto }})</a>

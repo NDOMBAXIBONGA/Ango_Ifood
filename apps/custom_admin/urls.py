@@ -11,6 +11,7 @@ urlpatterns = [
     # Interface HTML do Painel Admin Personalizado (exclusivo Staff & Superuser)
     path("painel-admin/", views.admin_dashboard_view, name="dashboard"),
     path("painel-admin/verificacao/", views.kyc_verification_queue_view, name="kyc-queue"),
+    path("painel-admin/verificacao/toggle/", views.kyc_verification_toggle_view, name="kyc-toggle"),
     path("painel-admin/verificacao/<str:entity_type>/<uuid:pk>/decidir/", views.kyc_verification_decide_view, name="kyc-decide"),
     path("painel-admin/configuracao/", views.system_config_shortcut_view, name="system-config"),
     path("painel-admin/auditoria/", views.audit_logs_view, name="audit-logs"),

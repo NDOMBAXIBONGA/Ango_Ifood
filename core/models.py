@@ -155,6 +155,11 @@ class SystemConfiguration(models.Model):
         verbose_name="Modo de Manutenção Ativo",
         help_text="Interrompe o fluxo transacional de clientes para manutenções programadas.",
     )
+    exigir_kyc_angola = models.BooleanField(
+        default=True,
+        verbose_name="Exigir Verificação Legal & Documental (KYC Angola)",
+        help_text="Quando desativado, permite testar funcionalidades ou fazer manutenção sem bloqueios de KYC.",
+    )
     mensagem_manutencao = models.CharField(
         max_length=255,
         default="A plataforma está em manutenção temporária para melhorias operacionais. Voltamos em breve!",

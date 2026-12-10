@@ -262,6 +262,15 @@ def _avaliar_estafeta(user) -> dict[str, Any]:
     )
 
 
+def is_kyc_angola_ativo() -> bool:
+    """Verifica na configuração global se a Verificação Legal (KYC Angola) está ativa."""
+    try:
+        from core.models import SystemConfiguration
+        return bool(SystemConfiguration.get_settings().exigir_kyc_angola)
+    except Exception:
+        return True
+
+
 def avaliar_conformidade_perfil(user) -> dict[str, Any]:
     """Calcula o estado de conformidade legal do utilizador para o seu papel atual."""
     if user is None or not getattr(user, "is_authenticated", False):
@@ -298,6 +307,25 @@ def avaliar_conformidade_perfil(user) -> dict[str, Any]:
             "itens_concluidos": 0,
             "limitacoes_ativas": [],
             "url_completar": "/painel-admin/",
+        }
+
+    if not is_kyc_angola_ativo():
+        return {
+            "papel": getattr(user, "tipo_utilizador", "CLIENTE"),
+            "percentagem": 100,
+            "completo": True,
+            "aprovado_operacao": True,
+            "exige_aprovacao_admin": False,
+            "estado_verificacao": ESTADO_APROVADO,
+            "kyc_desativado": True,
+            "motivo_rejeicao": "",
+            "itens": [],
+            "campos_em_falta": [],
+            "documentos_em_falta": [],
+            "total_itens": 0,
+            "itens_concluidos": 0,
+            "limitacoes_ativas": [],
+            "url_completar": "/",
         }
 
     tipo = getattr(user, "tipo_utilizador", "CLIENTE")
