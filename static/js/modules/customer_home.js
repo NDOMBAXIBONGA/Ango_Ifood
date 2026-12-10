@@ -12,6 +12,36 @@ document.addEventListener('DOMContentLoaded', () => {
   let activeMode = 'stores';
   let activeProvince = '';
 
+  // Saudação personalizada e localização inicial na pílula do topo
+  const greetingEl = document.getElementById('home-hero-greeting');
+  if (greetingEl) {
+    const user = window.Auth?.getUser?.();
+    const firstName = (user?.nome || '').trim().split(/\s+/)[0];
+    greetingEl.textContent = firstName ? `Olá, ${firstName}!` : 'Olá!';
+  }
+  const geoStatusEl = document.getElementById('geo-hub-status');
+  const savedLabel = localStorage.getItem('ango_active_address_label');
+  if (geoStatusEl && savedLabel) {
+    geoStatusEl.textContent = savedLabel;
+  }
+
+  // Toggle do menu de filtros
+  const filterMenu = document.getElementById('home-filter-menu');
+  const filterToggleBtn = document.getElementById('btn-toggle-filters');
+  const filterCloseBtn = document.getElementById('btn-close-filters');
+  if (filterToggleBtn && filterMenu) {
+    filterToggleBtn.addEventListener('click', () => {
+      const isHidden = filterMenu.classList.toggle('hidden');
+      filterToggleBtn.setAttribute('aria-expanded', String(!isHidden));
+    });
+  }
+  if (filterCloseBtn && filterMenu) {
+    filterCloseBtn.addEventListener('click', () => {
+      filterMenu.classList.add('hidden');
+      filterToggleBtn?.setAttribute('aria-expanded', 'false');
+    });
+  }
+
   async function loadProvinces() {
     const sel = document.getElementById('province-quick-select');
     if (!sel) return;
