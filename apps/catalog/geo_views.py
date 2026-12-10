@@ -332,19 +332,18 @@ class AngolaProvinciasListView(APIView):
             total_lojas = 0
 
         resultado = []
+        from django.db.models import Q
         for prov in PROVINCIAS_ANGOLA:
             nome_p = prov["nome"]
             try:
                 lojas_prov = ParceiroLoja.objects.filter(
-                    morada_texto__icontains=nome_p,
                     estado=ParceiroLoja.EstadoLoja.ATIVO,
+                ).filter(
+                    Q(provincia__iexact=nome_p)
+                    | Q(provincia="", morada_texto__icontains=nome_p)
                 ).count()
             except Exception:
                 lojas_prov = 0
-
-            # Luanda é o hub principal garantido
-            if prov["codigo"] == "LUA" and lojas_prov == 0:
-                lojas_prov = total_lojas
 
             resultado.append({
                 "codigo": prov["codigo"],
