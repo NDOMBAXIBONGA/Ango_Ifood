@@ -1717,6 +1717,12 @@ class PartnerStorefrontCMSView(PartnerCatalogBaseMixin, APIView):
                 if "morada_texto" not in campos_loja_update:
                     campos_loja_update.append("morada_texto")
 
+            provincia_nova = loc.get("provincia")
+            if isinstance(provincia_nova, str) and provincia_nova.strip():
+                loja.provincia = provincia_nova.strip()
+                if "provincia" not in campos_loja_update:
+                    campos_loja_update.append("provincia")
+
             tel_novo = loc.get("telefone_principal")
             if isinstance(tel_novo, str) and tel_novo.strip():
                 loja.contacto = tel_novo.strip()

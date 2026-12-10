@@ -157,7 +157,25 @@
 
   <!-- Tab 4: Localização & Contacto -->
   <section id="cms-pane-localizacao" class="card hidden">
-    <h2 class="text-base font-bold mb-3">Contacto &amp; Posição GPS da Loja</h2>
+    <div class="flex justify-between items-center gap-2 mb-3" style="flex-wrap:wrap;">
+      <h2 class="text-base font-bold" style="margin:0;">Contacto &amp; Posição GPS da Loja</h2>
+      <button type="button" id="cms-gps-btn" class="btn btn-secondary btn-sm">🎯 A minha localização</button>
+    </div>
+    <div class="grid-2 mb-3">
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label">Província (18 de Angola)</label>
+        <select id="cms-province" class="select"></select>
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label">Município / Zona Rápida</label>
+        <select id="cms-zone" class="select"></select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Clique no mapa ou arraste o pino para ajustar as coordenadas exatas da loja</label>
+      <div id="cms-map" class="map-box" style="height:280px;border-radius:8px;"></div>
+      <div id="cms-coords-display" class="text-xs text-muted mt-2">Coordenadas selecionadas: -8.83680, 13.23430</div>
+    </div>
     <div class="grid-2">
       <div class="form-group">
         <label class="form-label">Morada Pública</label>
@@ -192,15 +210,10 @@
         <input id="cms-facebook" type="text" class="form-control" placeholder="https://facebook.com/sualoja" />
       </div>
     </div>
-    <div class="form-group">
-      <label class="form-label">Clique no mapa para ajustar as coordenadas exatas de recolha</label>
-      <div id="cms-map" class="map-box" style="height:280px;"></div>
-      <div id="cms-coords-display" class="text-xs text-muted mt-2">Lat: -8.8368 | Lng: 13.2343</div>
-    </div>
   </section>
 </div>
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_cms.js' %}?v=16"></script>
+<script src="{% static 'js/modules/partner_cms.js' %}?v=17"></script>
 {% endblock %}

@@ -70,6 +70,7 @@
         coords = { lat: Number(loc.latitude), lng: Number(loc.longitude) };
         updateCoordsText();
       }
+      initProvinceSelectors(loc.provincia || state.provincia || 'Luanda');
 
       renderGallery();
       renderReservations();
@@ -79,9 +80,104 @@
     }
   }
 
+  const ANGOLA_PROVINCIAS = [
+    { nome: 'Luanda', zonas: [{ nome: 'Ingombota / Centro', lat: -8.8147, lng: 13.2343 }, { nome: 'Talatona', lat: -8.9182, lng: 13.1848 }, { nome: 'Maianga', lat: -8.8368, lng: 13.2343 }, { nome: 'Viana', lat: -8.9031, lng: 13.3746 }, { nome: 'Kilamba', lat: -8.9994, lng: 13.2683 }, { nome: 'Cacuaco', lat: -8.7783, lng: 13.3719 }] },
+    { nome: 'Bengo', zonas: [{ nome: 'Caxito (Dande)', lat: -8.5785, lng: 13.6642 }] },
+    { nome: 'Benguela', zonas: [{ nome: 'Benguela Centro', lat: -12.5763, lng: 13.4055 }, { nome: 'Lobito', lat: -12.3644, lng: 13.5360 }] },
+    { nome: 'Bié', zonas: [{ nome: 'Cuito', lat: -12.3833, lng: 16.9333 }] },
+    { nome: 'Cabinda', zonas: [{ nome: 'Cabinda Cidade', lat: -5.5500, lng: 12.2000 }] },
+    { nome: 'Cuando Cubango', zonas: [{ nome: 'Menongue', lat: -14.6585, lng: 17.6910 }] },
+    { nome: 'Cuanza Norte', zonas: [{ nome: 'Ndalatando', lat: -9.2978, lng: 14.9116 }] },
+    { nome: 'Cuanza Sul', zonas: [{ nome: 'Sumbe', lat: -11.2061, lng: 13.8437 }] },
+    { nome: 'Cunene', zonas: [{ nome: 'Ondjiva', lat: -17.0667, lng: 15.7333 }] },
+    { nome: 'Huambo', zonas: [{ nome: 'Huambo Centro (Cidade Alta)', lat: -12.7761, lng: 15.7392 }] },
+    { nome: 'Huíla', zonas: [{ nome: 'Lubango Centro', lat: -14.9172, lng: 13.4925 }] },
+    { nome: 'Lunda Norte', zonas: [{ nome: 'Dundo', lat: -7.3833, lng: 20.8333 }] },
+    { nome: 'Lunda Sul', zonas: [{ nome: 'Saurimo', lat: -9.6608, lng: 20.3916 }] },
+    { nome: 'Malanje', zonas: [{ nome: 'Malanje Cidade', lat: -9.5402, lng: 16.3410 }] },
+    { nome: 'Moxico', zonas: [{ nome: 'Luena', lat: -11.7833, lng: 19.9167 }] },
+    { nome: 'Namibe', zonas: [{ nome: 'Moçâmedes', lat: -15.1961, lng: 12.1522 }] },
+    { nome: 'Uíge', zonas: [{ nome: 'Uíge Cidade', lat: -7.6087, lng: 15.0613 }] },
+    { nome: 'Zaire', zonas: [{ nome: 'Mbanza Kongo', lat: -6.2670, lng: 14.2401 }] },
+  ];
+
+  function initProvinceSelectors(savedProvince) {
+    const provSel = document.getElementById('cms-province');
+    const zoneSel = document.getElementById('cms-zone');
+    if (!provSel || !zoneSel) return;
+
+    provSel.innerHTML = ANGOLA_PROVINCIAS.map((p) => `<option value="${p.nome}">${p.nome}</option>`).join('');
+    if (savedProvince && ANGOLA_PROVINCIAS.some((p) => p.nome.toLowerCase() === savedProvince.toLowerCase())) {
+      const matched = ANGOLA_PROVINCIAS.find((p) => p.nome.toLowerCase() === savedProvince.toLowerCase());
+      provSel.value = matched.nome;
+    } else {
+      provSel.value = 'Luanda';
+    }
+
+    const populateZones = (moveMap) => {
+      const prov = ANGOLA_PROVINCIAS.find((p) => p.nome === provSel.value) || ANGOLA_PROVINCIAS[0];
+      zoneSel.innerHTML = prov.zonas.map((z, idx) => `<option value="${idx}">${z.nome}</option>`).join('');
+      if (moveMap && prov.zonas[0]) {
+        coords = { lat: prov.zonas[0].lat, lng: prov.zonas[0].lng };
+        if (marker && map) {
+          marker.setLatLng([coords.lat, coords.lng]);
+          map.setView([coords.lat, coords.lng], 14, { animate: true });
+        }
+        updateCoordsText();
+      }
+    };
+
+    populateZones(false);
+
+    provSel.onchange = () => populateZones(true);
+    zoneSel.onchange = () => {
+      const prov = ANGOLA_PROVINCIAS.find((p) => p.nome === provSel.value) || ANGOLA_PROVINCIAS[0];
+      const z = prov.zonas[Number(zoneSel.value) || 0];
+      if (z) {
+        coords = { lat: z.lat, lng: z.lng };
+        if (marker && map) {
+          marker.setLatLng([coords.lat, coords.lng]);
+          map.setView([coords.lat, coords.lng], 15, { animate: true });
+        }
+        updateCoordsText();
+      }
+    };
+
+    const gpsBtn = document.getElementById('cms-gps-btn');
+    if (gpsBtn) {
+      gpsBtn.onclick = () => {
+        if (!navigator.geolocation) {
+          window.UI.toast('O seu navegador não suporta geolocalização GPS.', 'warning');
+          return;
+        }
+        gpsBtn.disabled = true;
+        gpsBtn.textContent = '📡 A localizar...';
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            coords = { lat: Number(pos.coords.latitude.toFixed(6)), lng: Number(pos.coords.longitude.toFixed(6)) };
+            if (marker && map) {
+              marker.setLatLng([coords.lat, coords.lng]);
+              map.setView([coords.lat, coords.lng], 16, { animate: true });
+            }
+            updateCoordsText();
+            gpsBtn.disabled = false;
+            gpsBtn.textContent = '🎯 A minha localização';
+            window.UI.toast('Localização GPS da loja atualizada!', 'success');
+          },
+          () => {
+            gpsBtn.disabled = false;
+            gpsBtn.textContent = '🎯 A minha localização';
+            window.UI.toast('Não foi possível obter o GPS. Arraste o pino manualmente no mapa.', 'warning');
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      };
+    }
+  }
+
   function updateCoordsText() {
     const el = document.getElementById('cms-coords-display');
-    if (el) el.textContent = `Lat: ${coords.lat.toFixed(5)} | Lng: ${coords.lng.toFixed(5)}`;
+    if (el) el.textContent = `Coordenadas selecionadas: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`;
   }
 
   function ensureMap() {
@@ -283,6 +379,8 @@
       },
       localizacao_contacto: {
         ...(prev.localizacao_contacto || {}),
+        provincia: document.getElementById('cms-province')?.value || 'Luanda',
+        municipio: document.getElementById('cms-zone')?.selectedOptions?.[0]?.textContent || '',
         morada_completa: document.getElementById('cms-morada').value.trim(),
         morada: document.getElementById('cms-morada').value.trim(),
         telefone_principal: document.getElementById('cms-contacto').value.trim(),
