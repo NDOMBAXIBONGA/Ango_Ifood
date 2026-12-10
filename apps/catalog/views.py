@@ -537,7 +537,9 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             ).distinct()
 
         provincia_filtro = (request.query_params.get("provincia") or "").strip()
-        if not provincia_filtro and getattr(request, "user", None) and request.user.is_authenticated:
+        if provincia_filtro.upper() == "TODAS":
+            provincia_filtro = ""
+        elif not provincia_filtro and getattr(request, "user", None) and request.user.is_authenticated:
             from apps.accounts.models import Morada
             morada_cli = (
                 Morada.objects.filter(utilizador=request.user, is_placeholder=False)
