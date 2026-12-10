@@ -22,15 +22,37 @@
     </select>
   </div>
 
-  <div class="chips-row mt-2" id="filter-chips-row">
-    <button type="button" class="chip active" data-filter="all">Todos</button>
-    <button type="button" class="chip" data-filter="open">🟢 Abertas Agora</button>
-    <button type="button" class="chip" data-filter="free">🚚 Entrega Grátis</button>
-    <button type="button" class="chip" data-filter="top">⭐ Avaliação 4.5+</button>
-    <button type="button" class="chip" data-cuisine="Pizza">🍕 Pizzas</button>
-    <button type="button" class="chip" data-cuisine="Hambúrguer">🍔 Hambúrgueres</button>
-    <button type="button" class="chip" data-cuisine="Tradicional">🍛 Tradicional Angolana</button>
-    <button type="button" class="chip" data-cuisine="Bebidas">🥤 Bebidas & Sobremesas</button>
+  <style>
+    .home-mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 5px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+    }
+    .home-mode-tab {
+      border: none;
+      background: transparent;
+      color: #64748b;
+      font-weight: 800;
+      font-size: 0.95rem;
+      padding: 11px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .home-mode-tab.active {
+      background: #ffffff;
+      color: var(--brand-primary, #EA1D2C);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+  </style>
+
+  <div class="home-mode-tabs mt-3" id="home-mode-tabs" role="tablist" aria-label="Escolher visualização">
+    <button type="button" class="home-mode-tab active" data-mode="stores" role="tab" aria-selected="true">Restaurantes</button>
+    <button type="button" class="home-mode-tab" data-mode="products" role="tab" aria-selected="false">Produtos</button>
   </div>
 </div>
 
@@ -42,5 +64,5 @@
 {% endblock %}
 
 {% block customer_js %}
-<script src="{% static 'js/modules/customer_home.js' %}?v=15"></script>
+<script src="{% static 'js/modules/customer_home.js' %}?v=16"></script>
 {% endblock %}

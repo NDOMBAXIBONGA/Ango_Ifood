@@ -2382,6 +2382,72 @@ class PartnerStoreSettingsView(PartnerCatalogBaseMixin, APIView):
         )
 
 
+class PublicProductDiscoveryView(APIView):
+    """
+    GET /api/v1/catalog/products/
+    Lista produtos disponíveis de lojas ativas para a aba 'Produtos' na tela inicial.
+    Suporta filtros por `q` (pesquisa) e `provincia` (ou `TODAS`).
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request: Request) -> Response:
+        q = (request.query_params.get("q") or "").strip()
+        provincia_filtro = (request.query_params.get("provincia") or "").strip()
+        try:
+            limit = min(max(int(request.query_params.get("limit") or 60), 1), 120)
+        except (ValueError, TypeError):
+            limit = 60
+
+        qs = (
+            ItemCardapio.objects.select_related("categoria", "categoria__loja")
+            .filter(
+                disponivel=True,
+                categoria__loja__estado=ParceiroLoja.EstadoLoja.ATIVO,
+            )
+            .order_by("-id")
+        )
+
+        if provincia_filtro and provincia_filtro.upper() != "TODAS":
+            qs = qs.filter(
+                Q(categoria__loja__provincia__iexact=provincia_filtro)
+                | Q(categoria__loja__provincia="", categoria__loja__morada_texto__icontains=provincia_filtro)
+            )
+
+        if q:
+            qs = qs.filter(
+                Q(nome__icontains=q)
+                | Q(descricao__icontains=q)
+                | Q(categoria__nome__icontains=q)
+                | Q(categoria__loja__nome__icontains=q)
+            )
+
+        itens = list(qs[:limit])
+        agora = timezone.now()
+        resultados = []
+        for item in itens:
+            loja = item.categoria.loja if item.categoria else None
+            loja_aberta = bool(loja and loja.esta_aberta_agora(agora)) if loja else True
+            resultados.append(
+                {
+                    "id": str(item.id),
+                    "nome": item.nome,
+                    "descricao": item.descricao or "",
+                    "preco_base": int(item.preco_base or 0),
+                    "imagem_url": item.imagem_url or "",
+                    "categoria_nome": item.categoria.nome if item.categoria else "Cardápio",
+                    "loja_id": str(loja.id) if loja else "",
+                    "loja_nome": loja.nome if loja else "Restaurante",
+                    "loja_aberta": loja_aberta,
+                    "loja_provincia": getattr(loja, "provincia", "") if loja else "",
+                }
+            )
+
+        return Response(
+            {"count": len(resultados), "results": resultados},
+            status=status.HTTP_200_OK,
+        )
+
+
 
 
 

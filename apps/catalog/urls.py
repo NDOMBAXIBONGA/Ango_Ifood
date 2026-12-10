@@ -7,6 +7,7 @@ from rest_framework.routers import DefaultRouter
 from apps.catalog.views import (
     PartnerCategoryViewSet,
     PartnerMenuItemViewSet,
+    PublicProductDiscoveryView,
     StoreDiscoveryViewSet,
 )
 
@@ -28,5 +29,6 @@ partner_router.register(
 )
 
 urlpatterns = [
+    path("products/", PublicProductDiscoveryView.as_view(), name="public-products"),
     path("", include(discovery_router.urls)),
 ]
