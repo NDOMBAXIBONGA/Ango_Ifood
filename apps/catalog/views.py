@@ -2391,6 +2391,7 @@ class PublicProductDiscoveryView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request: Request) -> Response:
+        from apps.catalog.models import ItemMenu
         q = (request.query_params.get("q") or "").strip()
         provincia_filtro = (request.query_params.get("provincia") or "").strip()
         try:
@@ -2399,18 +2400,18 @@ class PublicProductDiscoveryView(APIView):
             limit = 60
 
         qs = (
-            ItemCardapio.objects.select_related("categoria", "categoria__loja")
+            ItemMenu.objects.select_related("categoria", "loja")
             .filter(
-                disponivel=True,
-                categoria__loja__estado=ParceiroLoja.EstadoLoja.ATIVO,
+                is_disponivel=True,
+                loja__estado=ParceiroLoja.EstadoLoja.ATIVO,
             )
             .order_by("-id")
         )
 
         if provincia_filtro and provincia_filtro.upper() != "TODAS":
             qs = qs.filter(
-                Q(categoria__loja__provincia__iexact=provincia_filtro)
-                | Q(categoria__loja__provincia="", categoria__loja__morada_texto__icontains=provincia_filtro)
+                Q(loja__provincia__iexact=provincia_filtro)
+                | Q(loja__provincia="", loja__morada_texto__icontains=provincia_filtro)
             )
 
         if q:
@@ -2418,21 +2419,21 @@ class PublicProductDiscoveryView(APIView):
                 Q(nome__icontains=q)
                 | Q(descricao__icontains=q)
                 | Q(categoria__nome__icontains=q)
-                | Q(categoria__loja__nome__icontains=q)
+                | Q(loja__nome__icontains=q)
             )
 
         itens = list(qs[:limit])
         agora = timezone.now()
         resultados = []
         for item in itens:
-            loja = item.categoria.loja if item.categoria else None
+            loja = item.loja
             loja_aberta = bool(loja and loja.esta_aberta_agora(agora)) if loja else True
             resultados.append(
                 {
                     "id": str(item.id),
                     "nome": item.nome,
                     "descricao": item.descricao or "",
-                    "preco_base": int(item.preco_base or 0),
+                    "preco_base": int(item.preco or 0),
                     "imagem_url": item.imagem_url or "",
                     "categoria_nome": item.categoria.nome if item.categoria else "Cardápio",
                     "loja_id": str(loja.id) if loja else "",
