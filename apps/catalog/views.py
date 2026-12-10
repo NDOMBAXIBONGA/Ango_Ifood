@@ -509,8 +509,11 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             ),
         )
 
-        # 6. Geofencing Espacial PostGIS (RN-025)
-        if is_postgis:
+        provincia_raw = (request.query_params.get("provincia") or "").strip()
+        is_todas_provincias = provincia_raw.upper() == "TODAS"
+
+        # 6. Geofencing Espacial PostGIS (RN-025) — ignorado quando o utilizador pede explicitamente 'TODAS' as províncias
+        if is_postgis and not is_todas_provincias:
             filtro_cobertura = (
                 Q(poligono_cobertura__isnull=False, poligono_cobertura__contains=ponto_cliente)
                 | Q(poligono_cobertura__isnull=True, distancia__lte=F("raio_max_metros"))
@@ -600,7 +603,7 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
                     km = 0.0
                 loja.distancia_metros_calc = km * 1000.0  # type: ignore[attr-defined]
                 raio_km = float(loja.raio_entrega_km or Decimal("7.00"))
-                if loja.geolocalizacao and km > raio_km:
+                if not is_todas_provincias and loja.geolocalizacao and km > raio_km:
                     continue
                 if max_eta_km is not None and km > max_eta_km:
                     continue
