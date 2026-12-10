@@ -1874,10 +1874,10 @@ class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
         # e sincronização controlada por `destino` sem poluir a galeria pública com fotos de pratos ou alvarás
         try:
             if loja:
-                # 1. Guarda na tabela dedicada MidiaLoja (backup binário apenas para ficheiros locais <= 8MB)
+                # 1. Guarda na tabela dedicada MidiaLoja (backup binário permanente no PostgreSQL até 25MB)
                 conteudo_binario = None
                 tamanho_real = os.path.getsize(caminho_final) if caminho_final else tamanho_arquivo
-                if caminho_final and tamanho_real <= 8 * 1024 * 1024:
+                if caminho_final and tamanho_real <= 25 * 1024 * 1024:
                     with open(caminho_final, "rb") as f_bin:
                         conteudo_binario = f_bin.read()
 
