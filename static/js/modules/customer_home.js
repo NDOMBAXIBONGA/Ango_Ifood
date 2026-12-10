@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (q) params.set('q', q);
     if (activeCuisine) params.set('tipo_cozinha', activeCuisine);
-    if (activeProvince) params.set('provincia', activeProvince);
+    params.set('provincia', activeProvince || 'TODAS');
     if (activeFilter === 'free') params.set('entrega_gratis', 'true');
     if (activeFilter === 'top') params.set('avaliacao_min', '4.5');
 
