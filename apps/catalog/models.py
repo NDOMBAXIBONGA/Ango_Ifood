@@ -297,9 +297,13 @@ class ParceiroLoja(gis_models.Model):
         else:
             data_hora_local = data_hora_atual
 
-        # 1. Lojas pendentes ou suspensas nunca estão abertas (RN-011, RN-019)
-        if self.estado in (self.EstadoLoja.PENDENTE, self.EstadoLoja.SUSPENSO):
+        # 1. Lojas suspensas nunca estão abertas; lojas pendentes só ficam fechadas se o KYC estiver ativo
+        if self.estado == self.EstadoLoja.SUSPENSO:
             return False
+        if self.estado == self.EstadoLoja.PENDENTE:
+            from apps.accounts.compliance import is_kyc_angola_ativo
+            if is_kyc_angola_ativo():
+                return False
 
         from django.core.cache import cache
         from django.utils.dateparse import parse_datetime
