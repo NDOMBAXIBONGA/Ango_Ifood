@@ -47,6 +47,9 @@ class CloudflareR2Storage(S3Storage):  # type: ignore[misc]
             "querystring_auth": False,
             "default_acl": None,
             "file_overwrite": False,
+            "object_parameters": {
+                "CacheControl": "public, max-age=31536000, immutable",
+            },
         }
         if custom_domain:
             defaults["custom_domain"] = custom_domain

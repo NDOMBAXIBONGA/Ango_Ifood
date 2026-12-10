@@ -124,7 +124,7 @@ document.addEventListener('DOMContentLoaded', () => {
         : `<div class="grid-3">
             ${destaques.map((p) => `
               <div class="card" style="cursor:pointer;" onclick="window.__openItemFromId('${window.UI.escapeHtml(p.id)}')">
-                ${p.midia_url ? `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(p.midia_url))}" style="width:100%;height:150px;object-fit:cover;border-radius:10px;margin-bottom:10px;" />` : ''}
+                ${p.midia_url ? `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(p.midia_url))}" loading="lazy" decoding="async" style="width:100%;height:150px;object-fit:cover;border-radius:10px;margin-bottom:10px;" />` : ''}
                 <div class="font-bold">${window.UI.escapeHtml(p.titulo)}</div>
                 <div class="text-xs text-muted mt-1">${window.UI.escapeHtml(p.subtitulo || '')}</div>
                 <div class="font-black mt-2" style="color:var(--brand-primary);">${window.UI.formatKwanza(p.preco || 0)}</div>
