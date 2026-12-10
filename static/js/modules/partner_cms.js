@@ -308,22 +308,56 @@
     }
   }
 
-  async function handleFileUpload(fileInputId, urlInputId, destino = 'banner') {
+  async function handleFileUpload(fileInputId, urlInputId, destino = 'banner', statusId = null) {
     const f = document.getElementById(fileInputId)?.files?.[0];
     if (!f) return;
+    const statusEl = statusId ? document.getElementById(statusId) : null;
+    if (statusEl) statusEl.textContent = '⏳ A enviar ficheiro...';
     try {
-      const processed = f.type.startsWith('image/') ? await window.API.compressImageFile(f) : f;
-      const fd = new FormData();
-      fd.append('arquivo', processed);
-      fd.append('destino', destino);
-      const res = await window.API.post('/api/v1/partner/store/upload/', fd, {
-        isMultipart: true,
-        timeoutMs: 120000,
-      });
+      let uploadedUrl = '';
+      const isVideo = f.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(f.name || '');
+
+      // Para vídeos, tenta primeiro upload direto via Presigned URL (Cloudflare R2)
+      if (isVideo) {
+        try {
+          const pre = await window.API.post('/api/v1/storage/presigned-url/', {
+            filename: f.name || 'video.mp4',
+            content_type: f.type || 'video/mp4',
+            size_bytes: f.size,
+            pasta: destino === 'galeria' ? 'restaurantes/galeria' : 'restaurantes/videos',
+          });
+          if (pre?.presigned_url && pre?.public_url) {
+            const putRes = await fetch(pre.presigned_url, {
+              method: 'PUT',
+              headers: { 'Content-Type': pre.content_type || f.type || 'video/mp4' },
+              body: f,
+            });
+            if (putRes.ok) {
+              uploadedUrl = pre.public_url;
+            }
+          }
+        } catch {
+          // R2 não configurado ou CORS indisponível -> fallback para upload padrão Django
+        }
+      }
+
+      if (!uploadedUrl) {
+        const processed = f.type.startsWith('image/') ? await window.API.compressImageFile(f) : f;
+        const fd = new FormData();
+        fd.append('arquivo', processed);
+        fd.append('destino', destino);
+        const res = await window.API.post('/api/v1/partner/store/upload/', fd, {
+          isMultipart: true,
+          timeoutMs: 120000,
+        });
+        uploadedUrl = res.url || '';
+      }
+
       if (urlInputId) {
         const inp = document.getElementById(urlInputId);
-        if (inp) inp.value = res.url || '';
+        if (inp) inp.value = uploadedUrl;
       }
+      if (statusEl) statusEl.innerHTML = `<span class="text-success font-bold">✓ Vídeo carregado com sucesso!</span>`;
       window.UI.toast(destino === 'galeria' ? 'Item adicionado à galeria!' : 'Mídia enviada e guardada!', 'success');
       if (destino === 'galeria') {
         await loadCms();
@@ -331,6 +365,7 @@
         await saveAllCms();
       }
     } catch (err) {
+      if (statusEl) statusEl.textContent = `Erro: ${err.message}`;
       window.UI.toast(err.message, 'error');
     }
   }
@@ -349,7 +384,7 @@
     });
     document.getElementById('cms-logo-file').onchange = () => handleFileUpload('cms-logo-file', 'cms-logo-url', 'logo');
     document.getElementById('cms-banner-file').onchange = () => handleFileUpload('cms-banner-file', 'cms-banner-url', 'banner');
-    document.getElementById('cms-video-file')?.addEventListener('change', () => handleFileUpload('cms-video-file', 'cms-video-url', 'banner'));
+    document.getElementById('cms-video-file')?.addEventListener('change', () => handleFileUpload('cms-video-file', 'cms-video-url', 'banner', 'cms-video-status'));
     document.getElementById('cms-galeria-file')?.addEventListener('change', () => handleFileUpload('cms-galeria-file', null, 'galeria'));
     document.getElementById('btn-cms-save-all').onclick = saveAllCms;
   });
