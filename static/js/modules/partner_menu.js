@@ -465,11 +465,27 @@
     });
   }
 
+  let menuPollTimer = null;
+
   document.addEventListener('DOMContentLoaded', () => {
     loadCatalog();
     document.getElementById('btn-new-category').onclick = () => openCategoryModal(null);
     document.getElementById('btn-new-item').onclick = () => openItemModal(null);
     document.getElementById('menu-search').oninput = renderItems;
     document.getElementById('menu-avail-filter').onchange = renderItems;
+
+    // Atualização em tempo real do cardápio (a cada 5s quando visível e sem modal aberto)
+    menuPollTimer = setInterval(() => {
+      const modalOpen = !document.getElementById('global-modal')?.classList.contains('hidden');
+      if (!document.hidden && !modalOpen) {
+        loadCatalog();
+      }
+    }, 5000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) loadCatalog();
+    });
+    window.addEventListener('beforeunload', () => {
+      if (menuPollTimer) clearInterval(menuPollTimer);
+    });
   });
 })();
