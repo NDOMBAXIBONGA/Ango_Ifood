@@ -237,6 +237,68 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  async function loadSpotlight() {
+    try {
+      const prov = activeProvince || 'TODAS';
+      const [storesRes, prodsRes] = await Promise.all([
+        window.API.get(`/api/v1/catalog/stores/?lat=${coords.lat}&lng=${coords.lng}&provincia=${encodeURIComponent(prov)}&show_closed=true&page_size=5`, { skipAuth: true }),
+        window.API.get(`/api/v1/catalog/products/?provincia=${encodeURIComponent(prov)}&limit=12`, { skipAuth: true }),
+      ]);
+      const stores = Array.isArray(storesRes) ? storesRes : (storesRes?.results || []);
+      const prods = Array.isArray(prodsRes) ? prodsRes : (prodsRes?.results || []);
+
+      const banner = document.getElementById('home-promo-banner');
+      if (banner && stores.length > 0) {
+        const featured = stores.find((s) => s.is_aberta !== false) || stores[0];
+        banner.href = `/loja/${featured.id}/`;
+        document.getElementById('home-promo-kicker').textContent = featured.is_entrega_gratis
+          ? '🚚 Entrega Grátis • Destaque'
+          : `⭐ ${featured.score_reputacao || '5.0'} • Restaurante em Destaque`;
+        document.getElementById('home-promo-title').textContent = featured.nome || 'Restaurante em Destaque';
+        document.getElementById('home-promo-sub').textContent = `${featured.tipo_cozinha || 'Cozinha'} • ${featured.morada_texto || 'Angola'}`;
+        const imgEl = document.getElementById('home-promo-img');
+        if (imgEl) {
+          imgEl.src = window.UI.resolveMediaUrl(featured.imagem_url) || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600';
+        }
+        banner.classList.remove('hidden');
+      } else if (banner) {
+        banner.classList.add('hidden');
+      }
+
+      const dealsBox = document.getElementById('home-deals-box');
+      const dealsStrip = document.getElementById('home-deals-strip');
+      if (dealsBox && dealsStrip && prods.length > 0) {
+        dealsStrip.innerHTML = prods.slice(0, 10).map((p) => {
+          const img = window.UI.resolveMediaUrl(p.imagem_url) || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600';
+          return `
+            <div class="home-deal-card" onclick="window.location.href='/loja/${window.UI.escapeHtml(p.loja_id)}/'">
+              <img src="${window.UI.escapeHtml(img)}" alt="${window.UI.escapeHtml(p.nome)}" loading="lazy" />
+              <div class="home-deal-body">
+                <div class="home-deal-name">${window.UI.escapeHtml(p.nome)}</div>
+                <div class="home-deal-price">${window.UI.formatKwanza(p.preco_base || 0)}</div>
+                <div class="home-deal-meta">🏪 ${window.UI.escapeHtml(p.loja_nome || 'Restaurante')}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+        dealsBox.classList.remove('hidden');
+      } else if (dealsBox) {
+        dealsBox.classList.add('hidden');
+      }
+    } catch {}
+  }
+
+  document.querySelectorAll('#home-cat-circles .home-cat-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#home-cat-circles .home-cat-item').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      const searchInput = document.getElementById('store-search-input');
+      if (searchInput) searchInput.value = btn.dataset.cat || '';
+      loadActiveView();
+    });
+  });
+
   loadProvinces();
+  loadSpotlight();
   loadActiveView();
 });
