@@ -544,6 +544,13 @@ html, body {
   }
 }
 
+@media (min-width: 901px) {
+  .pwa-bottom-nav,
+  .bottom-nav {
+    display: none !important;
+  }
+}
+
 .pwa-section-head {
   display: flex;
   align-items: center;
