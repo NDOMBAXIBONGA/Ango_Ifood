@@ -59,7 +59,7 @@ def _disparar_email_novo_pedido_restaurante(pedido_id: str) -> None:
             from apps.orders.models import Pedido
 
             pedido = (
-                Pedido.objects.select_related("loja", "loja__utilizador", "cliente")
+                Pedido.objects.select_related("loja", "loja__proprietario", "cliente")
                 .prefetch_related("linhas__item")
                 .filter(id=pedido_id)
                 .first()
