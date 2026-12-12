@@ -1,7 +1,12 @@
 {% extends "web_portal/base.html" %}
 {% load static %}
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/partner.css' %}?v=13" />
+<link rel="stylesheet" href="{% static 'css/partner.css' %}?v=14" />
+<style>
+  @media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+    .app-header { display: none !important; }
+  }
+</style>
 {% endblock %}
 
 {% block shell_header %}
@@ -37,26 +42,23 @@
 {% endblock %}
 
 {% block shell_bottom_nav %}
-<nav class="bottom-nav">
-  <a href="/parceiro/terminal/" class="bottom-nav-item {% if active_nav == 'terminal' %}active{% endif %}">
-    <span class="bottom-nav-icon">🔔</span>
-    <span>KDS</span>
+<nav class="bottom-nav pwa-bottom-nav" style="max-width:100%;left:0;transform:none;">
+  <a href="/parceiro/terminal/" class="bottom-nav-item pwa-nav-item {% if active_nav == 'terminal' %}active{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
+    <span>Painel</span>
   </a>
-  <a href="/parceiro/cardapio/" class="bottom-nav-item {% if active_nav == 'menu' %}active{% endif %}">
-    <span class="bottom-nav-icon">🍽️</span>
+  <a href="/parceiro/cardapio/" class="bottom-nav-item pwa-nav-item {% if active_nav == 'menu' %}active{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
     <span>Cardápio</span>
   </a>
-  <a href="/parceiro/vitrine/" class="bottom-nav-item {% if active_nav == 'cms' %}active{% endif %}">
-    <span class="bottom-nav-icon">🎨</span>
+  <a href="/parceiro/cardapio/#novo" class="pwa-nav-fab" title="Adicionar Novo Prato" aria-label="Adicionar Novo Prato">+</a>
+  <a href="/parceiro/vitrine/" class="bottom-nav-item pwa-nav-item {% if active_nav == 'cms' %}active{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
     <span>Vitrine</span>
   </a>
-  <a href="/parceiro/horarios/" class="bottom-nav-item {% if active_nav == 'hours' %}active{% endif %}">
-    <span class="bottom-nav-icon">🕒</span>
-    <span>Horários</span>
-  </a>
-  <a href="/parceiro/perfil/" class="bottom-nav-item {% if active_nav == 'profile' %}active{% endif %}">
-    <span class="bottom-nav-icon">💼</span>
-    <span>Loja</span>
+  <a href="/parceiro/perfil/" class="bottom-nav-item pwa-nav-item {% if active_nav == 'profile' %}active{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+    <span>Perfil</span>
   </a>
 </nav>
 {% endblock %}

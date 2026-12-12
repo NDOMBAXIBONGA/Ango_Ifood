@@ -1,7 +1,12 @@
 {% extends "web_portal/base.html" %}
 {% load static %}
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/courier.css' %}" />
+<link rel="stylesheet" href="{% static 'css/courier.css' %}?v=16" />
+<style>
+  @media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+    .app-header { display: none !important; }
+  }
+</style>
 {% endblock %}
 
 {% block shell_header %}
@@ -36,21 +41,21 @@
 {% endblock %}
 
 {% block shell_bottom_nav %}
-<nav class="bottom-nav">
-  <a href="/estafeta/radar/" class="bottom-nav-item {% if active_nav == 'radar' %}active{% endif %}">
-    <span class="bottom-nav-icon">📡</span>
-    <span>Radar</span>
+<nav class="bottom-nav pwa-bottom-nav" style="max-width:100%;left:0;transform:none;">
+  <a href="/estafeta/radar/" class="bottom-nav-item pwa-nav-item {% if active_nav == 'radar' %}active{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
+    <span>Início</span>
   </a>
-  <a href="/estafeta/entregas/" class="bottom-nav-item {% if active_nav == 'deliveries' %}active{% endif %}">
-    <span class="bottom-nav-icon">🛵</span>
-    <span>Entregas</span>
+  <a href="/estafeta/entregas/" class="bottom-nav-item pwa-nav-item {% if active_nav == 'deliveries' %}active{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
+    <span>Pedidos</span>
   </a>
-  <a href="/estafeta/carteira/" class="bottom-nav-item {% if active_nav == 'wallet' %}active{% endif %}">
-    <span class="bottom-nav-icon">💰</span>
+  <a href="/estafeta/carteira/" class="bottom-nav-item pwa-nav-item {% if active_nav == 'wallet' %}active{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
     <span>Carteira</span>
   </a>
-  <a href="/estafeta/perfil/" class="bottom-nav-item {% if active_nav == 'profile' %}active{% endif %}">
-    <span class="bottom-nav-icon">🪪</span>
+  <a href="/estafeta/perfil/" class="bottom-nav-item pwa-nav-item {% if active_nav == 'profile' %}active{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
     <span>Perfil</span>
   </a>
 </nav>

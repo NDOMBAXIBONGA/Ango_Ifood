@@ -1,0 +1,558 @@
+/* ==========================================================================
+   Ango_Ifood — PWA Mobile-First Components (Fiel aos 58 ecrãs)
+   ========================================================================== */
+
+/* Moldura Mobile-First: 100% viewport no telemóvel, centrada com elegância no desktop */
+.pwa-shell {
+  width: 100%;
+  min-height: 100dvh;
+  background: var(--pwa-bg);
+  margin: 0 auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--pwa-safe-top);
+  padding-bottom: calc(var(--pwa-nav-h) + var(--pwa-safe-bottom) + 12px);
+}
+
+.pwa-shell.pwa-shell-narrow {
+  max-width: 460px;
+}
+
+.pwa-shell.pwa-shell-wide {
+  max-width: 1120px;
+}
+
+.pwa-shell.pwa-no-bottom-nav {
+  padding-bottom: calc(var(--pwa-safe-bottom) + 20px);
+}
+
+@media (min-width: 520px) {
+  body.pwa-app {
+    background: var(--pwa-canvas);
+  }
+  .pwa-shell.pwa-shell-narrow {
+    min-height: calc(100dvh - 32px);
+    margin: 16px auto;
+    border-radius: 32px;
+    box-shadow: var(--pwa-shadow-md);
+    overflow-x: hidden;
+  }
+  .pwa-shell.pwa-shell-wide {
+    background: var(--pwa-bg);
+    min-height: 100dvh;
+    box-shadow: var(--pwa-shadow-xs);
+  }
+}
+
+/* Container Interno */
+.pwa-container {
+  width: 100%;
+  padding: 0 20px;
+  box-sizing: border-box;
+}
+
+/* Cabeçalho Superior Nativo */
+.pwa-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+  background: var(--pwa-bg);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+.pwa-icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: #ECF0F4;
+  color: var(--pwa-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.pwa-icon-btn:active {
+  transform: scale(0.95);
+}
+
+.pwa-icon-btn.dark {
+  background: var(--pwa-ink);
+  color: #FFFFFF;
+}
+
+.pwa-icon-btn.orange-soft {
+  background: var(--pwa-primary-soft);
+  color: var(--pwa-primary);
+}
+
+.pwa-icon-badge {
+  position: relative;
+}
+
+.pwa-icon-badge .pwa-badge-count {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--pwa-primary);
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #FFFFFF;
+}
+
+.pwa-topbar-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--pwa-ink);
+  margin: 0;
+  flex: 1;
+}
+
+/* Botões Primários & Secundários (#FF7622) */
+.pwa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: none;
+  border-radius: var(--pwa-radius-md);
+  font-family: var(--pwa-font);
+  font-weight: 800;
+  font-size: 0.9rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 15px 20px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  box-sizing: border-box;
+}
+
+.pwa-btn:active {
+  transform: scale(0.98);
+}
+
+.pwa-btn-primary {
+  background: var(--pwa-primary);
+  color: #FFFFFF;
+  box-shadow: var(--pwa-shadow-btn);
+}
+
+.pwa-btn-primary:hover {
+  background: var(--pwa-primary-hover);
+}
+
+.pwa-btn-secondary {
+  background: var(--pwa-surface-alt);
+  color: var(--pwa-ink);
+  border: 1px solid var(--pwa-border);
+}
+
+.pwa-btn-outline {
+  background: transparent;
+  color: var(--pwa-primary);
+  border: 1.5px solid var(--pwa-primary);
+}
+
+.pwa-btn-full {
+  width: 100%;
+}
+
+.pwa-btn-sm {
+  padding: 9px 14px;
+  font-size: 0.78rem;
+  border-radius: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Inputs & Campos (#F0F5FA) */
+.pwa-field {
+  margin-bottom: 16px;
+}
+
+.pwa-label {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #32343E;
+  margin-bottom: 8px;
+}
+
+.pwa-input,
+.pwa-select,
+.pwa-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--pwa-input-bg);
+  border: 1.5px solid transparent;
+  border-radius: var(--pwa-radius-sm);
+  padding: 14px 16px;
+  font-family: var(--pwa-font);
+  font-size: 0.92rem;
+  color: var(--pwa-ink);
+  outline: none;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.pwa-input:focus,
+.pwa-select:focus,
+.pwa-textarea:focus {
+  border-color: var(--pwa-primary);
+  background: #FFFFFF;
+}
+
+.pwa-input::placeholder {
+  color: var(--pwa-subtle);
+}
+
+/* Cartões Minimalistas */
+.pwa-card {
+  background: var(--pwa-surface);
+  border: 1px solid var(--pwa-border);
+  border-radius: var(--pwa-radius-lg);
+  padding: 16px;
+  box-shadow: var(--pwa-shadow-xs);
+}
+
+.pwa-card-soft {
+  background: var(--pwa-surface-alt);
+  border-radius: var(--pwa-radius-lg);
+  padding: 16px;
+}
+
+/* Toggle Pill Online / Offline (Estafeta & Parceiro) */
+.pwa-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  background: var(--pwa-input-bg);
+  border-radius: var(--pwa-radius-pill);
+  padding: 4px;
+  gap: 2px;
+}
+
+.pwa-toggle-pill button {
+  border: none;
+  background: transparent;
+  color: var(--pwa-muted);
+  font-family: var(--pwa-font);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: var(--pwa-radius-pill);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.18s ease;
+}
+
+.pwa-toggle-pill button.active-online {
+  background: var(--pwa-primary);
+  color: #FFFFFF;
+}
+
+.pwa-toggle-pill button.active-offline {
+  background: var(--pwa-ink);
+  color: #FFFFFF;
+}
+
+/* Barra de Navegação Inferior Fixa Estilo App */
+.pwa-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 460px;
+  height: calc(var(--pwa-nav-h) + var(--pwa-safe-bottom));
+  padding: 8px 16px calc(8px + var(--pwa-safe-bottom));
+  background: #FFFFFF;
+  border-top: 1px solid var(--pwa-border);
+  border-radius: 24px 24px 0 0;
+  box-shadow: var(--pwa-shadow-nav);
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  z-index: 60;
+  box-sizing: border-box;
+}
+
+.pwa-shell-wide .pwa-bottom-nav {
+  max-width: 1120px;
+}
+
+.pwa-nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--pwa-subtle);
+  text-decoration: none;
+  font-size: 0.72rem;
+  font-weight: 700;
+  position: relative;
+  min-width: 56px;
+  padding: 4px 6px;
+  transition: color 0.15s ease;
+}
+
+.pwa-nav-item.active {
+  color: var(--pwa-primary);
+}
+
+.pwa-nav-item svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* Botão Central "+" do Vendedor */
+.pwa-nav-fab {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--pwa-primary-soft);
+  border: 1.5px solid var(--pwa-primary);
+  color: var(--pwa-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  font-size: 1.6rem;
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgba(255, 118, 34, 0.22);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.pwa-nav-fab:hover {
+  background: var(--pwa-primary);
+  color: #FFFFFF;
+}
+
+/* Bottom Sheet sobre Mapas (Rastreio Cliente & Fluxo Estafeta) */
+.pwa-map-stage {
+  position: relative;
+  width: 100%;
+  min-height: 300px;
+  background: #DCE4EC;
+  overflow: hidden;
+}
+
+.pwa-bottom-sheet {
+  background: #FFFFFF;
+  border-radius: var(--pwa-radius-sheet) var(--pwa-radius-sheet) 0 0;
+  margin-top: -24px;
+  position: relative;
+  z-index: 20;
+  padding: 12px 20px 24px;
+  box-shadow: 0 -8px 30px rgba(24, 28, 46, 0.10);
+  flex: 1;
+}
+
+.pwa-sheet-handle {
+  width: 48px;
+  height: 5px;
+  border-radius: 999px;
+  background: #D8E0EB;
+  margin: 0 auto 16px;
+}
+
+/* Caixas OTP / Código de 4 Dígitos */
+.pwa-otp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.pwa-otp-box {
+  height: 60px;
+  border-radius: 14px;
+  background: var(--pwa-input-bg);
+  border: 2px solid transparent;
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--pwa-ink);
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pwa-otp-box:focus {
+  border-color: var(--pwa-primary);
+  background: #FFFFFF;
+}
+
+/* Cabeçalho Escuro Curvo de Autenticação (Log In / Sign Up / Forgot / Verify) */
+.pwa-auth-hero {
+  background: var(--pwa-dark);
+  color: #FFFFFF;
+  padding: 44px 24px 36px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.pwa-auth-hero::before {
+  content: '';
+  position: absolute;
+  top: -70px;
+  left: -70px;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  border: 28px solid rgba(255, 255, 255, 0.04);
+  pointer-events: none;
+}
+
+.pwa-auth-hero::after {
+  content: '';
+  position: absolute;
+  top: -40px;
+  right: -60px;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 118, 34, 0.35);
+  pointer-events: none;
+}
+
+.pwa-auth-sheet {
+  background: #FFFFFF;
+  border-radius: 28px 28px 0 0;
+  margin-top: -20px;
+  position: relative;
+  z-index: 2;
+  padding: 26px 24px 32px;
+  flex: 1;
+}
+
+/* Menu de Perfil em Grupos (Cliente & Vendedor) */
+.pwa-menu-group {
+  background: var(--pwa-surface-alt);
+  border-radius: 18px;
+  padding: 6px;
+  margin-bottom: 14px;
+}
+
+.pwa-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  text-decoration: none;
+  color: var(--pwa-ink);
+  border-radius: 12px;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  width: 100%;
+  font-family: var(--pwa-font);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.pwa-menu-row:hover {
+  background: #FFFFFF;
+}
+
+.pwa-menu-row-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pwa-menu-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  box-shadow: 0 2px 6px rgba(24, 28, 46, 0.05);
+}
+
+/* Pill de Categoria (Home V.1) */
+.pwa-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 16px 7px 8px;
+  border-radius: var(--pwa-radius-pill);
+  background: #FFFFFF;
+  border: 1px solid var(--pwa-border);
+  box-shadow: var(--pwa-shadow-xs);
+  color: var(--pwa-ink);
+  font-weight: 700;
+  font-size: 0.86rem;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.18s ease;
+}
+
+.pwa-cat-pill.active {
+  background: #FFD27C;
+  border-color: #F5B942;
+}
+
+.pwa-cat-pill-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--pwa-surface-alt);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+}
+
+/* Utilitários */
+.pwa-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 12px;
+}
+
+.pwa-section-head h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--pwa-ink);
+}
+
+.pwa-link-orange {
+  color: var(--pwa-primary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

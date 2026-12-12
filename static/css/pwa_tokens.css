@@ -1,0 +1,90 @@
+/* ==========================================================================
+   Ango_Ifood — PWA Design System Tokens (#FFFFFF + #FF7622 + #181C2E)
+   100% Mobile-First Nativo (Cliente, Restaurante e Estafeta)
+   ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+  /* Paleta Principal */
+  --pwa-primary: #FF7622;
+  --pwa-primary-hover: #E86312;
+  --pwa-primary-soft: #FFF1E6;
+  --pwa-primary-border: rgba(255, 118, 34, 0.25);
+
+  --pwa-dark: #121223;
+  --pwa-dark-card: #1E1E2E;
+  --pwa-ink: #181C2E;
+  --pwa-muted: #646982;
+  --pwa-subtle: #A0A5BA;
+
+  --pwa-bg: #FFFFFF;
+  --pwa-canvas: #F3F4F8;
+  --pwa-surface: #FFFFFF;
+  --pwa-surface-alt: #F6F7FA;
+  --pwa-input-bg: #F0F5FA;
+  --pwa-border: #EDF0F5;
+
+  /* Estados */
+  --pwa-success: #16A34A;
+  --pwa-success-soft: #DCFCE7;
+  --pwa-warning: #F59E0B;
+  --pwa-warning-soft: #FEF3C7;
+  --pwa-danger: #EF4444;
+  --pwa-danger-soft: #FEE2E2;
+
+  /* Raios & Sombras */
+  --pwa-radius-sm: 10px;
+  --pwa-radius-md: 14px;
+  --pwa-radius-lg: 20px;
+  --pwa-radius-sheet: 28px;
+  --pwa-radius-pill: 9999px;
+
+  --pwa-shadow-xs: 0 2px 8px rgba(24, 28, 46, 0.05);
+  --pwa-shadow-sm: 0 6px 18px rgba(24, 28, 46, 0.07);
+  --pwa-shadow-md: 0 12px 32px rgba(24, 28, 46, 0.10);
+  --pwa-shadow-nav: 0 -6px 24px rgba(24, 28, 46, 0.07);
+  --pwa-shadow-btn: 0 8px 20px rgba(255, 118, 34, 0.28);
+
+  /* Tipografia */
+  --pwa-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Safe Areas & Dimensões */
+  --pwa-safe-top: env(safe-area-inset-top, 0px);
+  --pwa-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --pwa-nav-h: 72px;
+
+  /* Sincronização com tokens legados (para componentes JS partilhados) */
+  --brand-primary: #FF7622;
+  --brand-primary-hover: #E86312;
+  --brand-primary-soft: #FFF1E6;
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-alt: #F6F7FA;
+  --text: #181C2E;
+  --text-muted: #646982;
+  --border: #EDF0F5;
+  --font-sans: var(--pwa-font);
+}
+
+/* Mantém todas as 3 áreas (Cliente, Parceiro, Estafeta) unificadas no novo Design System claro #FF7622 */
+body.pwa-app,
+body.pwa-app.theme-customer,
+body.pwa-app.theme-partner,
+body.pwa-app.theme-courier {
+  --brand-primary: #FF7622;
+  --brand-primary-hover: #E86312;
+  --brand-primary-soft: #FFF1E6;
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-alt: #F6F7FA;
+  --text: #181C2E;
+  --text-muted: #646982;
+  --border: #EDF0F5;
+  font-family: var(--pwa-font);
+  background: var(--pwa-canvas);
+  color: var(--pwa-ink);
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}

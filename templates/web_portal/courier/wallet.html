@@ -1,64 +1,57 @@
 {% extends "web_portal/courier/shell.html" %}
 {% load static %}
-{% block title %}Carteira &amp; Ganhos do Estafeta — {{ site_brand_name }}{% endblock %}
+{% block title %}Carteira &amp; Ganhos — Estafeta {{ site_brand_name }}{% endblock %}
 
 {% block content %}
-<div class="page-container">
-  <h1 class="section-title mb-1">Carteira &amp; Produtividade (RN-090 / RN-146)</h1>
-  <p class="section-subtitle mb-4">Consulte os seus ganhos, desempenho semanal e solicite antecipação imediata.</p>
-
-  <!-- KPIs Financeiros -->
-  <div class="grid-4 mb-4">
-    <div class="kpi-card">
-      <div class="kpi-label">Saldo Disponível</div>
-      <div class="kpi-value text-primary" id="wal-available">0 Kz</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Ganhos Hoje</div>
-      <div class="kpi-value" id="wal-today">0 Kz</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Saldo Pendente</div>
-      <div class="kpi-value" id="wal-pending">0 Kz</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Repasses no Mês</div>
-      <div class="kpi-value" id="wal-month">0 Kz</div>
-    </div>
+<div class="page-container" style="max-width:520px;margin:0 auto;">
+  <div class="flex items-center gap-3 mb-4">
+    <a href="/estafeta/radar/" class="pwa-icon-btn" aria-label="Voltar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+    </a>
+    <h1 style="margin:0;font-size:1.3rem;font-weight:800;color:#181C2E;">Carteira</h1>
   </div>
 
-  <div class="grid-2 mb-4">
-    <!-- Gráfico Semanal (RN-151) -->
-    <div class="card">
-      <div class="flex justify-between items-center mb-2">
-        <h2 class="text-base font-bold" style="margin:0;">Produtividade Semanal (RN-151)</h2>
-        <span class="text-xs text-muted" id="wal-next-payout">Próx. repasse: —</span>
-      </div>
-      <div id="wal-weekly-chart" class="weekly-chart"></div>
-    </div>
-
-    <!-- Solicitação de Antecipação / Levantamento (RN-146) -->
-    <div class="card">
-      <h2 class="text-base font-bold mb-2">Levantar / Antecipar Saldo (RN-146)</h2>
-      <div class="text-xs text-muted mb-3">
-        Conta destino: <strong id="wal-bank-info">—</strong>
-      </div>
-      <form id="courier-payout-form">
-        <div class="form-group">
-          <label class="form-label">Valor a Levantar (Kz)</label>
-          <input id="wal-amount-kz" type="number" min="500" step="100" class="form-control" placeholder="Ex: 5000" required />
+  <!-- Card Saldo Acumulado (Fiel a image5.png) -->
+  <div class="pwa-card-soft mb-3" style="padding:20px;">
+    <div class="flex justify-between items-center gap-3">
+      <div>
+        <div class="text-xs font-extrabold" style="color:#646982;letter-spacing:0.05em;text-transform:uppercase;">SALDO ACUMULADO</div>
+        <div style="font-size:2rem;font-weight:900;color:#181C2E;margin-top:4px;" id="wal-available">0 Kz</div>
+        <div class="text-xs text-muted mt-1">
+          Hoje: <strong id="wal-today" style="color:#181C2E;">0 Kz</strong> • Pendente: <strong id="wal-pending">0 Kz</strong> • Mês: <strong id="wal-month">0 Kz</strong>
         </div>
-        <div id="wal-fee-preview" class="text-xs text-muted mb-3">Taxa de antecipação: —</div>
-        <button type="submit" id="btn-wal-payout" class="btn btn-primary w-full">💸 Solicitar Transferência</button>
-      </form>
+      </div>
+      <div class="pwa-icon-btn orange-soft" style="width:52px;height:52px;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+      </div>
     </div>
   </div>
 
-  <!-- Histórico Detalhado (RN-090) -->
-  <div class="card">
-    <h2 class="text-base font-bold mb-3">Extrato Detalhado (Base + Distância + Gorjeta)</h2>
-    <div id="wal-history-list" class="flex-col gap-2"></div>
+  <!-- Formulário Levantar Saldo -->
+  <div class="pwa-card mb-4" style="padding:18px;">
+    <div class="text-xs text-muted mb-2">Conta destino: <strong id="wal-bank-info" style="color:#181C2E;">—</strong></div>
+    <form id="courier-payout-form">
+      <div class="pwa-field" style="margin-bottom:10px;">
+        <label class="pwa-label" for="wal-amount-kz">Valor a Levantar (Kz)</label>
+        <input id="wal-amount-kz" type="number" min="500" step="100" class="pwa-input" placeholder="Ex: 5000" required />
+      </div>
+      <div id="wal-fee-preview" class="text-xs text-muted mb-3">Taxa de antecipação: —</div>
+      <button type="submit" id="btn-wal-payout" class="pwa-btn pwa-btn-primary pwa-btn-full">💳 LEVANTAR SALDO</button>
+    </form>
   </div>
+
+  <!-- Ganhos da Semana (Fiel a image5.png) -->
+  <div class="pwa-card-soft mb-4" style="padding:18px;">
+    <div class="flex justify-between items-center mb-3">
+      <h2 style="margin:0;font-size:1.02rem;font-weight:800;color:#181C2E;">Ganhos da semana</h2>
+      <span class="text-xs text-muted" id="wal-next-payout">Próx. repasse: —</span>
+    </div>
+    <div id="wal-weekly-chart" class="weekly-chart"></div>
+  </div>
+
+  <!-- Histórico de Entregas -->
+  <h2 style="margin:0 0 12px;font-size:1.05rem;font-weight:800;color:#181C2E;">Histórico de entregas</h2>
+  <div id="wal-history-list" class="flex-col gap-2"></div>
 </div>
 {% endblock %}
 

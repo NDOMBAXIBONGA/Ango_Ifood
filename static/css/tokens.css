@@ -2,18 +2,18 @@
    Design Tokens & Temas Dinâmicos por Perfil (Server-Driven + Role Theme)
    ========================================================================== */
 :root {
-  --brand-primary: #EA1D2C;
-  --brand-primary-hover: #C81421;
-  --brand-primary-soft: rgba(234, 29, 44, 0.10);
-  --brand-secondary: #0F172A;
-  --brand-accent: #F59E0B;
+  --brand-primary: #FF7622;
+  --brand-primary-hover: #E86312;
+  --brand-primary-soft: rgba(255, 118, 34, 0.12);
+  --brand-secondary: #121223;
+  --brand-accent: #FF7622;
 
-  --bg: #F8FAFC;
+  --bg: #F6F7FA;
   --surface: #FFFFFF;
-  --surface-alt: #F1F5F9;
-  --text: #0F172A;
-  --text-muted: #64748B;
-  --border: #E2E8F0;
+  --surface-alt: #F0F5FA;
+  --text: #181C2E;
+  --text-muted: #646982;
+  --border: #EDF0F5;
 
   --success: #16A34A;
   --success-bg: #DCFCE7;
@@ -40,35 +40,35 @@
   --bottom-nav-h: 66px;
 }
 
-/* Tema Cliente (Vermelho Ango_Ifood) */
+/* Tema Cliente (#FF7622 PWA Design System) */
 body.theme-customer {
-  --brand-primary: #EA1D2C;
-  --brand-primary-hover: #C81421;
-  --brand-primary-soft: rgba(234, 29, 44, 0.10);
+  --brand-primary: #FF7622;
+  --brand-primary-hover: #E86312;
+  --brand-primary-soft: rgba(255, 118, 34, 0.12);
 }
 
-/* Tema Parceiro (Azul Nobre) */
+/* Tema Parceiro (#FF7622 PWA Design System) */
 body.theme-partner {
-  --brand-primary: #1E88E5;
-  --brand-primary-hover: #1565C0;
-  --brand-primary-soft: rgba(30, 136, 229, 0.12);
+  --brand-primary: #FF7622;
+  --brand-primary-hover: #E86312;
+  --brand-primary-soft: rgba(255, 118, 34, 0.12);
 }
 
-/* Tema Estafeta (Dark Alto Contraste + Verde Esmeralda) */
+/* Tema Estafeta (#FF7622 Claro Limpo — Fiel às 6 Interfaces) */
 body.theme-courier {
-  --brand-primary: #00E676;
-  --brand-primary-hover: #00C853;
-  --brand-primary-soft: rgba(0, 230, 118, 0.16);
-  --bg: #121417;
-  --surface: #1B1F24;
-  --surface-alt: #242A32;
-  --text: #F8FAFC;
-  --text-muted: #94A3B8;
-  --border: #2E3540;
-  --success-bg: rgba(22, 163, 74, 0.22);
-  --warning-bg: rgba(234, 88, 12, 0.22);
-  --danger-bg: rgba(220, 38, 38, 0.22);
-  --info-bg: rgba(30, 136, 229, 0.22);
+  --brand-primary: #FF7622;
+  --brand-primary-hover: #E86312;
+  --brand-primary-soft: rgba(255, 118, 34, 0.14);
+  --bg: #F3F4F8;
+  --surface: #FFFFFF;
+  --surface-alt: #F6F7FA;
+  --text: #181C2E;
+  --text-muted: #646982;
+  --border: #EDF0F5;
+  --success-bg: #DCFCE7;
+  --warning-bg: #FFF1E6;
+  --danger-bg: #FEE2E2;
+  --info-bg: #EFF6FF;
 }
 
 /* Tema Operações / Backoffice ERP (Slate Corporativo Dark) */

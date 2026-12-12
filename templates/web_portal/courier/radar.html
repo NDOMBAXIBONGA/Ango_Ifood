@@ -1,46 +1,53 @@
 {% extends "web_portal/courier/shell.html" %}
 {% load static %}
-{% block title %}Radar do Estafeta — {{ site_brand_name }}{% endblock %}
+{% block title %}O Meu Painel — Estafeta {{ site_brand_name }}{% endblock %}
 
 {% block content %}
-<div class="page-container">
-  <!-- Bloco Radar + Disponibilidade -->
-  <div class="radar-pulse-box mb-4">
-    <div id="radar-ring-el" class="radar-ring">🛵</div>
-    <h1 class="section-title" id="radar-state-title">Está Offline</h1>
-    <p class="section-subtitle mb-3" id="radar-gps-info">Fique online para ativar GPS contínuo e receber corridas perto de si.</p>
-    <div class="flex gap-2 justify-center" style="flex-wrap:wrap;">
-      <button type="button" id="btn-toggle-online" class="btn btn-primary btn-lg">🟢 Ficar Online</button>
-      <a href="/estafeta/entregas/" id="btn-goto-active" class="btn btn-secondary btn-lg hidden">📦 Ver Entregas Ativas</a>
-    </div>
-  </div>
-
-  <!-- Métricas do Turno -->
-  <div class="grid-3 mb-4">
-    <div class="kpi-card">
-      <div class="kpi-label">Ganhos Hoje</div>
-      <div class="kpi-value text-primary" id="radar-kpi-earnings">0 Kz</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Entregas Hoje</div>
-      <div class="kpi-value" id="radar-kpi-trips">0</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Score Reputação</div>
-      <div class="kpi-value" id="radar-kpi-score">5.0 ★</div>
-    </div>
-  </div>
-
-  <!-- Corridas Disponíveis -->
-  <div class="flex justify-between items-center mb-3">
+<div class="page-container" style="max-width:520px;margin:0 auto;">
+  <!-- Cabeçalho do Painel + Disponibilidade (Fiel a image.png) -->
+  <div class="flex justify-between items-center gap-2 mb-3">
     <div>
-      <h2 class="text-lg font-extrabold" style="margin:0;">Corridas Disponíveis no Radar</h2>
-      <div class="text-xs text-muted">Pode aceitar várias corridas compatíveis em simultâneo.</div>
+      <h1 style="margin:0;font-size:1.5rem;font-weight:800;color:#181C2E;">O meu painel</h1>
+      <p class="text-xs text-muted" style="margin:3px 0 0;" id="radar-gps-info">Veja os pedidos disponíveis perto de si.</p>
     </div>
-    <button type="button" id="btn-radar-refresh" class="btn btn-secondary btn-sm">↻ Procurar</button>
+    <div id="radar-ring-el" class="pwa-icon-btn orange-soft" title="Estado do Radar">🛵</div>
   </div>
 
-  <div id="radar-trips-list" class="grid-2"></div>
+  <!-- Controlo Online / Offline -->
+  <div class="pwa-card mb-3" style="padding:16px;">
+    <div class="flex justify-between items-center gap-2 mb-3">
+      <div>
+        <div class="text-xs font-extrabold" style="color:#646982;text-transform:uppercase;letter-spacing:0.05em;">Disponibilidade</div>
+        <div class="text-base font-extrabold" id="radar-state-title" style="color:#181C2E;">Está Offline</div>
+      </div>
+      <a href="/estafeta/entregas/" id="btn-goto-active" class="pwa-btn pwa-btn-secondary pwa-btn-sm hidden">📦 Entrega Ativa</a>
+    </div>
+    <button type="button" id="btn-toggle-online" class="pwa-btn pwa-btn-primary pwa-btn-full">🟢 Ficar Online</button>
+  </div>
+
+  <!-- Card Ganhos de Hoje (Fiel a image.png) -->
+  <div class="pwa-card-soft mb-4" style="padding:18px 20px;">
+    <div class="flex justify-between items-center gap-3">
+      <div>
+        <div class="text-xs font-extrabold" style="color:#646982;letter-spacing:0.05em;text-transform:uppercase;">GANHOS DE HOJE</div>
+        <div style="font-size:1.85rem;font-weight:900;color:#181C2E;margin:4px 0;" id="radar-kpi-earnings">0 Kz</div>
+        <div class="text-xs text-muted">
+          <strong id="radar-kpi-trips" style="color:#181C2E;">0</strong> entregas concluídas hoje • <strong id="radar-kpi-score" style="color:#FF7622;">5.0 ★</strong>
+        </div>
+      </div>
+      <a href="/estafeta/carteira/" class="pwa-icon-btn orange-soft" style="width:52px;height:52px;" title="Abrir Carteira">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+      </a>
+    </div>
+  </div>
+
+  <!-- Pedidos Disponíveis -->
+  <div class="flex justify-between items-center mb-3">
+    <h2 style="margin:0;font-size:1.1rem;font-weight:800;color:#181C2E;">Pedidos disponíveis</h2>
+    <button type="button" id="btn-radar-refresh" class="pwa-btn pwa-btn-secondary pwa-btn-sm">↻ Procurar</button>
+  </div>
+
+  <div id="radar-trips-list" class="flex-col gap-2"></div>
 </div>
 {% endblock %}
 
