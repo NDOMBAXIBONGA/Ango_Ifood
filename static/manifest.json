@@ -9,7 +9,7 @@
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
   "background_color": "#FFFFFF",
-  "theme_color": "#FF7622",
+  "theme_color": "#FFFFFF",
   "lang": "pt-AO",
   "categories": ["food", "shopping"],
   "icons": [
