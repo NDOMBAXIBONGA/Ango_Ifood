@@ -539,8 +539,19 @@ html, body {
 }
 
 @media (max-width: 900px) {
+  html, body {
+    background-color: #FFFFFF !important;
+  }
   .app-main {
     padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+    background-color: #FFFFFF;
+  }
+  .pwa-bottom-nav,
+  .bottom-nav {
+    background: #FFFFFF !important;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    height: auto !important;
+    min-height: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 

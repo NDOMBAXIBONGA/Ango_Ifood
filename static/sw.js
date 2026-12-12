@@ -1,5 +1,5 @@
 /* Service Worker PWA Ango_Ifood (100% Web, sem APK/IPA) */
-const CACHE_NAME = 'ango-ifood-web-v26';
+const CACHE_NAME = 'ango-ifood-web-v27';
 const STATIC_ASSETS = [
   '/static/css/tokens.css',
   '/static/css/base.css',
