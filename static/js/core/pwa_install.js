@@ -4,12 +4,21 @@
  * deseja instalar a aplicação e fornece guia passo-a-passo no iPhone/iPad e navegadores móveis.
  */
 window.PWAInstall = (() => {
-  const DISMISS_KEY = 'ango_pwa_dismissed_until';
-  const INSTALLED_KEY = 'ango_pwa_installed';
-  const DISMISS_HOURS = 24;
+  const SESSION_DISMISS_KEY = 'ango_pwa_session_dismissed';
 
   let deferredPrompt = null;
   let bannerShown = false;
+
+  async function isAppInstalledOnDevice() {
+    if (isStandalone()) return true;
+    try {
+      if (typeof navigator.getInstalledRelatedApps === 'function') {
+        const apps = await navigator.getInstalledRelatedApps();
+        if (Array.isArray(apps) && apps.length > 0) return true;
+      }
+    } catch {}
+    return false;
+  }
 
   function isStandalone() {
     try {
@@ -34,9 +43,7 @@ window.PWAInstall = (() => {
 
   function isDismissedRecently() {
     try {
-      if (localStorage.getItem(INSTALLED_KEY) === '1') return true;
-      const until = Number(localStorage.getItem(DISMISS_KEY) || 0);
-      return until > Date.now();
+      return sessionStorage.getItem(SESSION_DISMISS_KEY) === '1';
     } catch {
       return false;
     }
@@ -44,7 +51,7 @@ window.PWAInstall = (() => {
 
   function markDismissed() {
     try {
-      localStorage.setItem(DISMISS_KEY, String(Date.now() + DISMISS_HOURS * 3600 * 1000));
+      sessionStorage.setItem(SESSION_DISMISS_KEY, '1');
     } catch {}
   }
 
@@ -96,7 +103,6 @@ window.PWAInstall = (() => {
         deferredPrompt = null;
         removeBanner();
         if (choice && choice.outcome === 'accepted') {
-          try { localStorage.setItem(INSTALLED_KEY, '1'); } catch {}
           window.UI?.toast('A instalar o App Ango_Ifood no seu dispositivo...', 'success');
           return true;
         }
@@ -165,32 +171,36 @@ window.PWAInstall = (() => {
   }
 
   // Captura o evento nativo de instalação (Android Chrome, Edge, Samsung Internet, Desktop)
+  // Se este evento disparou, o PWA NÃO está instalado (ou foi desinstalado)
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
+    try { sessionStorage.removeItem(SESSION_DISMISS_KEY); } catch {}
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', () => showBanner({ force: false }), { once: true });
+      document.addEventListener('DOMContentLoaded', () => showBanner({ force: true }), { once: true });
     } else {
-      showBanner({ force: false });
+      showBanner({ force: true });
     }
   });
 
   window.addEventListener('appinstalled', () => {
     deferredPrompt = null;
-    try { localStorage.setItem(INSTALLED_KEY, '1'); } catch {}
     removeBanner();
     window.UI?.toast('App Ango_Ifood instalado com sucesso!', 'success');
   });
 
-  document.addEventListener('DOMContentLoaded', () => {
+  document.addEventListener('DOMContentLoaded', async () => {
     if (isStandalone() || isDismissedRecently()) return;
-    // Em iOS Safari ou telemóveis onde `beforeinstallprompt` demora/não existe, mostra convite suave após 2s
+    const alreadyInstalled = await isAppInstalledOnDevice();
+    if (alreadyInstalled) return;
+
+    // Em telemóveis (Android/iOS) onde o app não está instalado, solicita a instalação após 1.2s
     if (isIOS() || isMobileDevice()) {
-      setTimeout(() => {
-        if (!bannerShown && !isStandalone() && !isDismissedRecently()) {
+      setTimeout(async () => {
+        if (!bannerShown && !isDismissedRecently() && !(await isAppInstalledOnDevice())) {
           showBanner({ force: false });
         }
-      }, 2000);
+      }, 1200);
     }
   });
 
