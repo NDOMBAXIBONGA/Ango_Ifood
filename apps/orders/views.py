@@ -136,6 +136,19 @@ class CheckoutViewSet(viewsets.GenericViewSet):
                 exc.detail,
             )
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            logger.exception(
+                "Erro inesperado no checkout preview para utilizador=%s: %s",
+                utilizador.id,
+                exc,
+            )
+            return Response(
+                {
+                    "erro": "erro_cotacao_checkout",
+                    "detalhe": _("Não foi possível calcular a cotação do pedido. Verifique a morada selecionada e tente novamente."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         resposta_preview: dict[str, Any] = {
             "id_cotacao": cotacao["cotacao_id"],
