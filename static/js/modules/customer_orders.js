@@ -6,9 +6,33 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!root) return;
   let allOrders = [];
   let activeTab = 'active';
+  let lastOrdersHash = '';
+  let pollTimer = null;
+  const activeWsSockets = new Map();
   const FINISHED_STATES = new Set(['ENTREGUE', 'CONCLUIDO', 'CANCELADO', 'REJEITADO', 'FALHA_ENTREGA', 'REEMBOLSADO']);
 
-  async function loadOrders() {
+  function syncActiveOrderSockets(orders) {
+    if (!window.WS || typeof window.WS.connectOrderTracking !== 'function') return;
+    const activeIds = new Set(
+      (orders || []).filter((o) => !FINISHED_STATES.has(o.estado)).map((o) => String(o.id))
+    );
+    for (const [oid, sock] of activeWsSockets.entries()) {
+      if (!activeIds.has(oid)) {
+        try { sock?.close?.(); } catch (_) {}
+        activeWsSockets.delete(oid);
+      }
+    }
+    for (const oid of activeIds) {
+      if (!activeWsSockets.has(oid)) {
+        try {
+          const sock = window.WS.connectOrderTracking(oid, () => loadOrders(true));
+          activeWsSockets.set(oid, sock);
+        } catch (_) {}
+      }
+    }
+  }
+
+  async function loadOrders(silent = false) {
     if (!window.Auth.isAuthenticated()) {
       root.innerHTML = window.UI.renderEmptyState(
         '🔒',
@@ -21,10 +45,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       const data = await window.API.get('/api/v1/orders/');
-      allOrders = Array.isArray(data) ? data : (data?.results || []);
-      renderOrders();
+      const nextOrders = Array.isArray(data) ? data : (data?.results || []);
+      const nextHash = JSON.stringify(nextOrders.map((o) => [o.id, o.estado, o.estafeta_detalhes?.etapa_display, o.ja_avaliado]));
+      if (!silent || nextHash !== lastOrdersHash) {
+        allOrders = nextOrders;
+        lastOrdersHash = nextHash;
+        renderOrders();
+      }
+      syncActiveOrderSockets(allOrders);
     } catch (err) {
-      root.innerHTML = window.UI.renderEmptyState('⚠️', 'Erro ao carregar pedidos', err.message);
+      if (!silent) {
+        root.innerHTML = window.UI.renderEmptyState('⚠️', 'Erro ao carregar pedidos', err.message);
+      }
     }
   }
 
@@ -270,7 +302,25 @@ document.addEventListener('DOMContentLoaded', () => {
       renderOrders();
     };
   });
-  document.getElementById('btn-refresh-orders')?.addEventListener('click', loadOrders);
+  document.getElementById('btn-refresh-orders')?.addEventListener('click', () => loadOrders(false));
 
-  loadOrders();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      loadOrders(true);
+    }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    clearInterval(pollTimer);
+    for (const sock of activeWsSockets.values()) {
+      try { sock?.close?.(); } catch (_) {}
+    }
+  });
+
+  loadOrders(false);
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      loadOrders(true);
+    }
+  }, 5000);
 });
