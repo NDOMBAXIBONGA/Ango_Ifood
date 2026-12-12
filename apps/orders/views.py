@@ -219,7 +219,7 @@ class CheckoutViewSet(viewsets.GenericViewSet):
             return Response(
                 {
                     "erro": "erro_cotacao_checkout",
-                    "detalhe": _("Não foi possível calcular a cotação do pedido (%(err)s). Verifique a morada selecionada e tente novamente.") % {"err": f"{type(exc).__name__}: {exc}"},
+                    "detalhe": _("Não foi possível calcular a cotação do pedido. Verifique a morada selecionada e tente novamente."),
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )

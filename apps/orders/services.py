@@ -1162,7 +1162,8 @@ class CheckoutPricingService:
         RN-044: Verifica se o item pertence a uma categoria ou possui alergénios/marcadores
         de venda restrita a maiores de 18 anos (ex.: bebidas alcoólicas).
         """
-        texto_pesquisa = f"{item.categoria.nome} {item.nome} {item.descricao}".lower()
+        cat_nome = item.categoria.nome if getattr(item, "categoria", None) else ""
+        texto_pesquisa = f"{cat_nome} {item.nome} {item.descricao}".lower()
         alergenos_lista = [str(a).lower() for a in (item.alergenos or [])]
 
         for kw in cls.KEYWORDS_RESTRICAO_IDADE_18:
