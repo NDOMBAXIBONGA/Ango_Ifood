@@ -75,7 +75,7 @@ window.MapHelper = (() => {
     return { map, marker, setPosition };
   }
 
-  function divIcon(emoji, bg = '#EA1D2C', size = 36) {
+  function divIcon(emoji, bg = '#FF7622', size = 36) {
     return L.divIcon({
       className: 'custom-map-pin',
       html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${bg};color:#fff;display:flex;align-items:center;justify-content:center;font-size:${Math.round(size * 0.5)}px;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.35);">${emoji}</div>`,

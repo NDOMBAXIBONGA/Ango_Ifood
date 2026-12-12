@@ -532,7 +532,18 @@
   font-size: 1.15rem;
 }
 
-/* Utilitários */
+/* Utilitários & Proteção Mobile-First (Zero scroll horizontal / Zero sobreposição bottom-nav) */
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+@media (max-width: 900px) {
+  .app-main {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
 .pwa-section-head {
   display: flex;
   align-items: center;
