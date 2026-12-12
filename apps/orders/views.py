@@ -105,13 +105,26 @@ def _disparar_email_novo_pedido_restaurante(pedido_id: str) -> None:
                 f"Aceda ao seu Terminal KDS para aceitar e iniciar a preparação:\n"
                 f"/parceiro/terminal/\n"
             )
-            send_mail(
-                subject=assunto,
-                message=mensagem,
-                from_email=getattr(django_settings, "DEFAULT_FROM_EMAIL", "noreply@angoifood.ao"),
-                recipient_list=destinatarios,
-                fail_silently=True,
+            itens_html = "".join(f"<li>{l.quantidade}x {l.item.nome if getattr(l, 'item', None) else 'Artigo'}</li>" for l in pedido.linhas.all()) or "<li>Ver detalhes no Terminal KDS</li>"
+            html_msg = (
+                f"<div style='font-family:sans-serif;max-width:520px;margin:auto;padding:20px;border:1px solid #edf0f5;border-radius:14px;'>"
+                f"<h2 style='color:#FF7622;margin-top:0;'>🔔 Novo Pedido #{codigo}</h2>"
+                f"<p>Olá <strong>{loja.nome}</strong>, recebeu um novo pedido!</p>"
+                f"<p><strong>Cliente:</strong> {getattr(pedido.cliente, 'nome', '') or getattr(pedido.cliente, 'email', 'Cliente')}<br/>"
+                f"<strong>Total:</strong> {total_kz:,} Kz ({pedido.get_metodo_pagamento_display()})</p>"
+                f"<ul>{itens_html}</ul>"
+                f"<p style='margin-top:18px;'>Aceda ao seu <strong>Terminal KDS</strong> (<code>/parceiro/terminal/</code>) para aceitar e preparar.</p>"
+                f"</div>"
             )
+            from apps.accounts.brevo_service import BrevoEmailService
+            svc = BrevoEmailService()
+            for dest in destinatarios:
+                svc.enviar_email_generico(
+                    email_destino=dest,
+                    assunto=assunto,
+                    html_conteudo=html_msg,
+                    texto_plano=mensagem,
+                )
         except Exception as exc:
             logger.warning("Falha ao enviar e-mail de novo pedido ao restaurante (%s): %s", pedido_id, exc)
 

@@ -424,3 +424,71 @@ class BrevoEmailService:
             )
             return False
 
+    def enviar_email_generico(
+        self,
+        email_destino: str,
+        assunto: str,
+        html_conteudo: str,
+        texto_plano: str = "",
+    ) -> bool:
+        """
+        Envia um e-mail transacional genérico utilizando a mesma infraestrutura
+        (Gmail SMTP Oficial + fallback Brevo API) do serviço OTP.
+        """
+        sanitized_email = email_destino.strip().lower() if email_destino else ""
+        if not sanitized_email or not assunto:
+            return False
+
+        # CANAL 1: Gmail SMTP Oficial
+        gmail_password = (
+            os.environ.get("GMAIL_APP_PASSWORD")
+            or os.environ.get("EMAIL_HOST_PASSWORD")
+            or getattr(settings, "EMAIL_HOST_PASSWORD", "")
+        )
+        gmail_user = (
+            os.environ.get("GMAIL_USER")
+            or os.environ.get("EMAIL_HOST_USER")
+            or getattr(settings, "EMAIL_HOST_USER", "")
+            or self.sender_email
+        )
+        if gmail_password and gmail_user:
+            try:
+                from django.core.mail import EmailMultiAlternatives
+                msg = EmailMultiAlternatives(
+                    subject=assunto,
+                    body=texto_plano or assunto,
+                    from_email=f"{self.sender_name} <{gmail_user}>",
+                    to=[sanitized_email],
+                )
+                msg.attach_alternative(html_conteudo, "text/html")
+                msg.send(fail_silently=False)
+                return True
+            except Exception as exc:
+                logger.warning("Falha no envio SMTP para %s (tentando Brevo): %s", sanitized_email, exc)
+
+        # CANAL 2: Brevo API
+        if not self.api_key:
+            return False
+        try:
+            session = self.get_session()
+            resp = session.post(
+                self.api_url,
+                headers={
+                    "accept": "application/json",
+                    "api-key": self.api_key,
+                    "content-type": "application/json",
+                },
+                json={
+                    "sender": {"name": self.sender_name, "email": self.sender_email},
+                    "to": [{"email": sanitized_email}],
+                    "subject": assunto,
+                    "htmlContent": html_conteudo,
+                    "textContent": texto_plano or assunto,
+                },
+                timeout=(3.5, 10.0),
+            )
+            return resp.status_code in (200, 201, 202)
+        except Exception as exc:
+            logger.warning("Falha na API Brevo para %s: %s", sanitized_email, exc)
+            return False
+
