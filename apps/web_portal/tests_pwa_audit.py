@@ -17,7 +17,7 @@ class PWAAuditSmokeTest(TestCase):
         self.assertEqual(resp_m.status_code, 200)
         data = json.loads(resp_m.content)
         self.assertEqual(data.get("display"), "standalone")
-        self.assertEqual(data.get("theme_color"), "#FFFFFF")
+        self.assertEqual(data.get("theme_color"), "#FF7622")
         self.assertTrue(len(data.get("icons", [])) >= 4)
 
         resp_sw = self.client.get("/sw.js")
