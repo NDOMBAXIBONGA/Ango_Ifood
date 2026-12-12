@@ -2429,7 +2429,7 @@ class PublicProductDiscoveryView(APIView):
         resultados = []
         for item in itens:
             loja = item.loja
-            loja_aberta = bool(getattr(loja, "is_aberto", True)) if loja else True
+            loja_aberta = bool(loja.is_loja_aberta()) if loja else True
             resultados.append(
                 {
                     "id": str(item.id),

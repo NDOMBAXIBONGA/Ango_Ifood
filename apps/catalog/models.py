@@ -319,9 +319,10 @@ class ParceiroLoja(gis_models.Model):
                     cache.delete(f"catalog:store:{self.id}:pause_status")
             return False
 
-        # Se a loja não possui horários cadastrados (ex.: fechou todos os dias), não está aberta
+        # Se a loja não possui horários cadastrados, permanece aberta enquanto o estado for ATIVO
+        # (só fecha se o parceiro pausar/fechar manualmente ou se configurar horários específicos)
         if not self.horarios.exists():
-            return False
+            return self.estado == self.EstadoLoja.ATIVO
 
         dia_atual = data_hora_local.weekday()  # 0 (Segunda-feira) a 6 (Domingo)
         dia_anterior = (dia_atual - 1) % 7
