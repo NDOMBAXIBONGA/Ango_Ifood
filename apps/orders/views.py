@@ -44,6 +44,80 @@ from apps.promotions.models import CupaoDesconto
 logger = logging.getLogger(__name__)
 
 
+def _disparar_email_novo_pedido_restaurante(pedido_id: str) -> None:
+    """
+    Envia notificação por e-mail ao restaurante quando um novo pedido é recebido,
+    mesmo que o parceiro esteja deslogado (desde que a loja esteja aberta).
+    Executa em thread daemon para não atrasar a resposta do checkout.
+    """
+    import threading
+
+    def _worker() -> None:
+        try:
+            from django.conf import settings as django_settings
+            from django.core.mail import send_mail
+            from apps.orders.models import Pedido
+
+            pedido = (
+                Pedido.objects.select_related("loja", "loja__utilizador", "cliente")
+                .prefetch_related("linhas__item")
+                .filter(id=pedido_id)
+                .first()
+            )
+            if not pedido or not pedido.loja:
+                return
+            loja = pedido.loja
+            if not loja.is_loja_aberta():
+                return
+
+            destinatarios: list[str] = []
+            for campo_user in ("utilizador", "proprietario"):
+                u = getattr(loja, campo_user, None)
+                email_u = (getattr(u, "email", "") or "").strip()
+                if email_u and email_u not in destinatarios:
+                    destinatarios.append(email_u)
+
+            dados_b = loja.dados_bancarios if isinstance(loja.dados_bancarios, dict) else {}
+            vitrine = dados_b.get("vitrine_cms") if isinstance(dados_b.get("vitrine_cms"), dict) else {}
+            loc = vitrine.get("localizacao_contacto") if isinstance(vitrine.get("localizacao_contacto"), dict) else {}
+            email_vitrine = (loc.get("email_contacto") or "").strip()
+            if email_vitrine and "@" in email_vitrine and email_vitrine not in destinatarios:
+                destinatarios.append(email_vitrine)
+
+            if not destinatarios:
+                return
+
+            codigo = str(pedido.id).replace("-", "")[:8].upper()
+            total_kz = int(pedido.total_cobrado or 0) // 100
+            linhas_txt = []
+            for l in pedido.linhas.all():
+                nome_item = l.item.nome if getattr(l, "item", None) else "Artigo"
+                linhas_txt.append(f"- {l.quantidade}x {nome_item}")
+            itens_bloco = "\n".join(linhas_txt) if linhas_txt else "- Ver detalhes no Terminal KDS"
+
+            assunto = f"🔔 Novo Pedido #{codigo} recebido — {loja.nome}"
+            mensagem = (
+                f"Olá {loja.nome},\n\n"
+                f"Recebeu um novo pedido (#{codigo})!\n"
+                f"Cliente: {getattr(pedido.cliente, 'nome', '') or getattr(pedido.cliente, 'email', 'Cliente')}\n"
+                f"Total: {total_kz:,} Kz ({pedido.get_metodo_pagamento_display()})\n\n"
+                f"Itens:\n{itens_bloco}\n\n"
+                f"Aceda ao seu Terminal KDS para aceitar e iniciar a preparação:\n"
+                f"/parceiro/terminal/\n"
+            )
+            send_mail(
+                subject=assunto,
+                message=mensagem,
+                from_email=getattr(django_settings, "DEFAULT_FROM_EMAIL", "noreply@angoifood.ao"),
+                recipient_list=destinatarios,
+                fail_silently=True,
+            )
+        except Exception as exc:
+            logger.warning("Falha ao enviar e-mail de novo pedido ao restaurante (%s): %s", pedido_id, exc)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 class OptionalJWTAuthentication(JWTAuthentication):
     """Permite autenticação opcional via JWT; caso inválido ou ausente, continua como anónimo."""
 
@@ -394,6 +468,10 @@ class CheckoutViewSet(viewsets.GenericViewSet):
                     utilizador_id=utilizador.id,
                     id_cotacao=id_cotacao,
                 )
+
+                # Passo F: Notifica o restaurante por e-mail em background (mesmo se estiver deslogado, desde que aberto)
+                _pid_notificacao = str(pedido.id)
+                transaction.on_commit(lambda: _disparar_email_novo_pedido_restaurante(_pid_notificacao))
 
         except CheckoutPricingError as exc:
             cache.delete(lock_key)
