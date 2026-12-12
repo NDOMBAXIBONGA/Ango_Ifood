@@ -497,11 +497,19 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
 
         qs = qs.annotate(
             tem_turno_aberto=self._construir_subquery_horario_aberto(agora),
+            tem_algum_horario=Exists(
+                HorarioFuncionamento.objects.filter(loja_id=OuterRef("pk"))
+            ),
         ).annotate(
             esta_aberta_db=Case(
                 When(
                     estado=ParceiroLoja.EstadoLoja.ATIVO,
                     tem_turno_aberto=True,
+                    then=Value(True),
+                ),
+                When(
+                    estado=ParceiroLoja.EstadoLoja.ATIVO,
+                    tem_algum_horario=False,
                     then=Value(True),
                 ),
                 default=Value(False),
