@@ -51,7 +51,7 @@ window.Bootstrap = (() => {
                 <div style="font-weight:900;font-size:0.98rem;">${window.UI.escapeHtml(b.titulo)}</div>
                 <div style="font-size:0.8rem;opacity:0.92;margin-top:3px;">${window.UI.escapeHtml(b.subtitulo || '')}</div>
               </div>
-              ${b.imagem_url ? `<img src="${window.UI.escapeHtml(b.imagem_url)}" alt="${window.UI.escapeHtml(b.titulo)}"/>` : ''}
+              ${b.imagem_url ? `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(b.imagem_url))}" alt="${window.UI.escapeHtml(b.titulo)}" width="68" height="68" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" />` : ''}
             </div>
           `).join('')}
         </div>

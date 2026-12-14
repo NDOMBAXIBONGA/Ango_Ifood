@@ -406,7 +406,7 @@ class RequestOTPView(APIView):
             dispatch_async_task(
                 task_enviar_email_otp,
                 kwargs={"email_destino": email_destino, "codigo_otp": codigo_seguro},
-                on_commit=True,
+                on_commit=False,
                 fallback_in_thread=True,
             )
             logger.info("Disparo assíncrono de OTP via Celery/fallback iniciado para: %s", email_destino)
@@ -976,7 +976,7 @@ class EmailRequestOTPView(APIView):
             dispatch_async_task(
                 task_enviar_email_otp,
                 kwargs={"email_destino": email, "codigo_otp": codigo_seguro},
-                on_commit=True,
+                on_commit=False,
                 fallback_in_thread=True,
             )
 

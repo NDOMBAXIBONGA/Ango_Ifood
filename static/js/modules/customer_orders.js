@@ -8,29 +8,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let activeTab = 'active';
   let lastOrdersHash = '';
   let pollTimer = null;
-  const activeWsSockets = new Map();
-  const FINISHED_STATES = new Set(['ENTREGUE', 'CONCLUIDO', 'CANCELADO', 'REJEITADO', 'FALHA_ENTREGA', 'REEMBOLSADO']);
-
-  function syncActiveOrderSockets(orders) {
-    if (!window.WS || typeof window.WS.connectOrderTracking !== 'function') return;
-    const activeIds = new Set(
-      (orders || []).filter((o) => !FINISHED_STATES.has(o.estado)).map((o) => String(o.id))
-    );
-    for (const [oid, sock] of activeWsSockets.entries()) {
-      if (!activeIds.has(oid)) {
-        try { sock?.close?.(); } catch (_) {}
-        activeWsSockets.delete(oid);
-      }
-    }
-    for (const oid of activeIds) {
-      if (!activeWsSockets.has(oid)) {
-        try {
-          const sock = window.WS.connectOrderTracking(oid, () => loadOrders(true));
-          activeWsSockets.set(oid, sock);
-        } catch (_) {}
-      }
-    }
-  }
 
   async function loadOrders(silent = false) {
     if (!window.Auth.isAuthenticated()) {
@@ -312,9 +289,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.addEventListener('beforeunload', () => {
     clearInterval(pollTimer);
-    for (const sock of activeWsSockets.values()) {
-      try { sock?.close?.(); } catch (_) {}
-    }
   });
 
   loadOrders(false);

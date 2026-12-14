@@ -627,7 +627,7 @@ STORAGES = {
         ),
     },
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+        "BACKEND": "core.static_storage.MinifiedCompressedStaticFilesStorage",
     },
 }
 WHITENOISE_MANIFEST_STRICT = False

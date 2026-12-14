@@ -131,6 +131,25 @@ window.UI = (() => {
     return new URLSearchParams(window.location.search).get(name);
   }
 
+  const SVG_IMG_PLACEHOLDER =
+    'data:image/svg+xml;charset=utf-8,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"><rect width="160" height="100" fill="#F0F5FA"/><text x="50%" y="56%" text-anchor="middle" font-size="28">🍽️</text></svg>'
+    );
+
+  function onImgError(imgEl) {
+    if (!imgEl || imgEl.dataset.fallbackApplied) return;
+    imgEl.dataset.fallbackApplied = '1';
+    imgEl.src = SVG_IMG_PLACEHOLDER;
+  }
+
+  function skeletonCards(count = 3, height = 220, gridClass = 'grid-3') {
+    const cards = Array.from({ length: count })
+      .map(() => `<div class="card skeleton" style="height:${Number(height)}px;"></div>`)
+      .join('');
+    return gridClass ? `<div class="${gridClass}">${cards}</div>` : cards;
+  }
+
   function renderEmptyState(icon, title, subtitle, actionHtml = '') {
     return `
       <div class="empty-state">
@@ -147,6 +166,8 @@ window.UI = (() => {
     formatKwanza,
     formatDateTime,
     resolveMediaUrl,
+    onImgError,
+    skeletonCards,
     toast,
     openModal,
     closeModal,

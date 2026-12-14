@@ -415,7 +415,7 @@
       <h2 class="home-promo-title" id="home-promo-title">Entrega rápida na sua zona!</h2>
       <p class="home-promo-sub" id="home-promo-sub">Descubra os pratos favoritos perto de si.</p>
     </div>
-    <img id="home-promo-img" class="home-promo-img" src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600" alt="Restaurante em Destaque" loading="lazy" />
+    <img id="home-promo-img" class="home-promo-img" src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=480&auto=format&fm=webp&q=75" alt="Restaurante em Destaque" width="120" height="96" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" />
   </a>
 
   <div class="home-cat-circles mb-3" id="home-cat-circles">
@@ -467,6 +467,6 @@
 {% endblock %}
 
 {% block customer_js %}
-<script src="{% static 'js/modules/pwa_onboarding.js' %}?v=1"></script>
-<script src="{% static 'js/modules/customer_home.js' %}?v=18"></script>
+<script src="{% static 'js/modules/pwa_onboarding.js' %}?v=1" defer></script>
+<script src="{% static 'js/modules/customer_home.js' %}?v=19" defer></script>
 {% endblock %}

@@ -190,37 +190,52 @@ window.API = (() => {
     return data;
   }
 
-  async function compressImageFile(file, maxDim = 1600, quality = 0.78) {
-    if (!file || !file.type.startsWith('image/')) return file;
+  async function compressImageFile(file, maxDim = 1600, quality = 0.80) {
+    if (!file || !file.type.startsWith('image/') || file.type === 'image/gif' || file.type === 'image/svg+xml') {
+      return file;
+    }
     return new Promise((resolve) => {
       const img = new Image();
       const url = URL.createObjectURL(file);
       img.onload = () => {
         URL.revokeObjectURL(url);
         let { width, height } = img;
-        if (width <= maxDim && height <= maxDim) {
+        const precisaRedimensionar = width > maxDim || height > maxDim;
+        const ehPesada = file.size > 220 * 1024;
+        if (!precisaRedimensionar && !ehPesada && file.type === 'image/webp') {
           resolve(file);
           return;
         }
-        const ratio = Math.min(maxDim / width, maxDim / height);
-        width = Math.round(width * ratio);
-        height = Math.round(height * ratio);
+        if (precisaRedimensionar) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              resolve(file);
-              return;
-            }
-            resolve(new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }));
-          },
-          'image/jpeg',
-          quality
-        );
+
+        const tryEncode = (mime, ext) => new Promise((resEncode) => {
+          canvas.toBlob((blob) => resEncode(blob), mime, quality);
+        });
+
+        tryEncode('image/webp', '.webp').then(async (blob) => {
+          let finalBlob = blob;
+          let finalMime = 'image/webp';
+          let finalExt = '.webp';
+          if (!finalBlob || finalBlob.type !== 'image/webp') {
+            finalBlob = await tryEncode('image/jpeg', '.jpg');
+            finalMime = 'image/jpeg';
+            finalExt = '.jpg';
+          }
+          if (!finalBlob || (!precisaRedimensionar && finalBlob.size >= file.size)) {
+            resolve(file);
+            return;
+          }
+          resolve(new File([finalBlob], file.name.replace(/\.[^.]+$/, '') + finalExt, { type: finalMime }));
+        });
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);

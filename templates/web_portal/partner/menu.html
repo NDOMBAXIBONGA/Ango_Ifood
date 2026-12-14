@@ -36,10 +36,14 @@
     </div>
   </div>
 
-  <div id="menu-items-grid" class="grid-3"></div>
+  <div id="menu-items-grid" class="grid-3">
+    <div class="card skeleton" style="height:220px;"></div>
+    <div class="card skeleton" style="height:220px;"></div>
+    <div class="card skeleton" style="height:220px;"></div>
+  </div>
 </div>
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_menu.js' %}?v=13"></script>
+<script src="{% static 'js/modules/partner_menu.js' %}?v=14" defer></script>
 {% endblock %}

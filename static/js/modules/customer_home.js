@@ -101,6 +101,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (q) params.set('q', q);
     params.set('provincia', activeProvince || 'TODAS');
+    grid.innerHTML = window.UI.skeletonCards(3, 240, '');
 
     try {
       const res = await window.API.get(`/api/v1/catalog/stores/?${params.toString()}`, { skipAuth: true });
@@ -118,6 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
       limit: '60',
     });
     if (q) params.set('q', q);
+    grid.innerHTML = window.UI.skeletonCards(3, 240, '');
 
     try {
       const res = await window.API.get(`/api/v1/catalog/products/?${params.toString()}`, { skipAuth: true });
@@ -138,14 +140,14 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     grid.innerHTML = products.map((p) => {
-      const imgUrl = window.UI.resolveMediaUrl(p.imagem_url) || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800';
+      const imgUrl = window.UI.resolveMediaUrl(p.imagem_url) || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fm=webp&q=75';
       const statusBadge = p.loja_aberta !== false
         ? '<span class="badge badge-success" style="position:absolute;top:10px;right:10px;">Disponível</span>'
         : '<span class="badge badge-danger" style="position:absolute;top:10px;right:10px;">Loja Fechada</span>';
       return `
         <article class="card store-card" onclick="window.location.href='/loja/${window.UI.escapeHtml(p.loja_id)}/'">
           <div class="store-card-cover">
-            <img src="${window.UI.escapeHtml(imgUrl)}" alt="${window.UI.escapeHtml(p.nome)}" loading="lazy" />
+            <img src="${window.UI.escapeHtml(imgUrl)}" alt="${window.UI.escapeHtml(p.nome)}" width="400" height="165" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" />
             ${statusBadge}
           </div>
           <div class="store-card-body">
@@ -182,12 +184,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const statusBadge = aberta
         ? '<span class="badge badge-success" style="position:absolute;top:10px;right:10px;">Aberta</span>'
         : `<span class="badge badge-danger" style="position:absolute;top:10px;right:10px;">Fechada ${s.proximo_horario_abertura ? '• ' + window.UI.escapeHtml(s.proximo_horario_abertura) : ''}</span>`;
-      const imgUrl = window.UI.resolveMediaUrl(s.imagem_url) || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800';
+      const imgUrl = window.UI.resolveMediaUrl(s.imagem_url) || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600&auto=format&fm=webp&q=75';
 
       return `
         <article class="card store-card" onclick="window.location.href='/loja/${window.UI.escapeHtml(s.id)}/'">
           <div class="store-card-cover">
-            <img src="${window.UI.escapeHtml(imgUrl)}" alt="${window.UI.escapeHtml(s.nome)}" loading="lazy" />
+            <img src="${window.UI.escapeHtml(imgUrl)}" alt="${window.UI.escapeHtml(s.nome)}" width="400" height="165" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" />
             ${sponsored}
             ${statusBadge}
           </div>
@@ -258,7 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('home-promo-sub').textContent = `${featured.tipo_cozinha || 'Cozinha'} • ${featured.morada_texto || 'Angola'}`;
         const imgEl = document.getElementById('home-promo-img');
         if (imgEl) {
-          imgEl.src = window.UI.resolveMediaUrl(featured.imagem_url) || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600';
+          imgEl.src = window.UI.resolveMediaUrl(featured.imagem_url) || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=480&auto=format&fm=webp&q=75';
         }
         banner.classList.remove('hidden');
       } else if (banner) {
@@ -269,10 +271,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const dealsStrip = document.getElementById('home-deals-strip');
       if (dealsBox && dealsStrip && prods.length > 0) {
         dealsStrip.innerHTML = prods.slice(0, 10).map((p) => {
-          const img = window.UI.resolveMediaUrl(p.imagem_url) || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600';
+          const img = window.UI.resolveMediaUrl(p.imagem_url) || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=480&auto=format&fm=webp&q=75';
           return `
             <div class="home-deal-card" onclick="window.location.href='/loja/${window.UI.escapeHtml(p.loja_id)}/'">
-              <img src="${window.UI.escapeHtml(img)}" alt="${window.UI.escapeHtml(p.nome)}" loading="lazy" />
+              <img src="${window.UI.escapeHtml(img)}" alt="${window.UI.escapeHtml(p.nome)}" width="150" height="92" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" />
               <div class="home-deal-body">
                 <div class="home-deal-name">${window.UI.escapeHtml(p.nome)}</div>
                 <div class="home-deal-price">${window.UI.formatKwanza(p.preco_base || 0)}</div>

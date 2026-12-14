@@ -284,3 +284,51 @@ class PWAAuditSmokeTest(TestCase):
                 self.assertEqual(b"".join(r_range.streaming_content), b"0123")
                 self.assertEqual(r_range.get("Content-Range"), "bytes 0-3/16")
                 r_range.close()
+
+    def test_frontend_webp_pipeline_non_blocking_head_and_sw_swr(self):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from core.image_optimizer import otimizar_imagem_para_webp
+
+        # 1. Pipeline automático converte PNG/JPEG grande para WebP redimensionado
+        buf = io.BytesIO()
+        img = Image.new("RGB", (2400, 1800), color=(255, 118, 34))
+        for x in range(0, 2400, 40):
+            img.putpixel((x, x % 1800), (24, 28, 46))
+        img.save(buf, format="PNG")
+        orig_bytes = buf.getvalue()
+        up = SimpleUploadedFile("prato.png", orig_bytes, content_type="image/png")
+
+        opt_file, ext, ct = otimizar_imagem_para_webp(up, destino="catalogo", ext_atual=".png")
+        self.assertEqual(ext, ".webp")
+        self.assertEqual(ct, "image/webp")
+        self.assertLess(opt_file.size, len(orig_bytes))
+        with Image.open(opt_file) as out_img:
+            self.assertLessEqual(max(out_img.size), 1200)
+
+        # PDF não é convertido
+        pdf = SimpleUploadedFile("alvara.pdf", b"%PDF-1.4 sample", content_type="application/pdf")
+        same_f, same_ext, same_ct = otimizar_imagem_para_webp(pdf, destino="alvara", ext_atual=".pdf")
+        self.assertEqual(same_ext, ".pdf")
+        self.assertEqual(same_ct, "application/pdf")
+        self.assertEqual(same_f, pdf)
+
+        # 2. Templates base usam defer em Leaflet + scripts core (sem JS bloqueante no <head>)
+        r_home = self.client.get("/")
+        self.assertEqual(r_home.status_code, 200)
+        html_home = r_home.content.decode("utf-8")
+        self.assertIn('leaflet.js" crossorigin="" defer', html_home)
+        self.assertIn('loading="lazy" decoding="async"', html_home)
+        self.assertNotIn("@import url(", open(
+            os.path.join(settings.BASE_DIR, "static", "css", "pwa_tokens.css"), encoding="utf-8"
+        ).read())
+
+        # 3. Service Worker usa Stale-While-Revalidate + ignoreSearch e inclui ícones maskable
+        r_sw = self.client.get("/sw.js")
+        self.assertEqual(r_sw.status_code, 200)
+        sw_txt = r_sw.content.decode("utf-8")
+        self.assertIn("ango-ifood-web-v29", sw_txt)
+        self.assertIn("staleWhileRevalidate", sw_txt)
+        self.assertIn("ignoreSearch: true", sw_txt)
+        self.assertIn("/static/icons/icon-maskable-192.png", sw_txt)

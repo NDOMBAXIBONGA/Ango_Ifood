@@ -1956,6 +1956,16 @@ class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
             )
 
         destino_midia = str(request.data.get("destino") or "catalogo").strip().lower()
+        if tipo_midia == "imagem":
+            from core.image_optimizer import otimizar_imagem_para_webp
+
+            arquivo, ext, content_type = otimizar_imagem_para_webp(
+                arquivo,
+                destino=destino_midia,
+                ext_atual=ext,
+            )
+            tamanho_arquivo = getattr(arquivo, "size", tamanho_arquivo) or tamanho_arquivo
+
         r2_ok = False
         caminho_final = None
 

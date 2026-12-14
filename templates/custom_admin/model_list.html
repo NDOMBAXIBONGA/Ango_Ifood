@@ -100,7 +100,7 @@
               {% elif cell.kind == 'banner_title' %}
                 <div style="display: flex; align-items: center; gap: 10px;">
                   {% if cell.image_url %}
-                    <img src="{{ cell.image_url }}" alt="Banner" class="ca-thumb" />
+                    <img src="{{ cell.image_url }}" alt="Banner" class="ca-thumb" width="58" height="30" loading="lazy" decoding="async" />
                   {% else %}
                     <span class="ca-thumb" style="display: inline-flex; align-items: center; justify-content: center; background: {{ cell.bg_hex }}; color: #fff; font-size: 9px; font-weight: 800;">BANNER</span>
                   {% endif %}

@@ -51,10 +51,13 @@
 
   <!-- Histórico de Entregas -->
   <h2 style="margin:0 0 12px;font-size:1.05rem;font-weight:800;color:#181C2E;">Histórico de entregas</h2>
-  <div id="wal-history-list" class="flex-col gap-2"></div>
+  <div id="wal-history-list" class="flex-col gap-2">
+    <div class="card skeleton" style="height:96px;"></div>
+    <div class="card skeleton" style="height:96px;"></div>
+  </div>
 </div>
 {% endblock %}
 
 {% block courier_js %}
-<script src="{% static 'js/modules/courier_wallet.js' %}?v=14"></script>
+<script src="{% static 'js/modules/courier_wallet.js' %}?v=14" defer></script>
 {% endblock %}

@@ -12,14 +12,6 @@
     display: none !important;
   }
 </style>
-<script>
-  if (window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches) {
-    document.documentElement.classList.add('is-pwa-standalone');
-    document.addEventListener('DOMContentLoaded', function () {
-      document.body.classList.add('is-pwa-standalone');
-    });
-  }
-</script>
 {% endblock %}
 
 {% block shell_header %}
@@ -78,12 +70,19 @@
 
 {% block extra_js %}
 <script>
-  // Atualiza badge global do carrinho em todas as páginas do Cliente
-  window.refreshCustomerCartBadge = async function() {
+  // Atualiza badge global do carrinho (aceita payload direto para evitar GET extra)
+  window.refreshCustomerCartBadge = async function(cartOrCount = null) {
     if (!window.Auth.isAuthenticated()) return;
     try {
-      const cart = await window.API.get('/api/v1/cart/');
-      const count = cart?.total_itens || 0;
+      let count = null;
+      if (typeof cartOrCount === 'number') {
+        count = cartOrCount;
+      } else if (cartOrCount && typeof cartOrCount === 'object' && cartOrCount.total_itens !== undefined) {
+        count = Number(cartOrCount.total_itens || 0);
+      } else {
+        const cart = await window.API.get('/api/v1/cart/');
+        count = cart?.total_itens || 0;
+      }
       ['desktop-cart-count', 'mobile-cart-count'].forEach((id) => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -97,6 +96,10 @@
     } catch {}
   };
   document.addEventListener('DOMContentLoaded', () => {
+    if (window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches) {
+      document.documentElement.classList.add('is-pwa-standalone');
+      document.body.classList.add('is-pwa-standalone');
+    }
     if (
       window.location.pathname === '/'
       && window.Auth

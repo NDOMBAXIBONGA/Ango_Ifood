@@ -47,10 +47,13 @@
     <button type="button" id="btn-radar-refresh" class="pwa-btn pwa-btn-secondary pwa-btn-sm">↻ Procurar</button>
   </div>
 
-  <div id="radar-trips-list" class="flex-col gap-2"></div>
+  <div id="radar-trips-list" class="flex-col gap-2">
+    <div class="card skeleton" style="height:150px;"></div>
+    <div class="card skeleton" style="height:150px;"></div>
+  </div>
 </div>
 {% endblock %}
 
 {% block courier_js %}
-<script src="{% static 'js/modules/courier_radar.js' %}?v=15"></script>
+<script src="{% static 'js/modules/courier_radar.js' %}?v=15" defer></script>
 {% endblock %}

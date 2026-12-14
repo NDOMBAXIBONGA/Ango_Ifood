@@ -101,7 +101,7 @@
       return `
         <article class="card flex-col justify-between">
           <div>
-            ${it.imagem_url ? `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(it.imagem_url))}" alt="${window.UI.escapeHtml(it.nome)}" style="width:100%;height:140px;object-fit:cover;border-radius:10px;margin-bottom:10px;" />` : ''}
+            ${it.imagem_url ? `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(it.imagem_url))}" alt="${window.UI.escapeHtml(it.nome)}" width="320" height="140" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" style="width:100%;height:140px;object-fit:cover;border-radius:10px;margin-bottom:10px;" />` : ''}
             <div class="flex justify-between items-start gap-2">
               <strong class="text-base">${window.UI.escapeHtml(it.nome)}</strong>
               <span class="badge ${it.is_disponivel ? 'badge-success' : 'badge-danger'}">${it.is_disponivel ? 'Disponível' : 'Esgotado'}</span>

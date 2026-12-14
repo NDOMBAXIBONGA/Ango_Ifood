@@ -15,9 +15,14 @@
   <link rel="icon" type="image/svg+xml" href="{% static 'icons/icon.svg' %}" />
   <link rel="apple-touch-icon" sizes="180x180" href="{% static 'icons/apple-touch-icon.png' %}" />
 
-  <!-- Leaflet Maps (100% Gratuito via Esri World Street Map) -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'" />
+
+  <!-- Leaflet Maps (carregamento não-bloqueante para FCP instantâneo) -->
+  <link rel="preload" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" as="style" crossorigin="" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" /></noscript>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
 
   <link rel="stylesheet" href="{% static 'css/tokens.css' %}?v=12" />
   <link rel="stylesheet" href="{% static 'css/base.css' %}?v=12" />
@@ -41,15 +46,15 @@
   <div id="toast-container" class="toast-container"></div>
   <div id="global-modal" class="hidden"></div>
 
-  <script src="{% static 'js/core/ui.js' %}"></script>
-  <script src="{% static 'js/core/api.js' %}?v=16"></script>
-  <script src="{% static 'js/core/auth.js' %}?v=14"></script>
-  <script src="{% static 'js/core/compliance.js' %}?v=2"></script>
-  <script src="{% static 'js/core/bootstrap.js' %}"></script>
-  <script src="{% static 'js/core/ws.js' %}?v=15"></script>
-  <script src="{% static 'js/core/map.js' %}?v=17"></script>
-  <script src="{% static 'js/core/audio.js' %}"></script>
-  <script src="{% static 'js/core/pwa_install.js' %}?v=10"></script>
+  <script src="{% static 'js/core/ui.js' %}?v=2" defer></script>
+  <script src="{% static 'js/core/api.js' %}?v=17" defer></script>
+  <script src="{% static 'js/core/auth.js' %}?v=14" defer></script>
+  <script src="{% static 'js/core/compliance.js' %}?v=2" defer></script>
+  <script src="{% static 'js/core/bootstrap.js' %}?v=2" defer></script>
+  <script src="{% static 'js/core/ws.js' %}?v=15" defer></script>
+  <script src="{% static 'js/core/map.js' %}?v=17" defer></script>
+  <script src="{% static 'js/core/audio.js' %}" defer></script>
+  <script src="{% static 'js/core/pwa_install.js' %}?v=11" defer></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null);

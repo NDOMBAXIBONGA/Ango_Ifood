@@ -62,10 +62,13 @@
     <button type="button" class="tab-btn" data-kds-tab="historico">📜 Histórico (<span id="count-historico">0</span>)</button>
   </div>
 
-  <div id="kds-orders-list" class="grid-2"></div>
+  <div id="kds-orders-list" class="grid-2">
+    <div class="card skeleton" style="height:190px;"></div>
+    <div class="card skeleton" style="height:190px;"></div>
+  </div>
 </div>
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_terminal.js' %}?v=14"></script>
+<script src="{% static 'js/modules/partner_terminal.js' %}?v=14" defer></script>
 {% endblock %}

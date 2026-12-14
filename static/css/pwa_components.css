@@ -19,10 +19,6 @@
   max-width: 460px;
 }
 
-.pwa-shell.pwa-shell-wide {
-  max-width: 1120px;
-}
-
 .pwa-shell.pwa-no-bottom-nav {
   padding-bottom: calc(var(--pwa-safe-bottom) + 20px);
 }
@@ -38,31 +34,6 @@
     box-shadow: var(--pwa-shadow-md);
     overflow-x: hidden;
   }
-  .pwa-shell.pwa-shell-wide {
-    background: var(--pwa-bg);
-    min-height: 100dvh;
-    box-shadow: var(--pwa-shadow-xs);
-  }
-}
-
-/* Container Interno */
-.pwa-container {
-  width: 100%;
-  padding: 0 20px;
-  box-sizing: border-box;
-}
-
-/* Cabeçalho Superior Nativo */
-.pwa-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px 12px;
-  background: var(--pwa-bg);
-  position: sticky;
-  top: 0;
-  z-index: 40;
 }
 
 .pwa-icon-btn {
@@ -93,36 +64,6 @@
 .pwa-icon-btn.orange-soft {
   background: var(--pwa-primary-soft);
   color: var(--pwa-primary);
-}
-
-.pwa-icon-badge {
-  position: relative;
-}
-
-.pwa-icon-badge .pwa-badge-count {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--pwa-primary);
-  color: #FFFFFF;
-  font-size: 0.7rem;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid #FFFFFF;
-}
-
-.pwa-topbar-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--pwa-ink);
-  margin: 0;
-  flex: 1;
 }
 
 /* Botões Primários & Secundários (#FF7622) */
@@ -165,12 +106,6 @@
   border: 1px solid var(--pwa-border);
 }
 
-.pwa-btn-outline {
-  background: transparent;
-  color: var(--pwa-primary);
-  border: 1.5px solid var(--pwa-primary);
-}
-
 .pwa-btn-full {
   width: 100%;
 }
@@ -198,9 +133,7 @@
   margin-bottom: 8px;
 }
 
-.pwa-input,
-.pwa-select,
-.pwa-textarea {
+.pwa-input {
   width: 100%;
   box-sizing: border-box;
   background: var(--pwa-input-bg);
@@ -214,9 +147,7 @@
   transition: border-color 0.18s ease, background 0.18s ease;
 }
 
-.pwa-input:focus,
-.pwa-select:focus,
-.pwa-textarea:focus {
+.pwa-input:focus {
   border-color: var(--pwa-primary);
   background: #FFFFFF;
 }
@@ -240,42 +171,6 @@
   padding: 16px;
 }
 
-/* Toggle Pill Online / Offline (Estafeta & Parceiro) */
-.pwa-toggle-pill {
-  display: inline-flex;
-  align-items: center;
-  background: var(--pwa-input-bg);
-  border-radius: var(--pwa-radius-pill);
-  padding: 4px;
-  gap: 2px;
-}
-
-.pwa-toggle-pill button {
-  border: none;
-  background: transparent;
-  color: var(--pwa-muted);
-  font-family: var(--pwa-font);
-  font-size: 0.78rem;
-  font-weight: 700;
-  padding: 6px 12px;
-  border-radius: var(--pwa-radius-pill);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: all 0.18s ease;
-}
-
-.pwa-toggle-pill button.active-online {
-  background: var(--pwa-primary);
-  color: #FFFFFF;
-}
-
-.pwa-toggle-pill button.active-offline {
-  background: var(--pwa-ink);
-  color: #FFFFFF;
-}
-
 /* Barra de Navegação Inferior Fixa Estilo App */
 .pwa-bottom-nav {
   position: fixed;
@@ -295,10 +190,6 @@
   justify-content: space-around;
   z-index: 60;
   box-sizing: border-box;
-}
-
-.pwa-shell-wide .pwa-bottom-nav {
-  max-width: 1120px;
 }
 
 .pwa-nav-item {
@@ -349,58 +240,12 @@
   color: #FFFFFF;
 }
 
-/* Bottom Sheet sobre Mapas (Rastreio Cliente & Fluxo Estafeta) */
-.pwa-map-stage {
-  position: relative;
-  width: 100%;
-  min-height: 300px;
-  background: #DCE4EC;
-  overflow: hidden;
-}
-
-.pwa-bottom-sheet {
-  background: #FFFFFF;
-  border-radius: var(--pwa-radius-sheet) var(--pwa-radius-sheet) 0 0;
-  margin-top: -24px;
-  position: relative;
-  z-index: 20;
-  padding: 12px 20px 24px;
-  box-shadow: 0 -8px 30px rgba(24, 28, 46, 0.10);
-  flex: 1;
-}
-
 .pwa-sheet-handle {
   width: 48px;
   height: 5px;
   border-radius: 999px;
   background: #D8E0EB;
   margin: 0 auto 16px;
-}
-
-/* Caixas OTP / Código de 4 Dígitos */
-.pwa-otp-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  margin: 14px 0;
-}
-
-.pwa-otp-box {
-  height: 60px;
-  border-radius: 14px;
-  background: var(--pwa-input-bg);
-  border: 2px solid transparent;
-  text-align: center;
-  font-size: 1.5rem;
-  font-weight: 800;
-  color: var(--pwa-ink);
-  outline: none;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.pwa-otp-box:focus {
-  border-color: var(--pwa-primary);
-  background: #FFFFFF;
 }
 
 /* Cabeçalho Escuro Curvo de Autenticação (Log In / Sign Up / Forgot / Verify) */
@@ -447,91 +292,6 @@
   flex: 1;
 }
 
-/* Menu de Perfil em Grupos (Cliente & Vendedor) */
-.pwa-menu-group {
-  background: var(--pwa-surface-alt);
-  border-radius: 18px;
-  padding: 6px;
-  margin-bottom: 14px;
-}
-
-.pwa-menu-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  text-decoration: none;
-  color: var(--pwa-ink);
-  border-radius: 12px;
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  width: 100%;
-  font-family: var(--pwa-font);
-  font-size: 0.92rem;
-  font-weight: 600;
-  text-align: left;
-  transition: background 0.15s ease;
-}
-
-.pwa-menu-row:hover {
-  background: #FFFFFF;
-}
-
-.pwa-menu-row-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.pwa-menu-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: #FFFFFF;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.05rem;
-  box-shadow: 0 2px 6px rgba(24, 28, 46, 0.05);
-}
-
-/* Pill de Categoria (Home V.1) */
-.pwa-cat-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 16px 7px 8px;
-  border-radius: var(--pwa-radius-pill);
-  background: #FFFFFF;
-  border: 1px solid var(--pwa-border);
-  box-shadow: var(--pwa-shadow-xs);
-  color: var(--pwa-ink);
-  font-weight: 700;
-  font-size: 0.86rem;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: all 0.18s ease;
-}
-
-.pwa-cat-pill.active {
-  background: #FFD27C;
-  border-color: #F5B942;
-}
-
-.pwa-cat-pill-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: var(--pwa-surface-alt);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.15rem;
-}
-
 /* Utilitários & Proteção Mobile-First (Zero scroll horizontal / Zero sobreposição bottom-nav) */
 html, body {
   max-width: 100%;
@@ -560,20 +320,6 @@ html, body {
   .bottom-nav {
     display: none !important;
   }
-}
-
-.pwa-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 18px 0 12px;
-}
-
-.pwa-section-head h2 {
-  margin: 0;
-  font-size: 1.12rem;
-  font-weight: 800;
-  color: var(--pwa-ink);
 }
 
 .pwa-link-orange {

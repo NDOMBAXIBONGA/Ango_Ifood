@@ -5,10 +5,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const root = document.getElementById('store-root');
   if (!root) return;
   const storeId = root.dataset.storeId;
-  const isPartnerPreview = (
-    (String(window.Auth?.getUser?.()?.tipo_utilizador || '').toUpperCase() === 'PARCEIRO' && !window.Auth?.isStaffOrSuperuser?.())
-    || new URLSearchParams(window.location.search).get('preview') === 'parceiro'
-  );
   let storeData = null;
   let activeTab = 'home';
 
@@ -27,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const sobre = v.sobre_nos || {};
     const resCfg = v.config_reservas || {};
     const loc = v.localizacao_contacto || {};
-    const heroImg = window.UI.resolveMediaUrl(home.hero_imagem_url) || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1200';
+    const heroImg = window.UI.resolveMediaUrl(home.hero_imagem_url) || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&auto=format&fm=webp&q=75';
     const logoImg = window.UI.resolveMediaUrl(home.logo_url);
     const accentColor = /^#[0-9a-fA-F]{6}$/.test(home.cor_destaque_hex || '')
       ? home.cor_destaque_hex
@@ -92,11 +88,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     root.innerHTML = `
       <div class="hero-banner-card mb-3">
-        <img src="${window.UI.escapeHtml(heroImg)}" alt="${window.UI.escapeHtml(storeData.nome_loja)}" />
+        <img src="${window.UI.escapeHtml(heroImg)}" alt="${window.UI.escapeHtml(storeData.nome_loja)}" width="800" height="240" decoding="async" fetchpriority="high" onerror="window.UI?.onImgError?.(this)" />
         <div class="hero-banner-overlay">
           <div class="flex items-center justify-between flex-wrap gap-2">
             <div class="flex items-center gap-3">
-              ${logoImg ? `<img src="${window.UI.escapeHtml(logoImg)}" alt="Logo ${window.UI.escapeHtml(storeData.nome_loja)}" style="width:54px;height:54px;border-radius:12px;object-fit:cover;border:2px solid #fff;flex-shrink:0;" />` : ''}
+              ${logoImg ? `<img src="${window.UI.escapeHtml(logoImg)}" alt="Logo ${window.UI.escapeHtml(storeData.nome_loja)}" width="54" height="54" decoding="async" onerror="window.UI?.onImgError?.(this)" style="width:54px;height:54px;border-radius:12px;object-fit:cover;border:2px solid #fff;flex-shrink:0;" />` : ''}
               <div>
                 <div class="flex items-center gap-2 mb-1">
                   <span class="badge ${storeData.is_aberta ? 'badge-success' : 'badge-danger'}">${storeData.is_aberta ? '🟢 Aberta Agora' : '🔴 Fechada'}</span>
@@ -172,7 +168,7 @@ document.addEventListener('DOMContentLoaded', () => {
         : `<div class="grid-3">
             ${destaques.map((p) => `
               <div class="card" style="cursor:pointer;" onclick="window.__openItemFromId('${window.UI.escapeHtml(p.id)}')">
-                ${p.midia_url ? `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(p.midia_url))}" loading="lazy" decoding="async" style="width:100%;height:150px;object-fit:cover;border-radius:10px;margin-bottom:10px;" />` : ''}
+                ${p.midia_url ? `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(p.midia_url))}" alt="${window.UI.escapeHtml(p.titulo || 'Prato em destaque')}" width="400" height="150" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" style="width:100%;height:150px;object-fit:cover;border-radius:10px;margin-bottom:10px;" />` : ''}
                 <div class="font-bold">${window.UI.escapeHtml(p.titulo)}</div>
                 <div class="text-xs text-muted mt-1">${window.UI.escapeHtml(p.subtitulo || '')}</div>
                 <div class="font-black mt-2" style="color:var(--brand-primary);">${window.UI.formatKwanza(p.preco || 0)}</div>
@@ -245,7 +241,7 @@ document.addEventListener('DOMContentLoaded', () => {
                       <div class="flex items-center gap-1 flex-wrap">${algs}</div>
                       <div class="font-black mt-2" style="color:var(--brand-primary);font-size:1.02rem;">${window.UI.formatKwanza(it.preco || 0)}</div>
                     </div>
-                    ${img ? `<img src="${window.UI.escapeHtml(img)}" class="menu-item-thumb" alt="${window.UI.escapeHtml(it.nome)}" />` : '<div class="menu-item-thumb flex items-center justify-center">🍽️</div>'}
+                    ${img ? `<img src="${window.UI.escapeHtml(img)}" class="menu-item-thumb" alt="${window.UI.escapeHtml(it.nome)}" width="84" height="84" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" />` : '<div class="menu-item-thumb flex items-center justify-center">🍽️</div>'}
                   </div>
                 `;
               }).join('')}
@@ -305,7 +301,7 @@ document.addEventListener('DOMContentLoaded', () => {
       title: item.nome,
       bodyHtml: `
         ${storeData.is_aberta === false ? `<div class="card mb-2" style="background:rgba(239,68,68,.1);border-left:4px solid #dc2626;padding:10px 12px;font-size:0.82rem;color:#991b1b;"><strong>🔴 Loja fechada neste momento:</strong> Pode consultar os produtos e preços, mas não é possível comprar enquanto a loja estiver fechada.</div>` : ''}
-        ${img ? `<img src="${window.UI.escapeHtml(img)}" style="width:100%;height:190px;object-fit:cover;border-radius:14px;margin-bottom:12px;" />` : ''}
+        ${img ? `<img src="${window.UI.escapeHtml(img)}" alt="${window.UI.escapeHtml(item.nome)}" width="460" height="190" decoding="async" onerror="window.UI?.onImgError?.(this)" style="width:100%;height:190px;object-fit:cover;border-radius:14px;margin-bottom:12px;" />` : ''}
         <p class="text-sm text-muted" style="margin:0 0 12px;">${window.UI.escapeHtml(item.descricao || '')}</p>
         ${(item.alergenos || []).length ? `<div class="mb-2 flex gap-1 flex-wrap">${item.alergenos.map((a) => `<span class="badge badge-warning">⚠ ${window.UI.escapeHtml(a)}</span>`).join('')}</div>` : ''}
         ${groupsHtml}
@@ -381,6 +377,18 @@ document.addEventListener('DOMContentLoaded', () => {
           const opcoesIds = Array.from(body.querySelectorAll('input[data-extra]:checked')).map((i) => i.value);
           const notas = body.querySelector('#modal-item-notes').value.trim();
 
+          const addBtn = body.querySelector('#modal-add-cart-btn');
+          if (addBtn?.disabled) return;
+          const prevTxt = addBtn?.textContent || '';
+          const desktopBadge = document.getElementById('desktop-cart-count');
+          const prevCount = Number(desktopBadge?.textContent || 0);
+          if (addBtn) {
+            addBtn.disabled = true;
+            addBtn.textContent = 'A adicionar...';
+          }
+          // Optimistic UI: atualiza badge imediatamente
+          window.refreshCustomerCartBadge(prevCount + qty);
+
           const sendAdd = async (replaceCart = false) => {
             return window.API.post('/api/v1/cart/items/', {
               item_id: item.id,
@@ -392,11 +400,12 @@ document.addEventListener('DOMContentLoaded', () => {
           };
 
           try {
-            await sendAdd(false);
+            const cartAtualizado = await sendAdd(false);
             window.UI.closeModal();
             window.UI.toast(`${item.nome} adicionado ao carrinho!`, 'success');
-            window.refreshCustomerCartBadge();
+            window.refreshCustomerCartBadge(cartAtualizado);
           } catch (err) {
+            window.refreshCustomerCartBadge(prevCount);
             const errCode = Array.isArray(err.data?.codigo) ? err.data.codigo[0] : err.data?.codigo;
             const errType = Array.isArray(err.data?.erro) ? err.data.erro[0] : err.data?.erro;
             if (err.data && (errCode === 'STORE_CONFLICT' || errType === 'RN-040_LOJA_DIFERENTE')) {
@@ -406,13 +415,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 confirmLabel: 'Sim, Substituir',
               });
               if (ok) {
-                await sendAdd(true);
+                const cartNovo = await sendAdd(true);
                 window.UI.closeModal();
                 window.UI.toast(`${item.nome} adicionado ao novo carrinho!`, 'success');
-                window.refreshCustomerCartBadge();
+                window.refreshCustomerCartBadge(cartNovo);
               }
             } else {
               window.UI.toast(err.message, 'error');
+              if (addBtn) {
+                addBtn.disabled = false;
+                addBtn.textContent = prevTxt;
+              }
             }
           }
         };
@@ -438,7 +451,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="card">
           <h3 style="margin:0 0 12px;font-weight:900;">👨‍🍳 Curadoria Gastronómica</h3>
           <div class="flex items-center gap-3 mb-2">
-            ${chefImg ? `<img src="${window.UI.escapeHtml(chefImg)}" style="width:76px;height:76px;border-radius:50%;object-fit:cover;" />` : ''}
+            ${chefImg ? `<img src="${window.UI.escapeHtml(chefImg)}" alt="${window.UI.escapeHtml(sobre.chef_nome || 'Chef Executivo')}" width="76" height="76" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" style="width:76px;height:76px;border-radius:50%;object-fit:cover;" />` : ''}
             <div>
               <div class="font-black">${window.UI.escapeHtml(sobre.chef_nome || 'Chef Executivo')}</div>
               <div class="text-xs text-muted">${window.UI.escapeHtml(sobre.chef_titulo || '')}</div>
@@ -455,7 +468,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (g.tipo === 'video') {
             return `<div class="gallery-tile"><video controls preload="metadata"><source src="${url}" type="video/mp4" /></video><div class="text-xs p-2" style="padding:6px;">${window.UI.escapeHtml(g.legenda || '')}</div></div>`;
           }
-          return `<div class="gallery-tile" data-open-url="${url}" style="cursor:pointer;"><img src="${url}" alt="${window.UI.escapeHtml(g.legenda || '')}" /><div class="text-xs" style="padding:6px;">${window.UI.escapeHtml(g.legenda || '')}</div></div>`;
+          return `<div class="gallery-tile" data-open-url="${url}" style="cursor:pointer;"><img src="${url}" alt="${window.UI.escapeHtml(g.legenda || 'Galeria')}" width="200" height="130" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" /><div class="text-xs" style="padding:6px;">${window.UI.escapeHtml(g.legenda || '')}</div></div>`;
         }).join('')}
       </div>
     `;

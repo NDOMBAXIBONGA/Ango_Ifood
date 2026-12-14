@@ -1142,6 +1142,15 @@ class CourierDocumentUploadView(APIView):
         if ext not in {".jpg", ".jpeg", ".png", ".webp", ".pdf"}:
             ext = ".pdf" if "pdf" in ct else ".jpg"
 
+        if ext != ".pdf":
+            from core.image_optimizer import otimizar_imagem_para_webp
+
+            arquivo, ext, ct = otimizar_imagem_para_webp(
+                arquivo,
+                destino=destino,
+                ext_atual=ext,
+            )
+
         if getattr(settings, "USE_CLOUDFLARE_R2", False):
             from django.core.files.storage import default_storage
             from core.storage_backends import gerar_caminho_r2

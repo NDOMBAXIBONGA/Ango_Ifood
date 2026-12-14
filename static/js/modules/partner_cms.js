@@ -312,7 +312,7 @@
     const resolved = window.UI.resolveMediaUrl(imgUrl);
     host.innerHTML = `
       <div class="card" style="padding:8px;">
-        <img src="${window.UI.escapeHtml(resolved)}" alt="${window.UI.escapeHtml(label)}" style="width:100%;height:120px;object-fit:cover;border-radius:8px;background:#f8fafc;" />
+        <img src="${window.UI.escapeHtml(resolved)}" alt="${window.UI.escapeHtml(label)}" width="240" height="120" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" style="width:100%;height:120px;object-fit:cover;border-radius:8px;background:#f8fafc;" />
         <div class="flex justify-between items-center mt-2 gap-1">
           <span class="text-xs text-muted">${window.UI.escapeHtml(label)} ativo</span>
           <button type="button" class="btn btn-danger btn-sm" data-del-img="${hostId}">✕ Remover</button>
@@ -381,7 +381,7 @@
       <div class="card" style="padding:8px;">
         ${g.tipo === 'video'
           ? `<video controls style="width:100%;height:120px;border-radius:8px;background:#000;"><source src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(g.url))}" /></video>`
-          : `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(g.url))}" style="width:100%;height:120px;object-fit:cover;border-radius:8px;" />`}
+          : `<img src="${window.UI.escapeHtml(window.UI.resolveMediaUrl(g.url))}" alt="${window.UI.escapeHtml(g.legenda || 'Mídia da galeria')}" width="240" height="120" loading="lazy" decoding="async" onerror="window.UI?.onImgError?.(this)" style="width:100%;height:120px;object-fit:cover;border-radius:8px;" />`}
         <div class="flex justify-between items-center mt-2 gap-1">
           <span class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${window.UI.escapeHtml(g.legenda || 'Mídia')}</span>
           <button type="button" class="btn btn-danger btn-sm" data-del-gal="${idx}">✕</button>

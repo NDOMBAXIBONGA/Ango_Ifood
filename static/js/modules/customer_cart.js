@@ -5,6 +5,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const root = document.getElementById('cart-root');
   if (!root) return;
 
+  let currentCart = null;
+
   async function loadCart() {
     if (!window.Auth.isAuthenticated()) {
       root.innerHTML = window.UI.renderEmptyState(
@@ -18,8 +20,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       const cart = await window.API.get('/api/v1/cart/');
+      currentCart = cart;
       renderCart(cart);
-      window.refreshCustomerCartBadge();
+      window.refreshCustomerCartBadge(cart);
     } catch (err) {
       root.innerHTML = window.UI.renderEmptyState('⚠️', 'Erro ao carregar carrinho', err.message);
     }
@@ -93,15 +96,44 @@ document.addEventListener('DOMContentLoaded', () => {
 
     root.querySelectorAll('[data-qty-id]').forEach((btn) => {
       btn.onclick = async () => {
+        const itemId = btn.dataset.qtyId;
         const newQ = parseInt(btn.dataset.newQty, 10);
+        const snapshot = currentCart ? JSON.parse(JSON.stringify(currentCart)) : null;
+
+        // Optimistic UI imediato sem aguardar rede
+        if (currentCart && Array.isArray(currentCart.itens)) {
+          const nextItens = currentCart.itens
+            .map((it) => {
+              if (String(it.item_id) !== String(itemId)) return it;
+              if (newQ <= 0) return null;
+              const unit = Number(it.preco_unitario || 0);
+              return { ...it, quantidade: newQ, subtotal_item: unit * newQ };
+            })
+            .filter(Boolean);
+          const optCart = {
+            ...currentCart,
+            itens: nextItens,
+            total_itens: nextItens.reduce((acc, i) => acc + Number(i.quantidade || 0), 0),
+            subtotal: nextItens.reduce((acc, i) => acc + Number(i.subtotal_item || 0), 0),
+          };
+          currentCart = optCart;
+          renderCart(optCart);
+          window.refreshCustomerCartBadge(optCart);
+        }
+
         try {
-          if (newQ <= 0) {
-            await window.API.delete(`/api/v1/cart/items/${btn.dataset.qtyId}/remove/`);
-          } else {
-            await window.API.patch(`/api/v1/cart/items/${btn.dataset.qtyId}/`, { quantidade: newQ });
-          }
-          loadCart();
+          const updated = newQ <= 0
+            ? await window.API.delete(`/api/v1/cart/items/${itemId}/remove/`)
+            : await window.API.patch(`/api/v1/cart/items/${itemId}/`, { quantidade: newQ });
+          currentCart = updated;
+          renderCart(updated);
+          window.refreshCustomerCartBadge(updated);
         } catch (err) {
+          if (snapshot) {
+            currentCart = snapshot;
+            renderCart(snapshot);
+            window.refreshCustomerCartBadge(snapshot);
+          }
           window.UI.toast(err.message, 'error');
         }
       };
@@ -109,10 +141,33 @@ document.addEventListener('DOMContentLoaded', () => {
 
     root.querySelectorAll('[data-del-id]').forEach((btn) => {
       btn.onclick = async () => {
+        const itemId = btn.dataset.delId;
+        const snapshot = currentCart ? JSON.parse(JSON.stringify(currentCart)) : null;
+
+        if (currentCart && Array.isArray(currentCart.itens)) {
+          const nextItens = currentCart.itens.filter((it) => String(it.item_id) !== String(itemId));
+          const optCart = {
+            ...currentCart,
+            itens: nextItens,
+            total_itens: nextItens.reduce((acc, i) => acc + Number(i.quantidade || 0), 0),
+            subtotal: nextItens.reduce((acc, i) => acc + Number(i.subtotal_item || 0), 0),
+          };
+          currentCart = optCart;
+          renderCart(optCart);
+          window.refreshCustomerCartBadge(optCart);
+        }
+
         try {
-          await window.API.delete(`/api/v1/cart/items/${btn.dataset.delId}/remove/`);
-          loadCart();
+          const updated = await window.API.delete(`/api/v1/cart/items/${itemId}/remove/`);
+          currentCart = updated;
+          renderCart(updated);
+          window.refreshCustomerCartBadge(updated);
         } catch (err) {
+          if (snapshot) {
+            currentCart = snapshot;
+            renderCart(snapshot);
+            window.refreshCustomerCartBadge(snapshot);
+          }
           window.UI.toast(err.message, 'error');
         }
       };
@@ -137,9 +192,11 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (ok) {
       try {
-        await window.API.post('/api/v1/cart/clear/', {});
+        const cleared = await window.API.post('/api/v1/cart/clear/', {});
+        currentCart = cleared;
+        renderCart(cleared);
+        window.refreshCustomerCartBadge(cleared);
         window.UI.toast('Carrinho esvaziado.', 'success');
-        loadCart();
       } catch (err) {
         window.UI.toast(err.message, 'error');
       }

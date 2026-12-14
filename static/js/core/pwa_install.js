@@ -142,7 +142,7 @@ window.PWAInstall = (() => {
     banner.setAttribute('aria-label', 'Instalar aplicação Ango_Ifood');
     banner.innerHTML = `
       <div class="pwa-install-left">
-        <img src="/static/icons/icon-192.png" alt="${safeName}" class="pwa-install-icon" width="44" height="44" />
+        <img src="/static/icons/icon-192.png" alt="${safeName}" class="pwa-install-icon" width="44" height="44" decoding="async" />
         <div>
           <div class="pwa-install-title">Instalar ${safeName}</div>
           <div class="pwa-install-sub">${

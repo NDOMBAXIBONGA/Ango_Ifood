@@ -24,6 +24,11 @@ gunicorn>=23.0.0,<24.0; sys_platform != 'win32'
 uvicorn[standard]>=0.32.0,<1.0
 whitenoise>=6.8.2,<7.0
 brotli>=1.1.0,<2.0
+rcssmin>=1.1.2,<2.0
+rjsmin>=1.2.2,<2.0
+
+# Otimização de Imagens (WebP / Redimensionamento)
+Pillow>=10.4.0,<12.0
 
 # Testes & Qualidade
 pytest>=8.3.3,<9.0
