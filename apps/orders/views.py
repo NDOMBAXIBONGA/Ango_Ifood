@@ -493,10 +493,25 @@ class CheckoutViewSet(viewsets.GenericViewSet):
             cache.delete(lock_key)
             raise
 
-        # Recarrega o pedido com linhas, opções e eventos para serialização de resposta
+        # Recarrega o pedido com linhas, opções, entrega e eventos para serialização de resposta
         pedido_completo = (
-            Pedido.objects.select_related("loja", "cliente")
-            .prefetch_related("linhas__item", "linhas__opcoes_selecionadas__opcao", "eventos")
+            Pedido.objects.select_related(
+                "loja",
+                "cliente",
+                "entrega_logistica",
+                "entrega_logistica__estafeta",
+                "entrega_logistica__estafeta__utilizador",
+            )
+            .defer(
+                "loja__poligono_cobertura",
+                "loja__dados_bancarios",
+            )
+            .prefetch_related(
+                "linhas__item",
+                "linhas__opcoes_selecionadas__opcao",
+                "eventos",
+                "cliente__moradas",
+            )
             .get(pk=pedido.pk)
         )
         output_serializer = PedidoConfirmadoOutputSerializer(pedido_completo)
@@ -632,8 +647,23 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
         return (
             Pedido.objects.filter(cliente=user)
             .exclude(id__istartswith="B9B202A3")
-            .select_related("loja", "cliente", "entrega_logistica")
-            .prefetch_related("linhas__item", "linhas__opcoes_selecionadas", "eventos")
+            .select_related(
+                "loja",
+                "cliente",
+                "entrega_logistica",
+                "entrega_logistica__estafeta",
+                "entrega_logistica__estafeta__utilizador",
+            )
+            .defer(
+                "loja__poligono_cobertura",
+                "loja__dados_bancarios",
+            )
+            .prefetch_related(
+                "linhas__item",
+                "linhas__opcoes_selecionadas__opcao",
+                "eventos",
+                "cliente__moradas",
+            )
             .order_by("-data_criacao")
         )
 
@@ -740,12 +770,18 @@ class CustomerOrderViewSet(viewsets.ReadOnlyModelViewSet):
                 )
             reembolso_registado = True
 
+        pedido_resp = (
+            self.get_queryset()
+            .filter(pk=pedido.pk)
+            .first()
+            or pedido
+        )
         return Response(
             {
                 "sucesso": True,
                 "mensagem": _("Pedido cancelado com sucesso."),
                 "reembolso_registado": reembolso_registado,
-                "pedido": PedidoConfirmadoOutputSerializer(pedido).data,
+                "pedido": PedidoConfirmadoOutputSerializer(pedido_resp).data,
             },
             status=status.HTTP_200_OK,
         )
@@ -935,11 +971,22 @@ class PartnerOrderViewSet(viewsets.ViewSet):
                 Pedido.EstadoPedido.RECOLHIDO,
                 Pedido.EstadoPedido.EM_TRANSITO,
             ]
+        try:
+            page_num = max(1, int(request.query_params.get("page") or 1))
+            page_size = min(max(1, int(request.query_params.get("page_size") or 50)), 100)
+        except (ValueError, TypeError):
+            page_num, page_size = 1, 50
+        offset = (page_num - 1) * page_size
+
         pedidos_qs = (
             Pedido.objects.filter(loja=loja, estado__in=estados_kds)
             .select_related("cliente", "entrega_logistica__estafeta__utilizador")
+            .defer(
+                "entrega_logistica__prova_geolocalizacao",
+                "entrega_logistica__prova_foto_url",
+            )
             .prefetch_related("linhas__item", "linhas__opcoes_selecionadas__opcao")
-            .order_by("-data_criacao")[:50]
+            .order_by("-data_criacao")[offset : offset + page_size]
         )
 
         dados_banco = loja.dados_bancarios if isinstance(loja.dados_bancarios, dict) else {}

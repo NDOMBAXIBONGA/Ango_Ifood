@@ -326,24 +326,34 @@ class AngolaProvinciasListView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request: Request) -> Response:
-        try:
-            total_lojas = ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO).count()
-        except Exception:
-            total_lojas = 0
+        from django.db.models import Count
+        from django.db.models.functions import Lower
 
         resultado = []
-        from django.db.models import Q
+        contagem_por_prov: dict[str, int] = {}
+        moradas_sem_prov: list[str] = []
+        try:
+            lojas_ativas = ParceiroLoja.objects.filter(estado=ParceiroLoja.EstadoLoja.ATIVO)
+            for row in (
+                lojas_ativas.exclude(provincia="")
+                .annotate(prov_norm=Lower("provincia"))
+                .values("prov_norm")
+                .annotate(total=Count("id"))
+            ):
+                contagem_por_prov[(row["prov_norm"] or "").strip()] = int(row["total"] or 0)
+
+            moradas_sem_prov = list(
+                lojas_ativas.filter(provincia="").values_list("morada_texto", flat=True)
+            )
+        except Exception:
+            pass
+
         for prov in PROVINCIAS_ANGOLA:
             nome_p = prov["nome"]
-            try:
-                lojas_prov = ParceiroLoja.objects.filter(
-                    estado=ParceiroLoja.EstadoLoja.ATIVO,
-                ).filter(
-                    Q(provincia__iexact=nome_p)
-                    | Q(provincia="", morada_texto__icontains=nome_p)
-                ).count()
-            except Exception:
-                lojas_prov = 0
+            nome_lower = nome_p.lower()
+            lojas_prov = contagem_por_prov.get(nome_lower, 0) + sum(
+                1 for m in moradas_sem_prov if nome_lower in (m or "").lower()
+            )
 
             resultado.append({
                 "codigo": prov["codigo"],

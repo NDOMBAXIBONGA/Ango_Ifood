@@ -136,6 +136,7 @@ class EventoPedido(models.Model):
         indexes = [
             models.Index(fields=["pedido", "timestamp"], name="idx_fin_ev_ped_ts"),
             models.Index(fields=["tipo_evento", "timestamp"], name="idx_fin_ev_tp_ts"),
+            models.Index(fields=["pedido", "tipo_evento"], name="idx_fin_ev_ped_tp"),
         ]
 
     def save(self, *args: Any, **kwargs: Any) -> None:
@@ -145,7 +146,7 @@ class EventoPedido(models.Model):
         chave primária persistida na base de dados, bloqueia a operação e lança
         explicitamente ValidationError.
         """
-        if not self._state.adding or EventoPedido.objects.filter(pk=self.pk).exists():
+        if not self._state.adding:
             raise ValidationError("Operação Inválida: Registos de eventos de pedido são imutáveis.")
         super().save(*args, **kwargs)
 
@@ -265,6 +266,7 @@ class LivroRazaoLedger(models.Model):
             models.Index(fields=["referencia_pedido", "timestamp"], name="idx_fin_led_ped_ts"),
             models.Index(fields=["conta_origem", "timestamp"], name="idx_fin_led_org_ts"),
             models.Index(fields=["conta_destino", "timestamp"], name="idx_fin_led_dst_ts"),
+            models.Index(fields=["referencia_pedido", "conta_origem", "conta_destino"], name="idx_fin_led_ped_contas"),
         ]
 
     def clean(self) -> None:
@@ -312,7 +314,7 @@ class LivroRazaoLedger(models.Model):
         - Impede qualquer atualização de lançamentos existentes na base de dados (imutabilidade estrita).
         - Executa full_clean() antes da persistência para garantir validação de partidas dobradas.
         """
-        if not self._state.adding or LivroRazaoLedger.objects.filter(pk=self.pk).exists():
+        if not self._state.adding:
             raise ValidationError(
                 _(
                     "Secção 7.3 (Violação de Imutabilidade do Ledger): Lançamentos no livro razão são "

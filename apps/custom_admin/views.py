@@ -222,7 +222,13 @@ def model_detail_edit_view(request: HttpRequest, app_label: str, model_name: str
     """Visualização e edição completa de registo + Inlines + ações especiais."""
     cfg = _get_cfg_or_404(app_label, model_name)
     model = cfg.get_model()
-    obj = get_object_or_404(model, pk=pk)
+    fk_cols = [
+        f.name
+        for f in model._meta.fields
+        if getattr(f, "many_to_one", False) or getattr(f, "one_to_one", False)
+    ]
+    detail_qs = model.objects.select_related(*fk_cols[:6]) if fk_cols else model.objects.all()
+    obj = get_object_or_404(detail_qs, pk=pk)
 
     error_msg = ""
     post_data = None
@@ -286,7 +292,13 @@ def model_delete_view(request: HttpRequest, app_label: str, model_name: str, pk:
     """Endpoint seguro POST para eliminação ou Soft Delete de registo."""
     cfg = _get_cfg_or_404(app_label, model_name)
     model = cfg.get_model()
-    obj = get_object_or_404(model, pk=pk)
+    fk_cols = [
+        f.name
+        for f in model._meta.fields
+        if getattr(f, "many_to_one", False) or getattr(f, "one_to_one", False)
+    ]
+    detail_qs = model.objects.select_related(*fk_cols[:6]) if fk_cols else model.objects.all()
+    obj = get_object_or_404(detail_qs, pk=pk)
 
     try:
         _action, msg = delete_model_record(request, cfg, obj)
@@ -503,7 +515,13 @@ def kyc_verification_queue_view(request: HttpRequest) -> HttpResponse:
     if filtro not in valid_filters:
         filtro = "EM_ANALISE"
 
-    lojas_qs = ParceiroLoja.objects.select_related("proprietario").order_by("-id")
+    from django.db.models import Count
+
+    lojas_qs = (
+        ParceiroLoja.objects.select_related("proprietario")
+        .defer("poligono_cobertura")
+        .order_by("-id")
+    )
     estafetas_qs = Estafeta.objects.select_related("utilizador").order_by("-id")
     if filtro != "TODOS":
         lojas_qs = lojas_qs.filter(status_verificacao=filtro)
@@ -529,23 +547,19 @@ def kyc_verification_queue_view(request: HttpRequest) -> HttpResponse:
             "conf": conf,
         })
 
+    lojas_counts_map = {
+        row["status_verificacao"]: row["total"]
+        for row in ParceiroLoja.objects.values("status_verificacao").annotate(total=Count("id"))
+    }
+    est_counts_map = {
+        row["status_verificacao"]: row["total"]
+        for row in Estafeta.objects.values("status_verificacao").annotate(total=Count("id"))
+    }
     counts = {
-        "em_analise": (
-            ParceiroLoja.objects.filter(status_verificacao="EM_ANALISE").count()
-            + Estafeta.objects.filter(status_verificacao="EM_ANALISE").count()
-        ),
-        "incompleto": (
-            ParceiroLoja.objects.filter(status_verificacao="INCOMPLETO").count()
-            + Estafeta.objects.filter(status_verificacao="INCOMPLETO").count()
-        ),
-        "rejeitado": (
-            ParceiroLoja.objects.filter(status_verificacao="REJEITADO").count()
-            + Estafeta.objects.filter(status_verificacao="REJEITADO").count()
-        ),
-        "aprovado": (
-            ParceiroLoja.objects.filter(status_verificacao="APROVADO").count()
-            + Estafeta.objects.filter(status_verificacao="APROVADO").count()
-        ),
+        "em_analise": lojas_counts_map.get("EM_ANALISE", 0) + est_counts_map.get("EM_ANALISE", 0),
+        "incompleto": lojas_counts_map.get("INCOMPLETO", 0) + est_counts_map.get("INCOMPLETO", 0),
+        "rejeitado": lojas_counts_map.get("REJEITADO", 0) + est_counts_map.get("REJEITADO", 0),
+        "aprovado": lojas_counts_map.get("APROVADO", 0) + est_counts_map.get("APROVADO", 0),
     }
 
     ctx = _base_context(

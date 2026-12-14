@@ -830,7 +830,15 @@ def _serializar_corrida_ativa(entrega: Entrega, estafeta: Estafeta) -> dict[str,
     lat_loja = float(loja.geolocalizacao.y) if loja and loja.geolocalizacao else -8.8368
     lng_loja = float(loja.geolocalizacao.x) if loja and loja.geolocalizacao else 13.2343
 
-    morada_cliente_obj = cliente.moradas.order_by("-id").first() if cliente and hasattr(cliente, "moradas") else None
+    if cliente and hasattr(cliente, "moradas"):
+        cli_pref = getattr(cliente, "_prefetched_objects_cache", {})
+        if isinstance(cli_pref, dict) and "moradas" in cli_pref:
+            moradas_list = cli_pref["moradas"]
+            morada_cliente_obj = max(moradas_list, key=lambda m: str(m.id)) if moradas_list else None
+        else:
+            morada_cliente_obj = cliente.moradas.order_by("-id").first()
+    else:
+        morada_cliente_obj = None
     if pedido and pedido.latitude is not None and pedido.longitude is not None:
         lat_cliente = float(pedido.latitude)
         lng_cliente = float(pedido.longitude)
@@ -887,7 +895,12 @@ def _serializar_corrida_ativa(entrega: Entrega, estafeta: Estafeta) -> dict[str,
     # Itens do pedido para conferência na recolha (RN-093)
     itens_lista = []
     if pedido and hasattr(pedido, "linhas"):
-        for linha in pedido.linhas.select_related("item").prefetch_related("opcoes_selecionadas__opcao").all():
+        ped_pref = getattr(pedido, "_prefetched_objects_cache", {})
+        if isinstance(ped_pref, dict) and "linhas" in ped_pref:
+            linhas_iter = ped_pref["linhas"]
+        else:
+            linhas_iter = pedido.linhas.select_related("item").prefetch_related("opcoes_selecionadas__opcao").all()
+        for linha in linhas_iter:
             preco_unit = getattr(linha, "preco_unitario_no_momento", None) or getattr(linha, "preco_unitario_historico", 0) or 0
             opcoes_nomes = []
             try:
@@ -1185,23 +1198,22 @@ class CourierProfileMeView(APIView):
         lat = float(estafeta.ultima_geolocalizacao.y) if estafeta.ultima_geolocalizacao else -8.8368
         lng = float(estafeta.ultima_geolocalizacao.x) if estafeta.ultima_geolocalizacao else 13.2343
 
+        from django.db.models import Count, Q, Sum, Value
+        from django.db.models.functions import Coalesce
+
         agora = timezone.now()
         inicio_hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
-        entregas_hoje_qs = estafeta.entregas.filter(
-            estado_logistico=Entrega.EstadoEntrega.ENTREGUE,
-        ).select_related("pedido")
-        entregas_hoje_filtradas = [
-            e for e in entregas_hoje_qs
-            if (e.entregue_em and e.entregue_em >= inicio_hoje)
-            or (e.pedido and getattr(e.pedido, "data_criacao", None) and e.pedido.data_criacao >= inicio_hoje)
-        ]
-        ganhos_hoje = sum(
-            (getattr(e.pedido, "taxa_entrega", 0) or 60000)
-            + (getattr(e.pedido, "gorjeta_estafeta", 0) or 0)
-            + (e.bonus_espera_centimos or 0)
-            for e in entregas_hoje_filtradas
+        q_hoje = Q(entregue_em__gte=inicio_hoje) | Q(pedido__data_criacao__gte=inicio_hoje)
+        entregas_entregues = estafeta.entregas.filter(estado_logistico=Entrega.EstadoEntrega.ENTREGUE)
+        agg_est = entregas_entregues.aggregate(
+            total_concluidas=Count("id"),
+            count_hoje=Count("id", filter=q_hoje),
+            soma_taxa=Coalesce(Sum("pedido__taxa_entrega", filter=q_hoje), Value(0)),
+            soma_gorjeta=Coalesce(Sum("pedido__gorjeta_estafeta", filter=q_hoje), Value(0)),
+            soma_bonus=Coalesce(Sum("bonus_espera_centimos", filter=q_hoje), Value(0)),
         )
-        total_concluidas = estafeta.entregas.filter(estado_logistico=Entrega.EstadoEntrega.ENTREGUE).count()
+        total_concluidas = int(agg_est["total_concluidas"] or 0)
+        ganhos_hoje = int(agg_est["soma_taxa"] or 0) + int(agg_est["soma_gorjeta"] or 0) + int(agg_est["soma_bonus"] or 0)
 
         corrida_ativa = (
             estafeta.entregas.filter(
@@ -1265,7 +1277,7 @@ class CourierProfileMeView(APIView):
                 "saldo_carteira_centimos": estafeta.saldo_carteira,
                 "saldo_formatado_kz": f"{estafeta.saldo_carteira / 100:,.2f} Kz".replace(",", "X").replace(".", ",").replace("X", "."),
                 "ganhos_hoje_centimos": ganhos_hoje,
-                "entregas_concluidas_hoje": len(entregas_hoje_filtradas),
+                "entregas_concluidas_hoje": int(agg_est["count_hoje"] or 0),
                 "total_entregas_concluidas": total_concluidas,
                 "corrida_ativa_id": str(corrida_ativa.id) if corrida_ativa else None,
                 "ultima_posicao": {"latitude": lat, "longitude": lng},
@@ -1491,6 +1503,12 @@ class CourierWalletView(APIView):
                 estado_logistico__in=[Entrega.EstadoEntrega.ENTREGUE, Entrega.EstadoEntrega.FALHOU]
             )
             .select_related("pedido", "pedido__loja", "pedido__cliente")
+            .defer(
+                "prova_foto_url",
+                "prova_geolocalizacao",
+                "pedido__loja__poligono_cobertura",
+                "pedido__loja__dados_bancarios",
+            )
             .order_by("-entregue_em", "-pedido__data_criacao")[:50]
         )
 
@@ -1791,22 +1809,35 @@ class CourierTripsListView(APIView):
         pedidos_disponiveis = list(
             Pedido.objects.filter(estado=Pedido.EstadoPedido.PRONTO)
             .select_related("loja", "cliente", "entrega_logistica")
+            .defer(
+                "loja__poligono_cobertura",
+                "loja__dados_bancarios",
+            )
             .prefetch_related("linhas__item", "cliente__moradas")
             .order_by("-data_criacao")[:20]
         )
 
-        trips = []
+        # Resolve todas as entregas faltantes e lê cache de exclusão em lote (cache.get_many)
+        entregas_map: dict[Any, Entrega] = {}
         for p in pedidos_disponiveis:
             try:
-                entrega = p.entrega_logistica
+                ent = p.entrega_logistica
             except Entrega.DoesNotExist:
-                entrega, _ = Entrega.objects.get_or_create(pedido=p)
+                ent, _ = Entrega.objects.get_or_create(pedido=p)
+            entregas_map[p.id] = ent
+
+        cache_keys = [f"logistics:excluded_couriers:{ent.id}" for ent in entregas_map.values()]
+        excluded_map = cache.get_many(cache_keys) if cache_keys else {}
+
+        trips = []
+        for p in pedidos_disponiveis:
+            entrega = entregas_map[p.id]
             if entrega.estado_logistico in (
                 Entrega.EstadoEntrega.ENTREGUE,
                 Entrega.EstadoEntrega.FALHOU,
             ):
                 continue
-            excluidos = cache.get(f"logistics:excluded_couriers:{entrega.id}") or []
+            excluidos = excluded_map.get(f"logistics:excluded_couriers:{entrega.id}") or []
             if str(estafeta.id) in [str(x) for x in excluidos]:
                 continue
             if entrega.estafeta_id and estafeta and entrega.estafeta_id != estafeta.id:
@@ -1816,9 +1847,7 @@ class CourierTripsListView(APIView):
                     Entrega.EstadoEntrega.EM_TRANSITO,
                 ):
                     continue
-                # Se ainda está PENDENTE, liberta para o estafeta online que está a consultar o radar
-                entrega.estafeta = None
-                entrega.save(update_fields=["estafeta"])
+                # Se ainda está PENDENTE, considera disponível sem executar UPDATE dentro de um GET
             # Se já está atribuída a este estafeta, aparece em /trips/active/
             if (
                 entrega.estafeta_id
@@ -2006,6 +2035,15 @@ class CourierTripActionView(APIView):
             entrega.refresh_from_db()
             entregas_ativas_qs = (
                 Entrega.objects.select_related("pedido", "pedido__loja", "pedido__cliente")
+                .defer(
+                    "pedido__loja__poligono_cobertura",
+                    "pedido__loja__dados_bancarios",
+                )
+                .prefetch_related(
+                    "pedido__linhas__item",
+                    "pedido__linhas__opcoes_selecionadas__opcao",
+                    "pedido__cliente__moradas",
+                )
                 .filter(
                     estafeta=estafeta,
                     estado_logistico__in=[
@@ -2025,7 +2063,15 @@ class CourierTripActionView(APIView):
                 .order_by("-pedido__data_criacao")
             )
             todas_ativas = [_serializar_corrida_ativa(e, estafeta) for e in entregas_ativas_qs]
-            corrida_serializada = _serializar_corrida_ativa(entrega, estafeta)
+            matched_corrida = next(
+                (t for t in todas_ativas if str(t.get("entrega_id")) == str(entrega.id)),
+                None,
+            )
+            corrida_serializada = (
+                dict(matched_corrida)
+                if matched_corrida is not None
+                else _serializar_corrida_ativa(entrega, estafeta)
+            )
             corrida_serializada["total_active_trips"] = len(todas_ativas)
             corrida_serializada["active_trips"] = todas_ativas
             return Response(

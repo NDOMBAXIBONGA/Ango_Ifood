@@ -230,6 +230,7 @@ class Pedido(models.Model):
     metodo_pagamento = models.CharField(
         max_length=30,
         choices=MetodoPagamento.choices,
+        db_index=True,
         verbose_name=_("Método de Pagamento"),
         help_text=_("RN-065 / Secção 11: Meio de pagamento utilizado pelo cliente no checkout."),
     )
@@ -280,6 +281,7 @@ class Pedido(models.Model):
     # Secção 11: Carimbo temporal da última transição/atualização do pedido
     data_atualizacao = models.DateTimeField(
         auto_now=True,
+        db_index=True,
         verbose_name=_("Data de Atualização"),
         help_text=_("Secção 11: Data e hora da última atualização de estado do pedido."),
     )
@@ -291,6 +293,7 @@ class Pedido(models.Model):
         ordering = ["-data_criacao"]
         indexes = [
             models.Index(fields=["cliente", "-data_criacao"], name="idx_pedido_cliente_data"),
+            models.Index(fields=["cliente", "estado", "-data_criacao"], name="idx_pedido_cli_est_data"),
             models.Index(fields=["loja", "estado", "-data_criacao"], name="idx_pedido_loja_estado"),
             models.Index(fields=["estado", "-data_criacao"], name="idx_pedido_estado_data"),
         ]

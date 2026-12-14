@@ -122,15 +122,17 @@ def garantir_loja_parceiro_ativa(user: CustomUser) -> ParceiroLoja | None:
                 score_reputacao=Decimal("5.00"),
                 is_entrega_gratis=False,
             )
-            # Configura horários diários iniciais de segunda a domingo (00:00 às 23:59) na criação da loja
-            for dia in range(7):
-                HorarioFuncionamento.objects.create(
+            # Configura horários diários iniciais de segunda a domingo (00:00 às 23:59) em lote
+            HorarioFuncionamento.objects.bulk_create([
+                HorarioFuncionamento(
                     loja=loja,
                     dia_semana=dia,
                     hora_abertura=time(0, 0),
                     hora_fecho=time(23, 59),
                     is_pausa_temporaria=False,
                 )
+                for dia in range(7)
+            ])
         # Lojas PENDENTE nunca são promovidas automaticamente: só após verificação legal (KYC) pelo Admin.
 
         # Remove quaisquer artigos estáticos legados e inicializa a Vitrine Digital CMS

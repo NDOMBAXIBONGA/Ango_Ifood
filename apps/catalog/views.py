@@ -104,10 +104,12 @@ CATEGORIAS_ESTATICAS_SEED: set[str] = {
 def limpar_artigos_estaticos_seed(loja: ParceiroLoja | None = None) -> None:
     """
     Remove todos os artigos e destaques estáticos (seed automático legado) da base de dados,
-    garantindo que o cardápio do cliente exiba exclusivamente os artigos reais criados pelo parceiro.
+    executando apenas 1 vez por dia via lock em cache para evitar queries em cada leitura.
     """
     try:
-        itens_estaticos_qs = ItemMenu.objects.filter(nome__in=NOMES_ARTIGOS_ESTATICOS_SEED)
+        if not cache.add("catalog:seed_cleaned_v1", 1, timeout=86400):
+            return
+        itens_estaticos_qs = ItemMenu.objects.filter(nome__in=NOMES_ARTIGOS_ESTATICOS_SEED).only("id")
         if itens_estaticos_qs.exists():
             for it in list(itens_estaticos_qs):
                 try:
@@ -483,7 +485,10 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         # 5. QuerySet base com Anotação Espacial e Subquery de Disponibilidade
         qs: QuerySet[ParceiroLoja] = (
             ParceiroLoja.objects.filter(estado__in=estados_elegiveis)
-            .select_related("proprietario")
+            .defer(
+                "poligono_cobertura",
+                "motivo_rejeicao",
+            )
             .prefetch_related(prefetch_horarios, prefetch_categorias)
         )
         if is_postgis:
@@ -680,7 +685,7 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
 
         prefetch_itens = Prefetch(
             "itens_categoria",
-            queryset=ItemMenu.objects.prefetch_related(
+            queryset=ItemMenu.objects.select_related("categoria").prefetch_related(
                 Prefetch(
                     "grupos_opcoes",
                     queryset=GrupoOpcao.objects.prefetch_related("opcoes_grupo").order_by("nome"),
@@ -728,10 +733,11 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
                 payload_categorias.append(entrada_cat)
 
         # Inclui também quaisquer itens desta loja que estejam sem categoria
-        itens_restantes = (
+        itens_restantes_lista = list(
             ItemMenu.objects.filter(Q(loja=loja) | Q(categoria__loja=loja))
             .exclude(id__in=ids_itens_incluidos)
             .exclude(nome__in=NOMES_ARTIGOS_ESTATICOS_SEED)
+            .select_related("categoria")
             .prefetch_related(
                 Prefetch(
                     "grupos_opcoes",
@@ -741,13 +747,13 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             .distinct()
             .order_by("-is_disponivel", "nome")
         )
-        if itens_restantes.exists():
+        if itens_restantes_lista:
             payload_categorias.append(
                 {
                     "id": f"{loja.id}-cardapio",
                     "nome": "Cardápio Principal",
                     "ordem_exibicao": 999,
-                    "itens": PartnerItemMenuSerializer(itens_restantes, many=True).data,
+                    "itens": PartnerItemMenuSerializer(itens_restantes_lista, many=True).data,
                 }
             )
 
@@ -1086,6 +1092,7 @@ class PartnerCategoryViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
             return CategoriaItem.objects.none()
         return (
             CategoriaItem.objects.select_related("loja")
+            .defer("loja__poligono_cobertura", "loja__dados_bancarios")
             .filter(loja=loja)
             .exclude(nome__in=CATEGORIAS_ESTATICAS_SEED)
             .annotate(total_itens=Count("itens_categoria"))
@@ -1168,7 +1175,11 @@ class PartnerMenuItemViewSet(PartnerCatalogBaseMixin, viewsets.ModelViewSet):
             queryset=GrupoOpcao.objects.prefetch_related("opcoes_grupo").order_by("nome"),
         )
         qs = (
-            ItemMenu.objects.select_related("categoria", "categoria__loja", "loja")
+            ItemMenu.objects.select_related("categoria", "loja")
+            .defer(
+                "loja__poligono_cobertura",
+                "loja__dados_bancarios",
+            )
             .filter(Q(loja=loja) | Q(categoria__loja=loja))
             .exclude(nome__in=NOMES_ARTIGOS_ESTATICOS_SEED)
             .prefetch_related(prefetch_grupos)
@@ -2430,6 +2441,12 @@ class PublicProductDiscoveryView(APIView):
 
         qs = (
             ItemMenu.objects.select_related("categoria", "loja")
+            .prefetch_related("loja__horarios")
+            .defer(
+                "alergenos",
+                "loja__poligono_cobertura",
+                "loja__dados_bancarios",
+            )
             .filter(
                 is_disponivel=True,
                 loja__estado=ParceiroLoja.EstadoLoja.ATIVO,
@@ -2453,9 +2470,16 @@ class PublicProductDiscoveryView(APIView):
 
         itens = list(qs[:limit])
         resultados = []
+        loja_aberta_cache: dict[str, bool] = {}
         for item in itens:
             loja = item.loja
-            loja_aberta = bool(loja.is_loja_aberta()) if loja else True
+            if loja:
+                lid = str(loja.id)
+                if lid not in loja_aberta_cache:
+                    loja_aberta_cache[lid] = bool(loja.is_loja_aberta())
+                loja_aberta = loja_aberta_cache[lid]
+            else:
+                loja_aberta = True
             resultados.append(
                 {
                     "id": str(item.id),

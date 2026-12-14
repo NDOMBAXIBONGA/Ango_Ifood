@@ -486,6 +486,8 @@ class Entrega(gis_models.Model):
         indexes = [
             models.Index(fields=["estado_entrega", "eta_timestamp"], name="idx_entrega_estado_eta"),
             models.Index(fields=["estafeta", "estado_entrega"], name="idx_entrega_estafeta_estado"),
+            models.Index(fields=["estafeta", "estado_logistico", "-entregue_em"], name="idx_ent_est_log_data"),
+            models.Index(fields=["estado_logistico", "-eta_estimada"], name="idx_ent_log_eta"),
         ]
 
     def save(self, *args: Any, **kwargs: Any) -> None:

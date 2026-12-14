@@ -686,6 +686,9 @@ class AppBannerDinamico(models.Model):
         verbose_name = _("Banner / Aviso Dinâmico")
         verbose_name_plural = _("Banners & Avisos Dinâmicos")
         ordering = ["ordem", "-criado_em"]
+        indexes = [
+            models.Index(fields=["ativo", "ordem", "-criado_em"], name="idx_banner_ativo_ordem"),
+        ]
 
     def __str__(self) -> str:
         tipo = self.tipo_banner or "BANNER"

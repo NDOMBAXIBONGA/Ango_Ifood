@@ -26,15 +26,33 @@ def build_system_bootstrap_data(request: HttpRequest) -> Dict[str, Any]:
     """
     Constrói a árvore canónica completa de parâmetros do sistema,
     organizada por domínios de negócio para consumo mobile e web.
+    Utiliza cache em request + cache global Redis/LocMem (invalidada por signals).
     """
+    cached_req = getattr(request, "_cached_bootstrap_data", None)
+    if isinstance(cached_req, dict):
+        return cached_req
+
+    try:
+        cached_global = cache.get(CACHE_KEY_BOOTSTRAP)
+        if isinstance(cached_global, dict):
+            try:
+                request._cached_bootstrap_data = cached_global  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            return cached_global
+    except Exception:
+        pass
+
     agora = timezone.now()
 
-    # 1. Carrega todos os parâmetros ativos
+    # 1. Carrega todos os parâmetros ativos (apenas colunas necessárias)
     params_by_cat: Dict[str, Dict[str, Any]] = {}
     raw_params: Dict[str, Any] = {}
 
     try:
-        parametros = list(Parametro.objects.all())
+        parametros = list(
+            Parametro.objects.only("chave", "categoria", "tipo_dado", "valor", "valor_json")
+        )
         for p in parametros:
             val = p.get_valor_resolvido()
             raw_params[p.chave] = val
@@ -157,6 +175,14 @@ def build_system_bootstrap_data(request: HttpRequest) -> Dict[str, Any]:
         "raw_parameters": raw_params,
     }
 
+    try:
+        cache.set(CACHE_KEY_BOOTSTRAP, data, timeout=CACHE_TTL_SECONDS)
+    except Exception:
+        pass
+    try:
+        request._cached_bootstrap_data = data  # type: ignore[attr-defined]
+    except Exception:
+        pass
     return data
 
 

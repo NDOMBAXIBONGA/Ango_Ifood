@@ -225,7 +225,7 @@ class ParceiroLoja(gis_models.Model):
     )
 
     # ===== Conformidade Legal Angola (KYC Empresarial / MINDCOM / ANIESA / BNA) =====
-    provincia = models.CharField(max_length=60, blank=True, default="", verbose_name=_("Província"))
+    provincia = models.CharField(max_length=60, blank=True, default="", db_index=True, verbose_name=_("Província"))
     municipio = models.CharField(max_length=80, blank=True, default="", verbose_name=_("Município / Bairro"))
     representante_nome = models.CharField(
         max_length=150, blank=True, default="", verbose_name=_("Representante Legal — Nome")
@@ -270,6 +270,9 @@ class ParceiroLoja(gis_models.Model):
         indexes = [
             models.Index(fields=["estado", "-score_reputacao"], name="idx_loja_estado_score"),
             models.Index(fields=["nif"], name="idx_loja_nif"),
+            models.Index(fields=["estado", "provincia"], name="idx_loja_estado_prov"),
+            models.Index(fields=["estado", "is_patrocinado", "-score_reputacao"], name="idx_loja_rank"),
+            models.Index(fields=["estado", "is_entrega_gratis"], name="idx_loja_frete_gratis"),
         ]
 
     def __str__(self) -> str:
@@ -308,8 +311,13 @@ class ParceiroLoja(gis_models.Model):
         from django.core.cache import cache
         from django.utils.dateparse import parse_datetime
 
+        # Reutiliza horários prefetched em memória se disponíveis (elimina queries N+1 em listagens)
+        pref_cache = getattr(self, "_prefetched_objects_cache", {})
+        horarios_prefetched = pref_cache.get("horarios") if isinstance(pref_cache, dict) else None
+
         # Se a loja está pausada mas não tem horários cadastrados, verifica cache de pausa
-        if self.estado == self.EstadoLoja.PAUSADO and not self.horarios.exists():
+        tem_horarios = bool(horarios_prefetched) if horarios_prefetched is not None else self.horarios.exists()
+        if self.estado == self.EstadoLoja.PAUSADO and not tem_horarios:
             pause_cache = cache.get(f"catalog:store:{self.id}:pause_status")
             if isinstance(pause_cache, dict) and pause_cache.get("reativacao_automatica_em"):
                 dt_reat = parse_datetime(str(pause_cache["reativacao_automatica_em"]))
@@ -321,7 +329,7 @@ class ParceiroLoja(gis_models.Model):
 
         # Se a loja não possui horários cadastrados, permanece aberta enquanto o estado for ATIVO
         # (só fecha se o parceiro pausar/fechar manualmente ou se configurar horários específicos)
-        if not self.horarios.exists():
+        if not tem_horarios:
             return self.estado == self.EstadoLoja.ATIVO
 
         dia_atual = data_hora_local.weekday()  # 0 (Segunda-feira) a 6 (Domingo)
@@ -329,9 +337,12 @@ class ParceiroLoja(gis_models.Model):
         hora_atual = data_hora_local.time()
 
         # Consulta todos os horários do dia atual e do dia anterior (para turnos que passam da meia-noite)
-        horarios = list(
-            self.horarios.filter(dia_semana__in=[dia_atual, dia_anterior])
-        )
+        if horarios_prefetched is not None:
+            horarios = [h for h in horarios_prefetched if h.dia_semana in (dia_atual, dia_anterior)]
+        else:
+            horarios = list(
+                self.horarios.filter(dia_semana__in=[dia_atual, dia_anterior])
+            )
 
         # 2. Se a loja está com estado global PAUSADO, verifica se já passou o prazo de reativação automática (RN-013)
         if self.estado == self.EstadoLoja.PAUSADO:
@@ -463,6 +474,7 @@ class HorarioFuncionamento(models.Model):
         ordering = ["loja", "dia_semana", "hora_abertura"]
         indexes = [
             models.Index(fields=["loja", "dia_semana"], name="idx_horario_loja_dia"),
+            models.Index(fields=["loja", "dia_semana", "is_pausa_temporaria"], name="idx_horario_loja_dia_pausa"),
         ]
 
     def __str__(self) -> str:
@@ -652,6 +664,7 @@ class ItemMenu(models.Model):
         indexes = [
             models.Index(fields=["categoria", "is_disponivel"], name="idx_item_cat_disp"),
             models.Index(fields=["loja", "is_destaque"], name="idx_item_loja_dest"),
+            models.Index(fields=["loja", "is_disponivel"], name="idx_item_loja_disp"),
         ]
 
     def save(self, *args: Any, **kwargs: Any) -> None:

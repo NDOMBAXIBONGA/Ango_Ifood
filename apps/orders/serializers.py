@@ -321,18 +321,41 @@ class PedidoConfirmadoOutputSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
-    def _obter_avaliacao_evento(self, obj: Pedido) -> dict[str, Any] | None:
+    def _get_eventos_cached(self, obj: Pedido) -> list[Any]:
+        cached = getattr(obj, "_serializer_eventos_cache", None)
+        if cached is not None:
+            return cached
         try:
-            for ev in obj.eventos.all():
-                dados = getattr(ev, "dados_adicionais", None)
-                if isinstance(dados, dict) and dados.get("acao") == "avaliacao_cliente":
-                    return {
-                        "estrelas": dados.get("estrelas"),
-                        "estrelas_estafeta": dados.get("estrelas_estafeta"),
-                        "comentario": dados.get("comentario", ""),
-                    }
+            evs = list(obj.eventos.all())
+        except Exception:
+            evs = []
+        try:
+            obj._serializer_eventos_cache = evs  # type: ignore[attr-defined]
         except Exception:
             pass
+        return evs
+
+    def _get_cliente_morada_cached(self, obj: Pedido):
+        cli = getattr(obj, "cliente", None)
+        if not cli:
+            return None
+        pref = getattr(cli, "_prefetched_objects_cache", {})
+        if isinstance(pref, dict) and "moradas" in pref:
+            moradas = pref["moradas"]
+            if not moradas:
+                return None
+            return max(moradas, key=lambda m: str(m.id))
+        return cli.moradas.order_by("-id").first()
+
+    def _obter_avaliacao_evento(self, obj: Pedido) -> dict[str, Any] | None:
+        for ev in self._get_eventos_cached(obj):
+            dados = getattr(ev, "dados_adicionais", None)
+            if isinstance(dados, dict) and dados.get("acao") == "avaliacao_cliente":
+                return {
+                    "estrelas": dados.get("estrelas"),
+                    "estrelas_estafeta": dados.get("estrelas_estafeta"),
+                    "comentario": dados.get("comentario", ""),
+                }
         return None
 
     def get_ja_avaliado(self, obj: Pedido) -> bool:
@@ -347,24 +370,17 @@ class PedidoConfirmadoOutputSerializer(serializers.ModelSerializer):
             entrega = getattr(obj, "entrega_logistica", None)
             if entrega and getattr(entrega, "pin_entrega", None):
                 return str(entrega.pin_entrega)
-            from apps.logistics.models import Entrega
-            entrega_db, _ = Entrega.objects.get_or_create(pedido=obj)
-            if entrega_db and entrega_db.pin_entrega:
-                return str(entrega_db.pin_entrega)
         except Exception:
             pass
         return f"{(int(obj.id.hex[:8], 16) % 9000) + 1000:04d}"
 
     def get_morada_entrega(self, obj: Pedido) -> str:
         """Extrai o texto da morada congelada no evento de criação do pedido ou morada padrão do cliente."""
+        for ev in self._get_eventos_cached(obj):
+            if isinstance(ev.dados_adicionais, dict) and ev.dados_adicionais.get("morada_texto"):
+                return str(ev.dados_adicionais["morada_texto"])
         try:
-            for ev in obj.eventos.all():
-                if isinstance(ev.dados_adicionais, dict) and ev.dados_adicionais.get("morada_texto"):
-                    return str(ev.dados_adicionais["morada_texto"])
-        except Exception:
-            pass
-        try:
-            morada = obj.cliente.moradas.order_by("-id").first()
+            morada = self._get_cliente_morada_cached(obj)
             if morada:
                 return morada.texto_endereco
         except Exception:
@@ -398,34 +414,47 @@ class PedidoConfirmadoOutputSerializer(serializers.ModelSerializer):
         }
 
     def get_morada_detalhes(self, obj: Pedido) -> dict[str, Any]:
-        texto = self.get_morada_entrega(obj)
-        ref = ""
+        texto = ""
+        ref = getattr(obj, "endereco_referencia", "") or ""
         andar = ""
         instrucoes = ""
-        lat = -8.8147
-        lng = 13.2343
+        lat = float(obj.latitude) if getattr(obj, "latitude", None) is not None else -8.8147
+        lng = float(obj.longitude) if getattr(obj, "longitude", None) is not None else 13.2343
         try:
             morada = None
             morada_id_congelada = None
-            for ev in obj.eventos.all():
+            for ev in self._get_eventos_cached(obj):
                 dados = getattr(ev, "dados_adicionais", None)
-                if isinstance(dados, dict) and dados.get("morada_id"):
-                    morada_id_congelada = dados.get("morada_id")
-                    break
+                if isinstance(dados, dict):
+                    if not texto and dados.get("morada_texto"):
+                        texto = str(dados["morada_texto"])
+                    if not morada_id_congelada and dados.get("morada_id"):
+                        morada_id_congelada = dados.get("morada_id")
             if morada_id_congelada:
-                from apps.accounts.models import Morada
-                morada = Morada.objects.filter(pk=morada_id_congelada).first()
-            if morada is None and getattr(obj, "cliente", None):
-                morada = obj.cliente.moradas.order_by("-id").first()
+                # Tenta primeiro o cache prefetched do cliente para evitar query extra
+                cli = getattr(obj, "cliente", None)
+                pref = getattr(cli, "_prefetched_objects_cache", {}) if cli else {}
+                if isinstance(pref, dict) and "moradas" in pref:
+                    morada = next((m for m in pref["moradas"] if str(m.id) == str(morada_id_congelada)), None)
+                if morada is None:
+                    from apps.accounts.models import Morada
+                    morada = Morada.objects.filter(pk=morada_id_congelada).first()
+            if morada is None:
+                morada = self._get_cliente_morada_cached(obj)
             if morada:
-                ref = morada.referencia or ""
+                if not texto:
+                    texto = morada.texto_endereco or "Luanda, Angola"
+                if not ref:
+                    ref = morada.referencia or ""
                 andar = morada.andar_porta or ""
                 instrucoes = morada.instrucoes_estafeta or ""
-                if getattr(morada, "geolocalizacao", None):
+                if getattr(obj, "latitude", None) is None and getattr(morada, "geolocalizacao", None):
                     lat = float(morada.geolocalizacao.y)
                     lng = float(morada.geolocalizacao.x)
         except Exception:
             pass
+        if not texto:
+            texto = "Luanda, Angola"
         return {
             "texto_endereco": texto,
             "referencia": ref,

@@ -424,6 +424,7 @@ class Morada(gis_models.Model):
         verbose_name_plural = _("Moradas")
         indexes = [
             models.Index(fields=["utilizador"], name="idx_morada_utilizador"),
+            models.Index(fields=["utilizador", "is_placeholder"], name="idx_morada_user_ph"),
         ]
 
     def __str__(self) -> str:

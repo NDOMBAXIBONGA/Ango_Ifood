@@ -224,6 +224,10 @@ class StoreDiscoverySerializer(serializers.ModelSerializer):
         return "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800"
 
     def get_tipo_cozinha(self, obj: ParceiroLoja) -> str:
+        pref = getattr(obj, "_prefetched_objects_cache", {})
+        if isinstance(pref, dict) and "categorias" in pref:
+            cats = pref["categorias"]
+            return cats[0].nome if cats else "Restaurante"
         cat = obj.categorias.first()
         return cat.nome if cat else "Restaurante"
 

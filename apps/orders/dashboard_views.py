@@ -111,34 +111,34 @@ class OperationalMetricsDashboardViewSet(viewsets.ViewSet):
         filtros = self._validar_e_extrair_filtros(request)
 
         # 2. Queryset segmentado no PostgreSQL evitando leituras globais desnecessárias
-        base_qs = Pedido.objects.select_related("loja").filter(filtros["q_pedidos"])
+        base_qs = Pedido.objects.filter(filtros["q_pedidos"])
         if filtros.get("cidade") or filtros.get("zona_id") or filtros.get("categoria_loja"):
             base_qs = base_qs.distinct()
 
-        # Contagem total de pedidos criados no período
-        total_pedidos_periodo = base_qs.count()
-
-        # Subset de pedidos concluídos com sucesso (Secção 10)
-        pedidos_concluidos_qs = base_qs.filter(estado=Pedido.EstadoPedido.CONCLUIDO)
-        total_concluidos = pedidos_concluidos_qs.count()
-
-        pedidos_cancelados_count = base_qs.filter(estado=Pedido.EstadoPedido.CANCELADO).count()
-        pedidos_rejeitados_count = base_qs.filter(estado=Pedido.EstadoPedido.REJEITADO).count()
-
-        # ----------------------------------------------------------------------
-        # REQUISITO 2: GMV (Gross Merchandise Value - Secção 10)
-        # Soma agregada do valor final dos produtos: Sum('subtotal') onde estado='CONCLUIDO'
-        # ----------------------------------------------------------------------
-        agregacao_gmv = pedidos_concluidos_qs.aggregate(
-            gmv_total=Coalesce(Sum("subtotal"), Value(0))
+        # Consolida contagens + GMV + agregação financeira numa única query SQL condicional
+        estado_concluido = Pedido.EstadoPedido.CONCLUIDO
+        agg_unica = base_qs.aggregate(
+            total_pedidos_periodo=Count("id"),
+            total_concluidos=Count("id", filter=Q(estado=estado_concluido)),
+            pedidos_cancelados_count=Count("id", filter=Q(estado=Pedido.EstadoPedido.CANCELADO)),
+            pedidos_rejeitados_count=Count("id", filter=Q(estado=Pedido.EstadoPedido.REJEITADO)),
+            total_subtotal=Coalesce(Sum("subtotal", filter=Q(estado=estado_concluido)), Value(0)),
+            total_taxa_entrega=Coalesce(Sum("taxa_entrega", filter=Q(estado=estado_concluido)), Value(0)),
+            total_taxa_servico=Coalesce(Sum("taxa_servico", filter=Q(estado=estado_concluido)), Value(0)),
+            total_taxa_pequeno_pedido=Coalesce(Sum("taxa_pequeno_pedido", filter=Q(estado=estado_concluido)), Value(0)),
+            total_gorjetas=Coalesce(Sum("gorjeta_estafeta", filter=Q(estado=estado_concluido)), Value(0)),
+            total_descontos=Coalesce(Sum("descontos", filter=Q(estado=estado_concluido)), Value(0)),
+            total_cobrado=Coalesce(Sum("total_cobrado", filter=Q(estado=estado_concluido)), Value(0)),
         )
-        gmv_cents = int(agregacao_gmv["gmv_total"] or 0)
+
+        total_pedidos_periodo = int(agg_unica["total_pedidos_periodo"] or 0)
+        total_concluidos = int(agg_unica["total_concluidos"] or 0)
+        pedidos_cancelados_count = int(agg_unica["pedidos_cancelados_count"] or 0)
+        pedidos_rejeitados_count = int(agg_unica["pedidos_rejeitados_count"] or 0)
+
+        gmv_cents = int(agg_unica["total_subtotal"] or 0)
         gmv_kz = round(gmv_cents / 100.0, 2)
 
-        # ----------------------------------------------------------------------
-        # REQUISITO 3: AOV (Average Order Value - Secção 10)
-        # Divide o GMV pelo número de pedidos concluídos, tratando divisão por zero
-        # ----------------------------------------------------------------------
         if total_concluidos > 0:
             aov_cents = int(round(gmv_cents / total_concluidos))
             aov_kz = round(aov_cents / 100.0, 2)
@@ -146,21 +146,7 @@ class OperationalMetricsDashboardViewSet(viewsets.ViewSet):
             aov_cents = 0
             aov_kz = 0.0
 
-        # ----------------------------------------------------------------------
-        # REQUISITO 4: RENTABILIDADE E MARGEM DE CONTRIBUIÇÃO POR PEDIDO (SECÇÃO 10)
-        # Deduz do total faturado (subtotal + taxas) as despesas variáveis diretas
-        # amortizadas (logística a estafetas, descontos de cupões e custo de gateway 2%).
-        # Executado via agregação nativa no PostgreSQL.
-        # ----------------------------------------------------------------------
-        agregacao_financeira = pedidos_concluidos_qs.aggregate(
-            total_subtotal=Coalesce(Sum("subtotal"), Value(0)),
-            total_taxa_entrega=Coalesce(Sum("taxa_entrega"), Value(0)),
-            total_taxa_servico=Coalesce(Sum("taxa_servico"), Value(0)),
-            total_taxa_pequeno_pedido=Coalesce(Sum("taxa_pequeno_pedido"), Value(0)),
-            total_gorjetas=Coalesce(Sum("gorjeta_estafeta"), Value(0)),
-            total_descontos=Coalesce(Sum("descontos"), Value(0)),
-            total_cobrado=Coalesce(Sum("total_cobrado"), Value(0)),
-        )
+        agregacao_financeira = agg_unica
 
         total_subtotal = int(agregacao_financeira["total_subtotal"])
         total_taxa_entrega = int(agregacao_financeira["total_taxa_entrega"])

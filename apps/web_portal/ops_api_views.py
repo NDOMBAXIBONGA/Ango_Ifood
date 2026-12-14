@@ -119,7 +119,18 @@ class OpsRiskOverviewView(APIView):
         ]
         pedidos_ativos_qs = (
             Pedido.objects.filter(estado__in=estados_ativos)
-            .select_related("loja", "cliente", "entrega_logistica", "entrega_logistica__estafeta", "entrega_logistica__estafeta__utilizador")
+            .select_related(
+                "loja",
+                "cliente",
+                "entrega_logistica",
+                "entrega_logistica__estafeta",
+                "entrega_logistica__estafeta__utilizador",
+            )
+            .defer(
+                "loja__poligono_cobertura",
+                "loja__dados_bancarios",
+            )
+            .prefetch_related("cliente__moradas")
             .order_by("data_criacao")[:40]
         )
         pedidos_criticos_data = []
@@ -128,7 +139,8 @@ class OpsRiskOverviewView(APIView):
             est = entrega.estafeta if entrega else None
             u_est = est.utilizador if est else None
             cli = p.cliente
-            morada_cli = cli.moradas.order_by("-id").first() if cli and hasattr(cli, "moradas") else None
+            moradas_cli = list(cli.moradas.all()) if cli and hasattr(cli, "moradas") else []
+            morada_cli = max(moradas_cli, key=lambda m: str(m.id)) if moradas_cli else None
 
             lat_loja = float(p.loja.geolocalizacao.y) if p.loja and p.loja.geolocalizacao else -8.8368
             lng_loja = float(p.loja.geolocalizacao.x) if p.loja and p.loja.geolocalizacao else 13.2343
@@ -443,6 +455,10 @@ class OpsSupportTicketsView(APIView):
                 "autor_decisao",
                 "supervisor_aprovador",
             )
+            .defer(
+                "pedido__loja__poligono_cobertura",
+                "pedido__loja__dados_bancarios",
+            )
             .prefetch_related("pedido__linhas__item", "pedido__eventos")
             .order_by("-data_criacao")[:80]
         )
@@ -463,7 +479,7 @@ class OpsSupportTicketsView(APIView):
 
             timeline = []
             if ped:
-                for ev in ped.eventos.all().order_by("timestamp"):
+                for ev in sorted(ped.eventos.all(), key=lambda x: x.timestamp or agora):
                     timeline.append({
                         "estado": ev.tipo_evento,
                         "autor": ev.autor,

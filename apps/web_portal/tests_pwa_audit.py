@@ -70,3 +70,26 @@ class PWAAuditSmokeTest(TestCase):
                 if not os.path.exists(os.path.join(base_dir, "static", asset)):
                     missing.append((os.path.relpath(tpl, base_dir), asset))
         self.assertEqual(missing, [], f"Ficheiros estáticos em falta: {missing}")
+
+    def test_orm_query_budgets_eliminated_n_plus_one(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        # 1. /api/v1/geo/provincias/ deve fazer <= 4 queries (antes fazia 20+)
+        with CaptureQueriesContext(connection) as ctx_prov:
+            resp = self.client.get("/api/v1/geo/provincias/")
+            self.assertEqual(resp.status_code, 200)
+        self.assertLessEqual(len(ctx_prov), 4, f"Excesso de queries em provincias: {len(ctx_prov)}")
+
+        # 2. /api/v1/catalog/products/ deve usar <= 5 queries constantes
+        with CaptureQueriesContext(connection) as ctx_prod:
+            resp = self.client.get("/api/v1/catalog/products/?provincia=TODAS&limit=60")
+            self.assertEqual(resp.status_code, 200)
+        self.assertLessEqual(len(ctx_prod), 5, f"Excesso de queries em products: {len(ctx_prod)}")
+
+        # 3. Bootstrap cacheado na segunda chamada HTML usa 0 queries no context processor
+        with CaptureQueriesContext(connection) as ctx_html1:
+            self.client.get("/")
+        with CaptureQueriesContext(connection) as ctx_html2:
+            self.client.get("/entrar/")
+        self.assertLessEqual(len(ctx_html2), 2, f"Bootstrap não reutilizou cache: {len(ctx_html2)} queries")
