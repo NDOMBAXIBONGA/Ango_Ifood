@@ -113,3 +113,78 @@ def validar_video_r2(arquivo) -> None:
         raise ValidationError(
             _("O vídeo ultrapassa o tamanho máximo permitido de 50 MB.")
         )
+
+
+def apagar_ficheiro_r2_por_url(url: str) -> bool:
+    """
+    Apaga fisicamente um ficheiro (vídeo ou imagem) no Cloudflare R2, no storage local
+    e na tabela MidiaLoja (caso tenha sido salvo em fallback de base de dados).
+    """
+    import logging
+    import re
+    from urllib.parse import urlparse
+    from django.conf import settings
+    from django.core.files.storage import default_storage
+
+    logger = logging.getLogger(__name__)
+    raw_url = (url or "").strip()
+    if not raw_url:
+        return False
+
+    apagado = False
+
+    # 1. Verifica se é uma URL de MidiaLoja (/api/v1/catalog/media/<uuid>/)
+    m_midia = re.search(r"/catalog/media/([0-9a-fA-F-]{32,36})/?", raw_url)
+    if m_midia:
+        try:
+            from apps.catalog.models import MidiaLoja
+            deleted_count, _ = MidiaLoja.objects.filter(id=m_midia.group(1)).delete()
+            if deleted_count:
+                apagado = True
+        except Exception as exc:
+            logger.warning("Erro ao apagar MidiaLoja %s: %s", m_midia.group(1), exc)
+
+    # 2. Extrai a chave (Key) do objeto para Cloudflare R2 / default_storage
+    parsed = urlparse(raw_url)
+    path = (parsed.path or "").lstrip("/")
+    bucket_name = getattr(settings, "R2_BUCKET_NAME", "") or ""
+    media_prefix = (getattr(settings, "MEDIA_URL", "/media/") or "/media/").strip("/")
+
+    chave_r2 = path
+    if bucket_name and chave_r2.startswith(f"{bucket_name}/"):
+        chave_r2 = chave_r2[len(bucket_name) + 1:]
+    elif media_prefix and chave_r2.startswith(f"{media_prefix}/"):
+        chave_r2 = chave_r2[len(media_prefix) + 1:]
+
+    if not chave_r2 or chave_r2.startswith("api/"):
+        return apagado
+
+    # 3. Eliminação direta no Cloudflare R2 via boto3 delete_object
+    if getattr(settings, "USE_CLOUDFLARE_R2", False) and bucket_name:
+        try:
+            import boto3
+            from botocore.config import Config
+
+            s3_client = boto3.client(
+                "s3",
+                endpoint_url=f"https://{settings.R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
+                aws_access_key_id=settings.R2_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
+                region_name="auto",
+                config=Config(signature_version="s3v4"),
+            )
+            s3_client.delete_object(Bucket=bucket_name, Key=chave_r2)
+            apagado = True
+            logger.info("[R2] Ficheiro anterior apagado definitivamente: %s", chave_r2)
+        except Exception as exc:
+            logger.warning("[R2] Falha ao apagar objeto %s no Cloudflare R2: %s", chave_r2, exc)
+
+    # 4. Fallback: elimina também do default_storage caso exista localmente
+    try:
+        if default_storage.exists(chave_r2):
+            default_storage.delete(chave_r2)
+            apagado = True
+    except Exception:
+        pass
+
+    return apagado

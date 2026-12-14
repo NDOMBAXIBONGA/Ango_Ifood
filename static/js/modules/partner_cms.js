@@ -72,6 +72,7 @@
       }
       initProvinceSelectors(loc.provincia || state.provincia || 'Luanda');
 
+      renderHomeVideo();
       renderGallery();
       renderReservations();
       renderMessages();
@@ -298,6 +299,38 @@
     });
   }
 
+  function renderHomeVideo() {
+    const host = document.getElementById('cms-home-video-preview');
+    const urlInp = document.getElementById('cms-video-url');
+    if (!host) return;
+    const videoUrl = (urlInp?.value || state.vitrine?.identidade_home?.hero_video_url || '').trim();
+    if (!videoUrl) {
+      host.innerHTML = '<div class="text-xs text-muted">Nenhum vídeo de destaque carregado.</div>';
+      return;
+    }
+    const resolved = window.UI.resolveMediaUrl(videoUrl);
+    host.innerHTML = `
+      <div class="card" style="padding:8px;">
+        <video controls style="width:100%;max-height:180px;border-radius:8px;background:#000;">
+          <source src="${window.UI.escapeHtml(resolved)}" />
+        </video>
+        <div class="flex justify-between items-center mt-2 gap-1">
+          <span class="text-xs text-muted">Vídeo de destaque ativo</span>
+          <button type="button" id="btn-del-home-video" class="btn btn-danger btn-sm">✕ Remover Vídeo</button>
+        </div>
+      </div>
+    `;
+    document.getElementById('btn-del-home-video')?.addEventListener('click', async () => {
+      if (urlInp) urlInp.value = '';
+      if (state.vitrine?.identidade_home) state.vitrine.identidade_home.hero_video_url = '';
+      const statusEl = document.getElementById('cms-video-status');
+      if (statusEl) statusEl.textContent = '⏳ A remover vídeo do servidor e Cloudflare...';
+      await saveAllCms();
+      if (statusEl) statusEl.textContent = '✓ Vídeo removido definitivamente.';
+      renderHomeVideo();
+    });
+  }
+
   function renderGallery() {
     const host = document.getElementById('cms-galeria-list');
     if (!host) return;
@@ -324,7 +357,8 @@
         state.vitrine = state.vitrine || {};
         state.vitrine.sobre_nos = state.vitrine.sobre_nos || {};
         state.vitrine.sobre_nos.galeria_midia = nextGal;
-        renderGallery();
+        renderHomeVideo();
+      renderGallery();
         await saveAllCms();
       };
     });
@@ -461,6 +495,11 @@
         await loadCms();
       } else {
         await saveAllCms();
+        if (urlInputId === 'cms-video-url') {
+          const fInp = document.getElementById('cms-video-file');
+          if (fInp) fInp.value = '';
+          renderHomeVideo();
+        }
       }
     } catch (err) {
       if (statusEl) statusEl.textContent = `Erro: ${err.message}`;

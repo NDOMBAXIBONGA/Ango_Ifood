@@ -53,10 +53,11 @@
     </div>
     <div class="grid-2">
       <div class="form-group">
-        <label class="form-label">Vídeo de Destaque na Home (Upload MP4/WebM ou URL)</label>
+        <label class="form-label">Vídeo de Destaque na Home (Upload MP4/WebM)</label>
         <input id="cms-video-file" type="file" accept="video/mp4,video/webm,video/quicktime" class="form-control" />
-        <input id="cms-video-url" type="url" class="form-control mt-2" placeholder="URL do Vídeo (deixe vazio para ocultar)" />
+        <input id="cms-video-url" type="hidden" />
         <div id="cms-video-status" class="text-xs text-muted mt-1"></div>
+        <div id="cms-home-video-preview" class="mt-2"></div>
       </div>
       <div class="form-group">
         <label class="form-label">Cor de Destaque da Vitrine</label>
@@ -215,5 +216,5 @@
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_cms.js' %}?v=17"></script>
+<script src="{% static 'js/modules/partner_cms.js' %}?v=18"></script>
 {% endblock %}

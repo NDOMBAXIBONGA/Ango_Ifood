@@ -1695,11 +1695,22 @@ class PartnerStorefrontCMSView(PartnerCatalogBaseMixin, APIView):
             )
 
         # 3. Atualização Completa ou Parcial das Secções da Vitrine CMS
+        video_anterior = str(
+            (vitrine_atual.get("identidade_home") or {}).get("hero_video_url") or ""
+        ).strip()
+
         payload_vitrine = body.get("vitrine") if isinstance(body.get("vitrine"), dict) else body
         for secao in ("identidade_home", "sobre_nos", "config_reservas", "localizacao_contacto"):
             if isinstance(payload_vitrine.get(secao), dict):
                 vitrine_atual.setdefault(secao, {})
                 vitrine_atual[secao].update(payload_vitrine[secao])
+
+        video_novo = str(
+            (vitrine_atual.get("identidade_home") or {}).get("hero_video_url") or ""
+        ).strip()
+        if video_anterior and video_anterior != video_novo:
+            from core.storage_backends import apagar_ficheiro_r2_por_url
+            apagar_ficheiro_r2_por_url(video_anterior)
 
         sobre_sec = vitrine_atual.get("sobre_nos")
         if isinstance(sobre_sec, dict):
