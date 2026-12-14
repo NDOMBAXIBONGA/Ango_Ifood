@@ -352,9 +352,14 @@ def executar_algoritmo_despacho_logistico(
                     raio_atual,
                     raios_busca[proximo_index],
                 )
-                executar_algoritmo_despacho_logistico.apply_async(
+                from core.async_tasks import dispatch_async_task
+
+                dispatch_async_task(
+                    executar_algoritmo_despacho_logistico,
                     args=[str(pedido.id), proximo_index],
                     countdown=2,
+                    on_commit=False,
+                    fallback_in_thread=False,
                 )
                 return {
                     "status": "expansao_raio_agendada",
@@ -450,10 +455,15 @@ def executar_algoritmo_despacho_logistico(
         canal_redis = f"logistics:courier:{vencedor['estafeta_id']}:offers"
         cache.set(canal_redis, payload_notificacao, timeout=35)
 
-        # Agenda a tarefa de timeout estrito de 30 segundos (RN-086)
-        task_timeout_oferta_estafeta.apply_async(
+        # Agenda a tarefa de timeout estrito de 30 segundos com fallback seguro (RN-086)
+        from core.async_tasks import dispatch_async_task
+
+        dispatch_async_task(
+            task_timeout_oferta_estafeta,
             args=[entrega_id_str, vencedor["estafeta_id"]],
             countdown=30,
+            on_commit=False,
+            fallback_in_thread=False,
         )
 
         logger.info(
@@ -594,10 +604,15 @@ def avancar_proximo_estafeta_fila(entrega_id: str) -> dict[str, Any]:
             except Exception as e:
                 logger.warning("[DESPACHO] Falha ao enviar via channel_layer: %s", e)
 
-        # Agenda timeout de 30s
-        task_timeout_oferta_estafeta.apply_async(
+        # Agenda timeout de 30s com fallback seguro
+        from core.async_tasks import dispatch_async_task
+
+        dispatch_async_task(
+            task_timeout_oferta_estafeta,
             args=[entrega_id, str(estafeta.id)],
             countdown=30,
+            on_commit=False,
+            fallback_in_thread=False,
         )
 
         return {

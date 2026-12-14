@@ -397,15 +397,19 @@ class RequestOTPView(APIView):
             },
         )
 
-        # Despacho assíncrono do e-mail transacional via Brevo se um e-mail foi fornecido ou inferido
+        # Despacho assíncrono via Celery/fallback resiliente do e-mail OTP se houver destinatário
         email_destino = serializer.validated_data.get("email") or (telemovel if "@" in telemovel else None)
         if email_destino:
-            threading.Thread(
-                target=BrevoEmailService().enviar_email_otp,
-                args=(email_destino, codigo_seguro),
-                daemon=True,
-            ).start()
-            logger.info("Disparo assíncrono de OTP via Brevo iniciado para: %s", email_destino)
+            from apps.accounts.tasks import task_enviar_email_otp
+            from core.async_tasks import dispatch_async_task
+
+            dispatch_async_task(
+                task_enviar_email_otp,
+                kwargs={"email_destino": email_destino, "codigo_otp": codigo_seguro},
+                on_commit=True,
+                fallback_in_thread=True,
+            )
+            logger.info("Disparo assíncrono de OTP via Celery/fallback iniciado para: %s", email_destino)
 
         # Registo em log do envio do desafio OTP
         mensagem_log = (
@@ -965,12 +969,16 @@ class EmailRequestOTPView(APIView):
                 models.Q(expira_em__lt=agora) | models.Q(tentativas_restantes__lte=0)
             ).delete()
 
-            # Invoca assincronamente o serviço BrevoEmailService para envio imediato em background
-            threading.Thread(
-                target=BrevoEmailService().enviar_email_otp,
-                args=(email, codigo_seguro),
-                daemon=True,
-            ).start()
+            # Despacho assíncrono resiliente via Celery + fallback controlado para envio imediato sem bloquear HTTP
+            from apps.accounts.tasks import task_enviar_email_otp
+            from core.async_tasks import dispatch_async_task
+
+            dispatch_async_task(
+                task_enviar_email_otp,
+                kwargs={"email_destino": email, "codigo_otp": codigo_seguro},
+                on_commit=True,
+                fallback_in_thread=True,
+            )
 
             logger.info(
                 "OTP por e-mail gerado para %s | IP=%s | Expira em %s",
@@ -1303,13 +1311,20 @@ class GoogleAuthView(APIView):
             )
 
         import requests
+        from requests.adapters import HTTPAdapter
 
-        # Validação do ID token na API oficial de verificação de tokens da Google
+        google_session = getattr(GoogleAuthView, "_http_session", None)
+        if google_session is None:
+            google_session = requests.Session()
+            google_session.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=8))
+            GoogleAuthView._http_session = google_session
+
+        # Validação do ID token na API oficial de verificação de tokens da Google com pool e timeout curto
         try:
-            google_response = requests.get(
+            google_response = google_session.get(
                 "https://oauth2.googleapis.com/tokeninfo",
                 params={"id_token": token.strip()},
-                timeout=10,
+                timeout=(3.0, 5.0),
             )
         except Exception as e:
             logger.error("Erro ao contactar API Google para validação de token: %s", e)
@@ -1985,7 +2000,10 @@ class RequestPasswordResetLinkView(APIView):
         if "onrender.com" in reset_url and reset_url.startswith("http://"):
             reset_url = reset_url.replace("http://", "https://", 1)
 
-        brevo = BrevoEmailService()
+        import os
+        from apps.accounts.tasks import task_enviar_email_generico
+        from core.async_tasks import dispatch_async_task
+
         assunto = "Redefinição de Palavra-passe — Ango_Ifood"
         html_body = (
             f"<p>Olá <strong>{user.nome or 'Utilizador'}</strong>,</p>"
@@ -1994,17 +2012,30 @@ class RequestPasswordResetLinkView(APIView):
             f"<p>Ou copie este link: <br/>{reset_url}</p>"
             f"<p>Se não solicitou esta alteração, ignore este e-mail.</p>"
         )
-        enviado = False
-        try:
-            res_envio = brevo.send_transactional_email(
-                to_email=email,
-                to_name=user.nome or email,
-                subject=assunto,
-                html_content=html_body,
-            )
-            enviado = bool(res_envio.get("sucesso") or res_envio.get("ok"))
-        except Exception as mail_err:
-            logger.warning("Aviso ao enviar link de redefinição de senha para %s: %s", email, mail_err)
+        texto_body = (
+            f"Olá {user.nome or 'Utilizador'},\n\n"
+            f"Recebemos um pedido para alterar a palavra-passe da sua conta Ango_Ifood.\n"
+            f"Aceda ao seguinte link para definir uma nova palavra-passe:\n{reset_url}\n"
+        )
+        has_email_provider = bool(
+            os.environ.get("GMAIL_APP_PASSWORD")
+            or os.environ.get("EMAIL_HOST_PASSWORD")
+            or getattr(settings, "EMAIL_HOST_PASSWORD", "")
+            or os.environ.get("BREVO_API_KEY")
+            or getattr(settings, "BREVO_API_KEY", "")
+        )
+        despachado = dispatch_async_task(
+            task_enviar_email_generico,
+            kwargs={
+                "email_destino": email,
+                "assunto": assunto,
+                "html_conteudo": html_body,
+                "texto_plano": texto_body,
+            },
+            on_commit=False,
+            fallback_in_thread=True,
+        )
+        enviado = bool(despachado and has_email_provider)
 
         return Response(
             {

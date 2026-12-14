@@ -453,10 +453,15 @@ def executar_algoritmo_despacho_logistico(
             distancia_metros=distancia_metros,
         )
 
-        # Agenda a tarefa de timeout regressivo de 30 segundos (RN-086)
-        task_timeout_oferta_estafeta.apply_async(
+        # Agenda a tarefa de timeout regressivo de 30 segundos com fallback seguro (RN-086)
+        from core.async_tasks import dispatch_async_task
+
+        dispatch_async_task(
+            task_timeout_oferta_estafeta,
             args=[entrega_id, estafeta_id_str],
             countdown=DEFAULT_TIMEOUT_OFERTA_ESTAFETA_SEGUNDOS,
+            on_commit=False,
+            fallback_in_thread=False,
         )
 
         logger.info(
@@ -652,15 +657,23 @@ def iniciar_timer_aceitacao_parceiro(
     """
     Agenda o lembrete de 90 segundos e o timeout de 3 minutos para a loja parceira.
     """
-    task_monitorizar_timeout_aceitacao_parceiro.apply_async(
+    from core.async_tasks import dispatch_async_task
+
+    dispatch_async_task(
+        task_monitorizar_timeout_aceitacao_parceiro,
         args=[pedido_id],
         kwargs={"estagio": "alerta_90s"},
         countdown=INTERVALO_LEMBRETE_REFORCADO_SEGUNDOS,
+        on_commit=False,
+        fallback_in_thread=False,
     )
-    task_monitorizar_timeout_aceitacao_parceiro.apply_async(
+    dispatch_async_task(
+        task_monitorizar_timeout_aceitacao_parceiro,
         args=[pedido_id],
         kwargs={"estagio": "timeout_final", "timeout_segundos": timeout_segundos},
         countdown=timeout_segundos,
+        on_commit=False,
+        fallback_in_thread=False,
     )
 
 
@@ -732,3 +745,98 @@ def processar_estorno_cancelamento_pedido(self, pedido_id: str, motivo: str) -> 
     except Exception as exc:
         logger.error("Erro ao processar estorno de pagamento para pedido_id=%s: %s", pedido_id, exc)
         raise self.retry(exc=exc)
+
+
+@shared_task(
+    name="orders.task_notificar_novo_pedido_restaurante_email",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=120,
+    retry_jitter=True,
+    max_retries=4,
+)
+def task_notificar_novo_pedido_restaurante_email(self, pedido_id: str) -> dict[str, Any]:
+    """
+    Envia notificação por e-mail ao restaurante sobre novo pedido recebido,
+    executada em fila assíncrona Celery (com retry) ou fallback ThreadPoolExecutor.
+    """
+    from apps.accounts.brevo_service import BrevoEmailService
+
+    pedido = (
+        Pedido.objects.select_related("loja", "loja__proprietario", "cliente")
+        .prefetch_related("linhas__item")
+        .filter(id=pedido_id)
+        .first()
+    )
+    if not pedido or not pedido.loja:
+        return {"enviados": 0, "motivo": "pedido_ou_loja_inexistente"}
+
+    loja = pedido.loja
+    if not loja.is_loja_aberta():
+        return {"enviados": 0, "motivo": "loja_fechada"}
+
+    destinatarios: list[str] = []
+    for campo_user in ("utilizador", "proprietario"):
+        u = getattr(loja, campo_user, None)
+        email_u = (getattr(u, "email", "") or "").strip()
+        if email_u and email_u not in destinatarios:
+            destinatarios.append(email_u)
+
+    dados_b = loja.dados_bancarios if isinstance(loja.dados_bancarios, dict) else {}
+    vitrine = dados_b.get("vitrine_cms") if isinstance(dados_b.get("vitrine_cms"), dict) else {}
+    loc = vitrine.get("localizacao_contacto") if isinstance(vitrine.get("localizacao_contacto"), dict) else {}
+    email_vitrine = (loc.get("email_contacto") or "").strip()
+    if email_vitrine and "@" in email_vitrine and email_vitrine not in destinatarios:
+        destinatarios.append(email_vitrine)
+
+    if not destinatarios:
+        return {"enviados": 0, "motivo": "sem_destinatarios"}
+
+    codigo = str(pedido.id).replace("-", "")[:8].upper()
+    total_kz = int(pedido.total_cobrado or 0) // 100
+    linhas_txt = []
+    for linha in pedido.linhas.all():
+        nome_item = linha.item.nome if getattr(linha, "item", None) else "Artigo"
+        linhas_txt.append(f"- {linha.quantidade}x {nome_item}")
+    itens_bloco = "\n".join(linhas_txt) if linhas_txt else "- Ver detalhes no Terminal KDS"
+
+    assunto = f"🔔 Novo Pedido #{codigo} recebido — {loja.nome}"
+    mensagem = (
+        f"Olá {loja.nome},\n\n"
+        f"Recebeu um novo pedido (#{codigo})!\n"
+        f"Cliente: {getattr(pedido.cliente, 'nome', '') or getattr(pedido.cliente, 'email', 'Cliente')}\n"
+        f"Total: {total_kz:,} Kz ({pedido.get_metodo_pagamento_display()})\n\n"
+        f"Itens:\n{itens_bloco}\n\n"
+        f"Aceda ao seu Terminal KDS para aceitar e iniciar a preparação:\n"
+        f"/parceiro/terminal/\n"
+    )
+    itens_html = (
+        "".join(
+            f"<li>{l.quantidade}x {l.item.nome if getattr(l, 'item', None) else 'Artigo'}</li>"
+            for l in pedido.linhas.all()
+        )
+        or "<li>Ver detalhes no Terminal KDS</li>"
+    )
+    html_msg = (
+        f"<div style='font-family:sans-serif;max-width:520px;margin:auto;padding:20px;border:1px solid #edf0f5;border-radius:14px;'>"
+        f"<h2 style='color:#FF7622;margin-top:0;'>🔔 Novo Pedido #{codigo}</h2>"
+        f"<p>Olá <strong>{loja.nome}</strong>, recebeu um novo pedido!</p>"
+        f"<p><strong>Cliente:</strong> {getattr(pedido.cliente, 'nome', '') or getattr(pedido.cliente, 'email', 'Cliente')}<br/>"
+        f"<strong>Total:</strong> {total_kz:,} Kz ({pedido.get_metodo_pagamento_display()})</p>"
+        f"<ul>{itens_html}</ul>"
+        f"<p style='margin-top:18px;'>Aceda ao seu <strong>Terminal KDS</strong> (<code>/parceiro/terminal/</code>) para aceitar e preparar.</p>"
+        f"</div>"
+    )
+
+    svc = BrevoEmailService()
+    enviados = 0
+    for dest in destinatarios:
+        if svc.enviar_email_generico(
+            email_destino=dest,
+            assunto=assunto,
+            html_conteudo=html_msg,
+            texto_plano=mensagem,
+        ):
+            enviados += 1
+    return {"enviados": enviados, "total_destinatarios": len(destinatarios)}

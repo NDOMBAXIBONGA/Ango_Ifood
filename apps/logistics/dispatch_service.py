@@ -283,10 +283,15 @@ class DispatchOptimizationEngine:
             },
         )
 
-        # Agenda a tarefa Celery de timeout de 30 segundos (RN-086)
-        task_timeout_oferta_estafeta.apply_async(
+        # Agenda a tarefa Celery de timeout de 30 segundos com fallback seguro (RN-086)
+        from core.async_tasks import dispatch_async_task
+
+        dispatch_async_task(
+            task_timeout_oferta_estafeta,
             args=[entrega_id_str, estafeta_id_str],
             countdown=timeout_segundos,
+            on_commit=False,
+            fallback_in_thread=False,
         )
 
         logger.info(

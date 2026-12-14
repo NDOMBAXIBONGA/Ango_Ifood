@@ -592,7 +592,11 @@ class FraudRiskAssessmentEngine:
         else:
             from apps.catalog.geo_views import calcular_distancia_haversine
             outros_utilizadores_ids = []
-            for m in Morada.objects.exclude(utilizador=cliente).exclude(geolocalizacao__isnull=True):
+            candidatas_qs = Morada.objects.exclude(utilizador=cliente).exclude(geolocalizacao__isnull=True)
+            prov_cli = (getattr(morada_cliente, "provincia", "") or "").strip()
+            if prov_cli:
+                candidatas_qs = candidatas_qs.filter(provincia__iexact=prov_cli)
+            for m in candidatas_qs.only("id", "utilizador_id", "geolocalizacao")[:500]:
                 dist_m = calcular_distancia_haversine(
                     float(ponto_cliente.y), float(ponto_cliente.x),
                     float(m.geolocalizacao.y), float(m.geolocalizacao.x),

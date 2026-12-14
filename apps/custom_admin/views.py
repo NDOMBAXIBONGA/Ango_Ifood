@@ -86,16 +86,28 @@ def admin_dashboard_view(request: HttpRequest) -> HttpResponse:
         "db_vendor": connection.vendor.upper(),
     }
 
+    from django.core.cache import cache
+
+    counts_cache_key = "custom_admin:dashboard_model_counts:v1"
+    cached_counts = cache.get(counts_cache_key)
+    if not isinstance(cached_counts, dict):
+        cached_counts = {}
+        for sec in admin_registry.grouped_navigation():
+            for mcfg in sec["items"]:
+                model_cls = mcfg.get_model()
+                key = f"{mcfg.app_label}.{mcfg.model_name}"
+                try:
+                    cached_counts[key] = model_cls.objects.count()
+                except Exception:
+                    cached_counts[key] = 0
+        cache.set(counts_cache_key, cached_counts, timeout=60)
+
     catalog_cards = []
     for sec in admin_registry.grouped_navigation():
         sec_items = []
         for mcfg in sec["items"]:
-            model_cls = mcfg.get_model()
-            try:
-                total_rows = model_cls.objects.count()
-            except Exception:
-                total_rows = 0
-            sec_items.append({"cfg": mcfg, "count": total_rows})
+            key = f"{mcfg.app_label}.{mcfg.model_name}"
+            sec_items.append({"cfg": mcfg, "count": cached_counts.get(key, 0)})
         catalog_cards.append({"title": sec["title"], "icon": sec["icon"], "items": sec_items})
 
     recent_logs = list(AdminAuditLog.objects.select_related("actor").all()[:15])

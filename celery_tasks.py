@@ -442,9 +442,14 @@ def despachar_proximo_estafeta(
         )
 
         # Agenda a tarefa de timeout regressivo estrito de 30 segundos para o novo candidato (RN-086)
-        task_timeout_oferta_estafeta.apply_async(
+        from core.async_tasks import dispatch_async_task
+
+        dispatch_async_task(
+            task_timeout_oferta_estafeta,
             args=[entrega_id_str, candidato_id_str],
             countdown=TIMEOUT_OFERTA_ESTAFETA_SEGUNDOS,
+            on_commit=False,
+            fallback_in_thread=False,
         )
 
         logger.info(
@@ -469,9 +474,14 @@ def despachar_proximo_estafeta(
             "[RN-086] Sem estafetas no raio de %s km. A agendar expansão para próxima tentativa.",
             raio_atual,
         )
-        task_tentar_expansao_despacho.apply_async(
+        from core.async_tasks import dispatch_async_task
+
+        dispatch_async_task(
+            task_tentar_expansao_despacho,
             args=[entrega_id_str],
             countdown=5,
+            on_commit=False,
+            fallback_in_thread=False,
         )
         return {
             "encontrado": False,

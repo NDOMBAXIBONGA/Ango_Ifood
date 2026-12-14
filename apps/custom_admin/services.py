@@ -23,7 +23,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import models, transaction
 from django.db.models import Q, QuerySet
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime, parse_time
 
@@ -419,40 +419,48 @@ def build_list_data(request: HttpRequest, cfg: ModelConfig) -> dict[str, Any]:
     }
 
 
-def export_queryset_csv(request: HttpRequest, cfg: ModelConfig, qs: QuerySet) -> HttpResponse:
-    """Exporta qualquer tabela para CSV com BOM UTF-8 e separador ';' compatível com Excel."""
+def export_queryset_csv(request: HttpRequest, cfg: ModelConfig, qs: QuerySet) -> StreamingHttpResponse:
+    """Exporta qualquer tabela para CSV em streaming UTF-8 BOM compatível com Excel."""
+    import io
+
     model = cfg.get_model()
     fields = model._meta.fields
     headers = [str(f.verbose_name) for f in fields]
     field_names = [f.name for f in fields]
 
-    response = HttpResponse(content_type="text/csv; charset=utf-8-sig")
+    def _csv_stream():
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf, delimiter=";")
+        writer.writerow(headers)
+        yield buf.getvalue()
+
+        count = 0
+        for obj in qs[:5000].iterator(chunk_size=500):
+            buf.seek(0)
+            buf.truncate(0)
+            row = []
+            for fname in field_names:
+                val = getattr(obj, fname, "")
+                if callable(val):
+                    val = val()
+                elif hasattr(val, "geom_type"):
+                    val = format_geo_value(val)
+                row.append(_sanitize_csv_cell(str(val) if val is not None else ""))
+            writer.writerow(row)
+            count += 1
+            yield buf.getvalue()
+
+        record_audit_log(
+            request,
+            app_label=cfg.app_label,
+            model_name=cfg.model_name,
+            action_type="EXPORT",
+            message=f"Exportação CSV de {count} registo(s) de {cfg.title}.",
+        )
+
+    response = StreamingHttpResponse(_csv_stream(), content_type="text/csv; charset=utf-8-sig")
     response["Content-Disposition"] = f'attachment; filename="{cfg.model_name}_export.csv"'
-    response.write("\ufeff")
-
-    writer = csv.writer(response, delimiter=";")
-    writer.writerow(headers)
-
-    count = 0
-    for obj in qs[:5000]:
-        row = []
-        for fname in field_names:
-            val = getattr(obj, fname, "")
-            if callable(val):
-                val = val()
-            elif hasattr(val, "geom_type"):
-                val = format_geo_value(val)
-            row.append(_sanitize_csv_cell(str(val) if val is not None else ""))
-        writer.writerow(row)
-        count += 1
-
-    record_audit_log(
-        request,
-        app_label=cfg.app_label,
-        model_name=cfg.model_name,
-        action_type="EXPORT",
-        message=f"Exportação CSV de {count} registo(s) de {cfg.title}.",
-    )
     return response
 
 

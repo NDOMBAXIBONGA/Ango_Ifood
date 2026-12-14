@@ -200,3 +200,87 @@ class PWAAuditSmokeTest(TestCase):
         self.assertIn("no-store", r_sw.get("Cache-Control", ""))
         r_manifest = self.client.get("/manifest.json")
         self.assertEqual(r_manifest.get("Cache-Control"), "no-cache")
+
+    def test_async_task_dispatcher_fallback_and_retry_policies(self):
+        import tempfile
+        import time
+        from unittest.mock import patch
+        from django.test import override_settings
+        from core.async_tasks import dispatch_async_task
+        from apps.accounts.tasks import task_enviar_email_generico, task_enviar_email_otp
+        from apps.catalog.tasks import task_apagar_ficheiro_r2_por_url, task_persistir_backup_midia_bd
+        from apps.orders.tasks import task_notificar_novo_pedido_restaurante_email
+        from apps.accounts.models import CustomUser
+
+        # 1. Políticas de retry automático em todas as novas @shared_task
+        for t in (
+            task_enviar_email_otp,
+            task_enviar_email_generico,
+            task_notificar_novo_pedido_restaurante_email,
+            task_apagar_ficheiro_r2_por_url,
+            task_persistir_backup_midia_bd,
+        ):
+            self.assertTrue(getattr(t, "autoretry_for", None), f"{t.name} sem autoretry_for")
+            self.assertTrue(getattr(t, "retry_backoff", False), f"{t.name} sem retry_backoff")
+
+        # 2. Fallback seguro sem Redis / com erro de broker não gera exceção HTTP 500
+        chamados: list[str] = []
+
+        def _fake_io_task(*, msg: str) -> None:
+            chamados.append(msg)
+
+        with override_settings(CELERY_BROKER_AVAILABLE=False):
+            ok = dispatch_async_task(
+                _fake_io_task,
+                kwargs={"msg": "fallback_ok"},
+                on_commit=False,
+                fallback_in_thread=True,
+            )
+            self.assertTrue(ok)
+            deadline = time.time() + 2.0
+            while not chamados and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(chamados, ["fallback_ok"])
+
+        # 3. RequestPasswordResetLinkView despacha e-mail assíncrono sem AttributeError
+        from rest_framework.test import APIClient
+
+        u = CustomUser.objects.create_user(
+            telemovel="+244923444555",
+            email="reset.async@angoifood.ao",
+            nome="Utilizador Reset Async",
+            estado=CustomUser.EstadoConta.ATIVO,
+        )
+        api_cli = APIClient()
+        api_cli.force_authenticate(user=u)
+        with patch("apps.accounts.brevo_service.BrevoEmailService.enviar_email_generico", return_value=True) as mock_gen:
+            r_reset = api_cli.post(
+                "/api/v1/auth/password-reset/send-link/",
+                {},
+                format="json",
+            )
+            self.assertEqual(r_reset.status_code, 200)
+            self.assertTrue(r_reset.json().get("sucesso"))
+            deadline = time.time() + 2.0
+            while not mock_gen.called and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(mock_gen.called)
+
+        # 4. MediaStreamView serve via FileResponse (full) e StreamingHttpResponse (206 Range)
+        with tempfile.TemporaryDirectory() as tmp_base:
+            full_dir = os.path.join(tmp_base, "media", "test_stream")
+            os.makedirs(full_dir, exist_ok=True)
+            full_file = os.path.join(full_dir, "sample.mp4")
+            with open(full_file, "wb") as f:
+                f.write(b"0123456789ABCDEF")
+            with override_settings(BASE_DIR=tmp_base):
+                r_full = self.client.get("/media/test_stream/sample.mp4")
+                self.assertEqual(r_full.status_code, 200)
+                self.assertEqual(b"".join(r_full.streaming_content), b"0123456789ABCDEF")
+                r_full.close()
+
+                r_range = self.client.get("/media/test_stream/sample.mp4", HTTP_RANGE="bytes=0-3")
+                self.assertEqual(r_range.status_code, 206)
+                self.assertEqual(b"".join(r_range.streaming_content), b"0123")
+                self.assertEqual(r_range.get("Content-Range"), "bytes 0-3/16")
+                r_range.close()

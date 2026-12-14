@@ -52,5 +52,12 @@ def monitorizar_incidente_seguranca_sla_post_save(
                 instance.prioridade,
             )
             from apps.support.tasks import task_escalar_alerta_incidente_seguranca_5min
-            task_escalar_alerta_incidente_seguranca_5min.delay(ticket_id=str(instance.id))
+            from core.async_tasks import dispatch_async_task
+
+            dispatch_async_task(
+                task_escalar_alerta_incidente_seguranca_5min,
+                kwargs={"ticket_id": str(instance.id)},
+                on_commit=False,
+                fallback_in_thread=True,
+            )
 

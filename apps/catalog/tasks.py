@@ -176,3 +176,42 @@ def sincronizar_alteracao_item_menu_task(
             exc,
         )
         raise self.retry(exc=exc)
+
+
+@shared_task(
+    name="catalog.task_apagar_ficheiro_r2_por_url",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=120,
+    retry_jitter=True,
+    max_retries=3,
+)
+def task_apagar_ficheiro_r2_por_url(self: Any, url_midia: str) -> bool:
+    """Elimina objeto obsoleto no Cloudflare R2 / disco / BD em segundo plano sem bloquear HTTP."""
+    from core.storage_backends import apagar_ficheiro_r2_por_url
+
+    return bool(apagar_ficheiro_r2_por_url(url_midia))
+
+
+@shared_task(
+    name="catalog.task_persistir_backup_midia_bd",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    max_retries=3,
+)
+def task_persistir_backup_midia_bd(self: Any, midia_id: str, caminho_final: str) -> bool:
+    """Carrega cópia binária em segundo plano para MidiaLoja (tolerância a reinícios efémeros)."""
+    import os
+    from apps.catalog.models import MidiaLoja
+
+    if not caminho_final or not os.path.exists(caminho_final):
+        return False
+    tamanho = os.path.getsize(caminho_final)
+    if tamanho > 25 * 1024 * 1024:
+        return False
+    with open(caminho_final, "rb") as f_bin:
+        conteudo = f_bin.read()
+    MidiaLoja.objects.filter(pk=midia_id).update(dados_binarios=conteudo)
+    return True

@@ -48,87 +48,17 @@ def _disparar_email_novo_pedido_restaurante(pedido_id: str) -> None:
     """
     Envia notificação por e-mail ao restaurante quando um novo pedido é recebido,
     mesmo que o parceiro esteja deslogado (desde que a loja esteja aberta).
-    Executa em thread daemon para não atrasar a resposta do checkout.
+    Usa fila assíncrona Celery (com retry) ou fallback controlado pós-commit.
     """
-    import threading
+    from apps.orders.tasks import task_notificar_novo_pedido_restaurante_email
+    from core.async_tasks import dispatch_async_task
 
-    def _worker() -> None:
-        try:
-            from django.conf import settings as django_settings
-            from django.core.mail import send_mail
-            from apps.orders.models import Pedido
-
-            pedido = (
-                Pedido.objects.select_related("loja", "loja__proprietario", "cliente")
-                .prefetch_related("linhas__item")
-                .filter(id=pedido_id)
-                .first()
-            )
-            if not pedido or not pedido.loja:
-                return
-            loja = pedido.loja
-            if not loja.is_loja_aberta():
-                return
-
-            destinatarios: list[str] = []
-            for campo_user in ("utilizador", "proprietario"):
-                u = getattr(loja, campo_user, None)
-                email_u = (getattr(u, "email", "") or "").strip()
-                if email_u and email_u not in destinatarios:
-                    destinatarios.append(email_u)
-
-            dados_b = loja.dados_bancarios if isinstance(loja.dados_bancarios, dict) else {}
-            vitrine = dados_b.get("vitrine_cms") if isinstance(dados_b.get("vitrine_cms"), dict) else {}
-            loc = vitrine.get("localizacao_contacto") if isinstance(vitrine.get("localizacao_contacto"), dict) else {}
-            email_vitrine = (loc.get("email_contacto") or "").strip()
-            if email_vitrine and "@" in email_vitrine and email_vitrine not in destinatarios:
-                destinatarios.append(email_vitrine)
-
-            if not destinatarios:
-                return
-
-            codigo = str(pedido.id).replace("-", "")[:8].upper()
-            total_kz = int(pedido.total_cobrado or 0) // 100
-            linhas_txt = []
-            for l in pedido.linhas.all():
-                nome_item = l.item.nome if getattr(l, "item", None) else "Artigo"
-                linhas_txt.append(f"- {l.quantidade}x {nome_item}")
-            itens_bloco = "\n".join(linhas_txt) if linhas_txt else "- Ver detalhes no Terminal KDS"
-
-            assunto = f"🔔 Novo Pedido #{codigo} recebido — {loja.nome}"
-            mensagem = (
-                f"Olá {loja.nome},\n\n"
-                f"Recebeu um novo pedido (#{codigo})!\n"
-                f"Cliente: {getattr(pedido.cliente, 'nome', '') or getattr(pedido.cliente, 'email', 'Cliente')}\n"
-                f"Total: {total_kz:,} Kz ({pedido.get_metodo_pagamento_display()})\n\n"
-                f"Itens:\n{itens_bloco}\n\n"
-                f"Aceda ao seu Terminal KDS para aceitar e iniciar a preparação:\n"
-                f"/parceiro/terminal/\n"
-            )
-            itens_html = "".join(f"<li>{l.quantidade}x {l.item.nome if getattr(l, 'item', None) else 'Artigo'}</li>" for l in pedido.linhas.all()) or "<li>Ver detalhes no Terminal KDS</li>"
-            html_msg = (
-                f"<div style='font-family:sans-serif;max-width:520px;margin:auto;padding:20px;border:1px solid #edf0f5;border-radius:14px;'>"
-                f"<h2 style='color:#FF7622;margin-top:0;'>🔔 Novo Pedido #{codigo}</h2>"
-                f"<p>Olá <strong>{loja.nome}</strong>, recebeu um novo pedido!</p>"
-                f"<p><strong>Cliente:</strong> {getattr(pedido.cliente, 'nome', '') or getattr(pedido.cliente, 'email', 'Cliente')}<br/>"
-                f"<strong>Total:</strong> {total_kz:,} Kz ({pedido.get_metodo_pagamento_display()})</p>"
-                f"<ul>{itens_html}</ul>"
-                f"<p style='margin-top:18px;'>Aceda ao seu <strong>Terminal KDS</strong> (<code>/parceiro/terminal/</code>) para aceitar e preparar.</p>"
-                f"</div>"
-            )
-            from apps.accounts.brevo_service import BrevoEmailService
-            svc = BrevoEmailService()
-            for dest in destinatarios:
-                svc.enviar_email_generico(
-                    email_destino=dest,
-                    assunto=assunto,
-                    html_conteudo=html_msg,
-                    texto_plano=mensagem,
-                )
-        except Exception as exc:
-            logger.warning("Falha ao enviar e-mail de novo pedido ao restaurante (%s): %s", pedido_id, exc)
-
-    threading.Thread(target=_worker, daemon=True).start()
+    dispatch_async_task(
+        task_notificar_novo_pedido_restaurante_email,
+        kwargs={"pedido_id": str(pedido_id)},
+        on_commit=True,
+        fallback_in_thread=True,
+    )
 
 
 class OptionalJWTAuthentication(JWTAuthentication):
@@ -409,27 +339,36 @@ class CheckoutViewSet(viewsets.GenericViewSet):
 
                 estado_inicial_registado = pedido.estado  # 'CRIADO' ('1. Criado (Carrinho Validado)')
 
-                # Passo B: Cria as respetivas linhas de pedido (`LinhaPedido`) e opções (`LinhaPedidoOpcao`)
+                # Passo B: Cria as respetivas linhas de pedido (`LinhaPedido`) e opções (`LinhaPedidoOpcao`) em lote
                 # congelando os preços unitários exatos do momento da cotação (RN-020, RN-042, RN-043, RN-045)
+                linhas_a_criar: list[LinhaPedido] = []
+                opcoes_por_indice: list[list[dict[str, Any]]] = []
                 for item_cotado in cotacao.get("itens", []):
                     preco_unit = int(item_cotado["preco_unitario_no_momento"])
-                    linha_pedido = LinhaPedido.objects.create(
-                        pedido=pedido,
-                        item_id=item_cotado["item_id"],
-                        quantidade=int(item_cotado["quantidade"]),
-                        preco_unitario_historico=preco_unit,
-                        preco_unitario_no_momento=preco_unit,
-                        notas=str(item_cotado.get("notas") or "")[:255],
-                    )
-
-                    opcoes_a_criar = [
-                        LinhaPedidoOpcao(
-                            linha_pedido=linha_pedido,
-                            opcao_id=opcao_cotada["opcao_id"],
-                            preco_no_momento=int(opcao_cotada["preco_no_momento"]),
+                    linhas_a_criar.append(
+                        LinhaPedido(
+                            pedido=pedido,
+                            item_id=item_cotado["item_id"],
+                            quantidade=int(item_cotado["quantidade"]),
+                            preco_unitario_historico=preco_unit,
+                            preco_unitario_no_momento=preco_unit,
+                            notas=str(item_cotado.get("notas") or "")[:255],
                         )
-                        for opcao_cotada in item_cotado.get("opcoes", [])
-                    ]
+                    )
+                    opcoes_por_indice.append(list(item_cotado.get("opcoes", [])))
+
+                if linhas_a_criar:
+                    LinhaPedido.objects.bulk_create(linhas_a_criar)
+                    opcoes_a_criar: list[LinhaPedidoOpcao] = []
+                    for linha_criada, opcoes_item in zip(linhas_a_criar, opcoes_por_indice):
+                        for opcao_cotada in opcoes_item:
+                            opcoes_a_criar.append(
+                                LinhaPedidoOpcao(
+                                    linha_pedido=linha_criada,
+                                    opcao_id=opcao_cotada["opcao_id"],
+                                    preco_no_momento=int(opcao_cotada["preco_no_momento"]),
+                                )
+                            )
                     if opcoes_a_criar:
                         LinhaPedidoOpcao.objects.bulk_create(opcoes_a_criar)
 

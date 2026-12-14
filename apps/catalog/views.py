@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from django.conf import settings
-from django.http import Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
 
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.geos import Point
@@ -1789,13 +1789,21 @@ class PartnerStorefrontCMSView(PartnerCatalogBaseMixin, APIView):
         logo_novo = str(home_depois.get("logo_url") or "").strip()
         banner_novo = str(home_depois.get("hero_imagem_url") or home_depois.get("banner_url") or "").strip()
 
-        from core.storage_backends import apagar_ficheiro_r2_por_url
-        if video_anterior and video_anterior != video_novo:
-            apagar_ficheiro_r2_por_url(video_anterior)
-        if logo_anterior and logo_anterior != logo_novo:
-            apagar_ficheiro_r2_por_url(logo_anterior)
-        if banner_anterior and banner_anterior != banner_novo:
-            apagar_ficheiro_r2_por_url(banner_anterior)
+        from apps.catalog.tasks import task_apagar_ficheiro_r2_por_url
+        from core.async_tasks import dispatch_async_task
+
+        for url_obsoleta in (
+            video_anterior if video_anterior and video_anterior != video_novo else None,
+            logo_anterior if logo_anterior and logo_anterior != logo_novo else None,
+            banner_anterior if banner_anterior and banner_anterior != banner_novo else None,
+        ):
+            if url_obsoleta:
+                dispatch_async_task(
+                    task_apagar_ficheiro_r2_por_url,
+                    kwargs={"url_midia": url_obsoleta},
+                    on_commit=True,
+                    fallback_in_thread=True,
+                )
 
         sobre_sec = vitrine_atual.get("sobre_nos")
         if isinstance(sobre_sec, dict):
@@ -2001,15 +2009,14 @@ class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
         # e sincronização controlada por `destino` sem poluir a galeria pública com fotos de pratos ou alvarás
         try:
             if loja:
-                # 1. Guarda na tabela dedicada MidiaLoja (backup binário permanente no PostgreSQL até 25MB)
-                conteudo_binario = None
+                # 1. Regista metadados de MidiaLoja e agenda backup binário em segundo plano (sem bloquear upload HTTP)
                 tamanho_real = os.path.getsize(caminho_final) if caminho_final else tamanho_arquivo
-                if caminho_final and tamanho_real <= 25 * 1024 * 1024:
-                    with open(caminho_final, "rb") as f_bin:
-                        conteudo_binario = f_bin.read()
 
                 from apps.catalog.models import MidiaLoja
-                MidiaLoja.objects.create(
+                from apps.catalog.tasks import task_persistir_backup_midia_bd
+                from core.async_tasks import dispatch_async_task
+
+                midia_reg = MidiaLoja.objects.create(
                     loja=loja,
                     tipo=MidiaLoja.TipoMidia.VIDEO if tipo_midia == "video" else MidiaLoja.TipoMidia.IMAGEM,
                     nome_arquivo=nome_seguro,
@@ -2017,8 +2024,15 @@ class PartnerMediaUploadView(PartnerCatalogBaseMixin, APIView):
                     tamanho_bytes=tamanho_real,
                     url=url_absoluta,
                     legenda=f"[{destino_midia}] {nome_original}"[:250],
-                    dados_binarios=conteudo_binario,
+                    dados_binarios=None,
                 )
+                if caminho_final and tamanho_real <= 25 * 1024 * 1024:
+                    dispatch_async_task(
+                        task_persistir_backup_midia_bd,
+                        kwargs={"midia_id": str(midia_reg.id), "caminho_final": caminho_final},
+                        on_commit=True,
+                        fallback_in_thread=True,
+                    )
 
                 # 2. Atualiza a Vitrine CMS da loja conforme o destino explícito
                 dados = dict(loja.dados_bancarios or {})
@@ -2177,51 +2191,45 @@ class MediaStreamView(APIView):
             else:
                 content_type = "application/octet-stream"
 
-        range_header = request.headers.get("Range") or request.META.get("HTTP_RANGE")
-        if not range_header:
-            with open(caminho_ficheiro, "rb") as f:
-                dados = f.read()
-            resp = HttpResponse(dados, content_type=content_type)
-            resp["Content-Length"] = str(tamanho_total)
-            resp["Accept-Ranges"] = "bytes"
-            resp["Access-Control-Allow-Origin"] = "*"
-            resp["Access-Control-Allow-Headers"] = "Range, Content-Type, Accept"
-            resp["Access-Control-Expose-Headers"] = "Content-Range, Content-Length, Accept-Ranges"
-            resp["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
-            return resp
+        def _aplicar_headers_midia(resp_obj: HttpResponse, content_length: int) -> HttpResponse:
+            resp_obj["Content-Length"] = str(content_length)
+            resp_obj["Accept-Ranges"] = "bytes"
+            resp_obj["Access-Control-Allow-Origin"] = "*"
+            resp_obj["Access-Control-Allow-Headers"] = "Range, Content-Type, Accept"
+            resp_obj["Access-Control-Expose-Headers"] = "Content-Range, Content-Length, Accept-Ranges"
+            resp_obj["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
+            return resp_obj
 
-        range_match = re.match(r"bytes=(\d+)-(\d*)", range_header)
-        if not range_match:
-            with open(caminho_ficheiro, "rb") as f:
-                dados = f.read()
-            resp = HttpResponse(dados, content_type=content_type)
-            resp["Content-Length"] = str(tamanho_total)
-            resp["Accept-Ranges"] = "bytes"
-            resp["Access-Control-Allow-Origin"] = "*"
-            resp["Access-Control-Allow-Headers"] = "Range, Content-Type, Accept"
-            resp["Access-Control-Expose-Headers"] = "Content-Range, Content-Length, Accept-Ranges"
-            resp["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
-            return resp
+        def _iterar_intervalo_ficheiro(caminho: str, offset: int, length: int, chunk_size: int = 65536):
+            restante = length
+            with open(caminho, "rb") as f:
+                f.seek(offset)
+                while restante > 0:
+                    bloco = f.read(min(chunk_size, restante))
+                    if not bloco:
+                        break
+                    restante -= len(bloco)
+                    yield bloco
+
+        range_header = request.headers.get("Range") or request.META.get("HTTP_RANGE")
+        range_match = re.match(r"bytes=(\d+)-(\d*)", range_header) if range_header else None
+        if not range_header or not range_match:
+            resp = FileResponse(open(caminho_ficheiro, "rb"), content_type=content_type)
+            return _aplicar_headers_midia(resp, tamanho_total)
 
         inicio = int(range_match.group(1))
         fim_str = range_match.group(2)
         fim = int(fim_str) if fim_str else tamanho_total - 1
         fim = min(fim, tamanho_total - 1)
-        comprimento = (fim - inicio) + 1
+        comprimento = max(0, (fim - inicio) + 1)
 
-        with open(caminho_ficheiro, "rb") as f:
-            f.seek(inicio)
-            dados = f.read(comprimento)
-
-        resp = HttpResponse(dados, status=206, content_type=content_type)
+        resp = StreamingHttpResponse(
+            _iterar_intervalo_ficheiro(caminho_ficheiro, inicio, comprimento),
+            status=206,
+            content_type=content_type,
+        )
         resp["Content-Range"] = f"bytes {inicio}-{fim}/{tamanho_total}"
-        resp["Content-Length"] = str(comprimento)
-        resp["Accept-Ranges"] = "bytes"
-        resp["Access-Control-Allow-Origin"] = "*"
-        resp["Access-Control-Allow-Headers"] = "Range, Content-Type, Accept"
-        resp["Access-Control-Expose-Headers"] = "Content-Range, Content-Length, Accept-Ranges"
-        resp["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
-        return resp
+        return _aplicar_headers_midia(resp, comprimento)
 
 
 # ==============================================================================
