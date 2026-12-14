@@ -31,10 +31,58 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoImg = window.UI.resolveMediaUrl(home.logo_url);
     const accentColor = /^#[0-9a-fA-F]{6}$/.test(home.cor_destaque_hex || '')
       ? home.cor_destaque_hex
-      : '#E11D48';
-    document.documentElement.style.setProperty('--primary', accentColor);
-    document.documentElement.style.setProperty('--primary-hover', accentColor);
-    root.style.setProperty('--primary', accentColor);
+      : '#FF7622';
+
+    // Calcula contraste automático (texto escuro em cores claras como amarelo, branco em cores escuras)
+    const rHex = parseInt(accentColor.slice(1, 3), 16);
+    const gHex = parseInt(accentColor.slice(3, 5), 16);
+    const bHex = parseInt(accentColor.slice(5, 7), 16);
+    const luminance = (0.299 * rHex + 0.587 * gHex + 0.114 * bHex) / 255;
+    const accentContrast = luminance > 0.62 ? '#181C2E' : '#FFFFFF';
+    const accentSoft = `rgba(${rHex}, ${gHex}, ${bHex}, 0.16)`;
+
+    ['--primary', '--primary-hover', '--brand-primary', '--brand-primary-hover', '--pwa-primary', '--pwa-primary-hover'].forEach((v) => {
+      document.documentElement.style.setProperty(v, accentColor);
+      document.body.style.setProperty(v, accentColor);
+      root.style.setProperty(v, accentColor);
+    });
+
+    let dynStyle = document.getElementById('store-dynamic-accent-css');
+    if (!dynStyle) {
+      dynStyle = document.createElement('style');
+      dynStyle.id = 'store-dynamic-accent-css';
+      document.head.appendChild(dynStyle);
+    }
+    dynStyle.textContent = `
+      #store-root .hero-banner-card {
+        border-bottom: 6px solid ${accentColor} !important;
+        box-shadow: 0 12px 30px rgba(${rHex}, ${gHex}, ${bHex}, 0.25) !important;
+      }
+      #store-root .btn-primary,
+      #store-root .pwa-btn-primary {
+        background: ${accentColor} !important;
+        border-color: ${accentColor} !important;
+        color: ${accentContrast} !important;
+        box-shadow: 0 6px 16px rgba(${rHex}, ${gHex}, ${bHex}, 0.32) !important;
+      }
+      #store-root .tab-btn.active {
+        border-bottom: 3px solid ${accentColor} !important;
+        color: ${luminance > 0.7 ? '#181C2E' : accentColor} !important;
+        background: ${accentSoft} !important;
+        border-radius: 10px 10px 0 0;
+        font-weight: 800;
+      }
+      #store-root .store-accent-price {
+        color: ${luminance > 0.7 ? '#181C2E' : accentColor} !important;
+        background: ${accentSoft};
+        padding: 2px 8px;
+        border-radius: 8px;
+        display: inline-block;
+      }
+      #store-root .card-accent-top {
+        border-top: 4px solid ${accentColor} !important;
+      }
+    `;
     const acceptsReservations = home.aceita_reservas !== false && resCfg.aceita_reservas !== false;
     const horarios = storeData.horarios || [];
 
