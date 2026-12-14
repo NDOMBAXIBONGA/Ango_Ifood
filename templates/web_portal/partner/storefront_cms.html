@@ -43,12 +43,14 @@
       <div class="form-group">
         <label class="form-label">Logótipo (Upload Direto)</label>
         <input id="cms-logo-file" type="file" accept="image/*" class="form-control" />
-        <input id="cms-logo-url" type="url" class="form-control mt-2" placeholder="URL do Logótipo" />
+        <input id="cms-logo-url" type="hidden" />
+        <div id="cms-logo-preview" class="mt-2"></div>
       </div>
       <div class="form-group">
         <label class="form-label">Banner de Capa (Upload Direto)</label>
         <input id="cms-banner-file" type="file" accept="image/*" class="form-control" />
-        <input id="cms-banner-url" type="url" class="form-control mt-2" placeholder="URL do Banner" />
+        <input id="cms-banner-url" type="hidden" />
+        <div id="cms-banner-preview" class="mt-2"></div>
       </div>
     </div>
     <div class="grid-2">
@@ -216,5 +218,5 @@
 {% endblock %}
 
 {% block partner_js %}
-<script src="{% static 'js/modules/partner_cms.js' %}?v=18"></script>
+<script src="{% static 'js/modules/partner_cms.js' %}?v=19"></script>
 {% endblock %}

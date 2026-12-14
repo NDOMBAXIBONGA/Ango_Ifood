@@ -72,6 +72,7 @@
       }
       initProvinceSelectors(loc.provincia || state.provincia || 'Luanda');
 
+      renderLogoAndBanner();
       renderHomeVideo();
       renderGallery();
       renderReservations();
@@ -299,6 +300,43 @@
     });
   }
 
+  function renderImagePreviewCard(hostId, urlInputId, stateField, label, fileInputId) {
+    const host = document.getElementById(hostId);
+    const urlInp = document.getElementById(urlInputId);
+    if (!host) return;
+    const imgUrl = (urlInp?.value || state.vitrine?.identidade_home?.[stateField] || '').trim();
+    if (!imgUrl) {
+      host.innerHTML = `<div class="text-xs text-muted">Nenhum ${label.toLowerCase()} carregado.</div>`;
+      return;
+    }
+    const resolved = window.UI.resolveMediaUrl(imgUrl);
+    host.innerHTML = `
+      <div class="card" style="padding:8px;">
+        <img src="${window.UI.escapeHtml(resolved)}" alt="${window.UI.escapeHtml(label)}" style="width:100%;height:120px;object-fit:cover;border-radius:8px;background:#f8fafc;" />
+        <div class="flex justify-between items-center mt-2 gap-1">
+          <span class="text-xs text-muted">${window.UI.escapeHtml(label)} ativo</span>
+          <button type="button" class="btn btn-danger btn-sm" data-del-img="${hostId}">✕ Remover</button>
+        </div>
+      </div>
+    `;
+    host.querySelector(`[data-del-img="${hostId}"]`)?.addEventListener('click', async () => {
+      if (urlInp) urlInp.value = '';
+      if (state.vitrine?.identidade_home) {
+        state.vitrine.identidade_home[stateField] = '';
+        if (stateField === 'hero_imagem_url') state.vitrine.identidade_home.banner_url = '';
+      }
+      const fInp = document.getElementById(fileInputId);
+      if (fInp) fInp.value = '';
+      await saveAllCms();
+      renderLogoAndBanner();
+    });
+  }
+
+  function renderLogoAndBanner() {
+    renderImagePreviewCard('cms-logo-preview', 'cms-logo-url', 'logo_url', 'Logótipo', 'cms-logo-file');
+    renderImagePreviewCard('cms-banner-preview', 'cms-banner-url', 'hero_imagem_url', 'Banner de Capa', 'cms-banner-file');
+  }
+
   function renderHomeVideo() {
     const host = document.getElementById('cms-home-video-preview');
     const urlInp = document.getElementById('cms-video-url');
@@ -357,7 +395,8 @@
         state.vitrine = state.vitrine || {};
         state.vitrine.sobre_nos = state.vitrine.sobre_nos || {};
         state.vitrine.sobre_nos.galeria_midia = nextGal;
-        renderHomeVideo();
+        renderLogoAndBanner();
+      renderHomeVideo();
       renderGallery();
         await saveAllCms();
       };
@@ -499,6 +538,10 @@
           const fInp = document.getElementById('cms-video-file');
           if (fInp) fInp.value = '';
           renderHomeVideo();
+        } else if (urlInputId === 'cms-logo-url' || urlInputId === 'cms-banner-url') {
+          const fInp = document.getElementById(fileInputId);
+          if (fInp) fInp.value = '';
+          renderLogoAndBanner();
         }
       }
     } catch (err) {

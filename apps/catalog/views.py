@@ -1695,9 +1695,10 @@ class PartnerStorefrontCMSView(PartnerCatalogBaseMixin, APIView):
             )
 
         # 3. Atualização Completa ou Parcial das Secções da Vitrine CMS
-        video_anterior = str(
-            (vitrine_atual.get("identidade_home") or {}).get("hero_video_url") or ""
-        ).strip()
+        home_antes = vitrine_atual.get("identidade_home") or {}
+        video_anterior = str(home_antes.get("hero_video_url") or "").strip()
+        logo_anterior = str(home_antes.get("logo_url") or "").strip()
+        banner_anterior = str(home_antes.get("hero_imagem_url") or home_antes.get("banner_url") or "").strip()
 
         payload_vitrine = body.get("vitrine") if isinstance(body.get("vitrine"), dict) else body
         for secao in ("identidade_home", "sobre_nos", "config_reservas", "localizacao_contacto"):
@@ -1705,12 +1706,18 @@ class PartnerStorefrontCMSView(PartnerCatalogBaseMixin, APIView):
                 vitrine_atual.setdefault(secao, {})
                 vitrine_atual[secao].update(payload_vitrine[secao])
 
-        video_novo = str(
-            (vitrine_atual.get("identidade_home") or {}).get("hero_video_url") or ""
-        ).strip()
+        home_depois = vitrine_atual.get("identidade_home") or {}
+        video_novo = str(home_depois.get("hero_video_url") or "").strip()
+        logo_novo = str(home_depois.get("logo_url") or "").strip()
+        banner_novo = str(home_depois.get("hero_imagem_url") or home_depois.get("banner_url") or "").strip()
+
+        from core.storage_backends import apagar_ficheiro_r2_por_url
         if video_anterior and video_anterior != video_novo:
-            from core.storage_backends import apagar_ficheiro_r2_por_url
             apagar_ficheiro_r2_por_url(video_anterior)
+        if logo_anterior and logo_anterior != logo_novo:
+            apagar_ficheiro_r2_por_url(logo_anterior)
+        if banner_anterior and banner_anterior != banner_novo:
+            apagar_ficheiro_r2_por_url(banner_anterior)
 
         sobre_sec = vitrine_atual.get("sobre_nos")
         if isinstance(sobre_sec, dict):
