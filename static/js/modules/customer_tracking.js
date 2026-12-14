@@ -34,6 +34,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const estLat = Number(data.estafeta?.latitude ?? lojaLat);
     const estLng = Number(data.estafeta?.longitude ?? lojaLng);
 
+    // Atualiza botões Google Maps e Waze para o ponto de entrega do cliente
+    const gmapsBtn = document.getElementById('btn-tracking-gmaps');
+    const wazeBtn = document.getElementById('btn-tracking-waze');
+    if (gmapsBtn && wazeBtn && Number.isFinite(cliLat) && Number.isFinite(cliLng)) {
+      const destLat = cliLat.toFixed(6);
+      const destLng = cliLng.toFixed(6);
+      gmapsBtn.href = `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}&travelmode=driving`;
+      wazeBtn.href = `https://waze.com/ul?ll=${destLat},${destLng}&navigate=yes`;
+      gmapsBtn.classList.remove('hidden');
+      wazeBtn.classList.remove('hidden');
+    }
+
     if (!map && window.MapHelper.isAvailable()) {
       map = window.MapHelper.createMap('tracking-map', estLat, estLng, 14);
       if (map) {
