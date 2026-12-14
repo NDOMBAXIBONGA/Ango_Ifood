@@ -8,6 +8,7 @@ Views e ViewSets da aplicação 'catalog':
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import uuid
@@ -75,6 +76,8 @@ from apps.catalog.serializers import (
 )
 from apps.catalog.tasks import (
     invalidar_cache_catalogo_imediato,
+    obter_versao_catalogo_global,
+    obter_versao_catalogo_loja,
     sincronizar_alteracao_item_menu_task,
 )
 
@@ -460,6 +463,52 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         ponto_cliente = Point(float(lng), float(lat), srid=4326)
         agora = timezone.now()
 
+        from apps.accounts.compliance import is_kyc_angola_ativo
+
+        kyc_ativo = is_kyc_angola_ativo()
+        provincia_raw = (request.query_params.get("provincia") or "").strip()
+        is_todas_provincias = provincia_raw.upper() == "TODAS"
+        provincia_filtro = "" if is_todas_provincias else provincia_raw
+        is_private_province = False
+        if not provincia_filtro and not is_todas_provincias and getattr(request, "user", None) and request.user.is_authenticated:
+            from apps.accounts.models import Morada
+            morada_cli = (
+                Morada.objects.filter(utilizador=request.user, is_placeholder=False)
+                .exclude(provincia="")
+                .order_by("-id")
+                .first()
+            )
+            if morada_cli:
+                provincia_filtro = morada_cli.provincia.strip()
+                is_private_province = True
+
+        global_ver = obter_versao_catalogo_global()
+        minute_bucket = agora.strftime("%Y%m%d%H%M")
+        raw_cache_sig = "|".join([
+            str(global_ver),
+            str(int(kyc_ativo)),
+            minute_bucket,
+            f"{round(lat, 4):.4f}",
+            f"{round(lng, 4):.4f}",
+            "1" if show_closed else "0",
+            termo_pesquisa.lower(),
+            termo_categoria.lower(),
+            "TODAS" if is_todas_provincias else provincia_filtro.upper(),
+            str(avaliacao_min or ""),
+            "1" if entrega_gratis else "0",
+            str(max_eta or ""),
+            str(request.query_params.get("page") or "1"),
+            str(request.query_params.get("page_size") or ""),
+            str(request.get_host() or ""),
+        ])
+        stores_cache_key = f"catalog:v:{global_ver}:stores:{hashlib.md5(raw_cache_sig.encode('utf-8')).hexdigest()}"
+        cache_ctrl_header = "private, max-age=30" if is_private_province else "public, max-age=30, stale-while-revalidate=60"
+        cached_stores_resp = cache.get(stores_cache_key)
+        if cached_stores_resp is not None:
+            resp = Response(cached_stores_resp, status=status.HTTP_200_OK)
+            resp["Cache-Control"] = cache_ctrl_header
+            return resp
+
         # 3. Otimização N+1: Prefetch de categorias e horários ordenados
         prefetch_horarios = Prefetch(
             "horarios",
@@ -471,13 +520,11 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
         # 4. Elegibilidade de estados: apenas lojas Ativas ou Pausadas (inclui Pendentes apenas se KYC estiver desativado para testes)
-        from apps.accounts.compliance import is_kyc_angola_ativo
-
         estados_elegiveis = [
             ParceiroLoja.EstadoLoja.ATIVO,
             ParceiroLoja.EstadoLoja.PAUSADO,
         ]
-        if not is_kyc_angola_ativo():
+        if not kyc_ativo:
             estados_elegiveis.append(ParceiroLoja.EstadoLoja.PENDENTE)
 
         is_postgis = connection.vendor == "postgresql"
@@ -522,9 +569,6 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             ),
         )
 
-        provincia_raw = (request.query_params.get("provincia") or "").strip()
-        is_todas_provincias = provincia_raw.upper() == "TODAS"
-
         # 6. Geofencing Espacial PostGIS (RN-025) — ignorado quando o utilizador pede explicitamente 'TODAS' as províncias
         if is_postgis and not is_todas_provincias:
             filtro_cobertura = (
@@ -551,20 +595,6 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
                 Q(categorias__nome__icontains=termo_categoria)
                 | Q(nome__icontains=termo_categoria)
             ).distinct()
-
-        provincia_filtro = (request.query_params.get("provincia") or "").strip()
-        if provincia_filtro.upper() == "TODAS":
-            provincia_filtro = ""
-        elif not provincia_filtro and getattr(request, "user", None) and request.user.is_authenticated:
-            from apps.accounts.models import Morada
-            morada_cli = (
-                Morada.objects.filter(utilizador=request.user, is_placeholder=False)
-                .exclude(provincia="")
-                .order_by("-id")
-                .first()
-            )
-            if morada_cli:
-                provincia_filtro = morada_cli.provincia.strip()
 
         if provincia_filtro:
             qs = qs.filter(
@@ -650,9 +680,15 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
         if pagina is not None:
-            return self.get_paginated_response(serializer.data)
+            resp = self.get_paginated_response(serializer.data)
+            cache.set(stores_cache_key, resp.data, timeout=60)
+            resp["Cache-Control"] = cache_ctrl_header
+            return resp
 
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        cache.set(stores_cache_key, serializer.data, timeout=60)
+        resp = Response(serializer.data, status=status.HTTP_200_OK)
+        resp["Cache-Control"] = cache_ctrl_header
+        return resp
 
     @action(detail=True, methods=["get"], url_path="menu")
     def menu(self, request: Request, pk: str | None = None) -> Response:
@@ -666,10 +702,11 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         from apps.accounts.compliance import is_kyc_angola_ativo
 
         loja = get_object_or_404(
-            ParceiroLoja.objects.exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO),
+            ParceiroLoja.objects.prefetch_related("horarios").exclude(estado=ParceiroLoja.EstadoLoja.SUSPENSO),
             pk=pk,
         )
-        if loja.estado == ParceiroLoja.EstadoLoja.PENDENTE and is_kyc_angola_ativo():
+        is_pending_preview = bool(loja.estado == ParceiroLoja.EstadoLoja.PENDENTE and is_kyc_angola_ativo())
+        if is_pending_preview:
             user = getattr(request, "user", None)
             is_owner_or_staff = bool(
                 user
@@ -682,6 +719,19 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
             )
             if not is_owner_or_staff:
                 raise Http404("Loja não encontrada.")
+
+        store_ver = obter_versao_catalogo_loja(str(loja.id))
+        menu_cache_key = f"catalog:store:{loja.id}:v:{store_ver}:menu"
+        if not is_pending_preview:
+            cached_menu = cache.get(menu_cache_key)
+            if isinstance(cached_menu, dict):
+                payload_resp = {
+                    **cached_menu,
+                    "is_aberta": loja.is_loja_aberta(timezone.now()),
+                }
+                resp = Response(payload_resp, status=status.HTTP_200_OK)
+                resp["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+                return resp
 
         prefetch_itens = Prefetch(
             "itens_categoria",
@@ -792,20 +842,37 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         vitrine.setdefault("localizacao_contacto", {})
         vitrine["localizacao_contacto"]["horarios"] = horarios_data
 
-        return Response(
+        payload_cacheavel = {
+            "loja_id": str(loja.id),
+            "nome_loja": loja.nome,
+            "morada_texto": loja.morada_texto,
+            "contacto": loja.contacto,
+            "score_reputacao": str(loja.score_reputacao),
+            "vitrine": vitrine,
+            "horarios": horarios_data,
+            "categorias": payload_categorias,
+        }
+        if not is_pending_preview:
+            store_ver_atual = obter_versao_catalogo_loja(str(loja.id))
+            cache.set(
+                f"catalog:store:{loja.id}:v:{store_ver_atual}:menu",
+                payload_cacheavel,
+                timeout=300,
+            )
+
+        resp = Response(
             {
-                "loja_id": str(loja.id),
-                "nome_loja": loja.nome,
-                "morada_texto": loja.morada_texto,
-                "contacto": loja.contacto,
-                "score_reputacao": str(loja.score_reputacao),
+                **payload_cacheavel,
                 "is_aberta": loja.is_loja_aberta(timezone.now()),
-                "vitrine": vitrine,
-                "horarios": horarios_data,
-                "categorias": payload_categorias,
             },
             status=status.HTTP_200_OK,
         )
+        resp["Cache-Control"] = (
+            "private, no-store"
+            if is_pending_preview
+            else "public, max-age=30, stale-while-revalidate=60"
+        )
+        return resp
 
     def _is_store_owner_or_staff(self, request: Request, loja: ParceiroLoja) -> bool:
         user = getattr(request, "user", None)
@@ -2439,6 +2506,16 @@ class PublicProductDiscoveryView(APIView):
         except (ValueError, TypeError):
             limit = 60
 
+        global_ver = obter_versao_catalogo_global()
+        minute_bucket = timezone.now().strftime("%Y%m%d%H%M")
+        prod_sig = f"{global_ver}|{minute_bucket}|{provincia_filtro.upper()}|{q.lower()}|{limit}"
+        prod_cache_key = f"catalog:v:{global_ver}:products:{hashlib.md5(prod_sig.encode('utf-8')).hexdigest()}"
+        cached_products = cache.get(prod_cache_key)
+        if cached_products is not None:
+            resp = Response(cached_products, status=status.HTTP_200_OK)
+            resp["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+            return resp
+
         qs = (
             ItemMenu.objects.select_related("categoria", "loja")
             .prefetch_related("loja__horarios")
@@ -2495,10 +2572,11 @@ class PublicProductDiscoveryView(APIView):
                 }
             )
 
-        return Response(
-            {"count": len(resultados), "results": resultados},
-            status=status.HTTP_200_OK,
-        )
+        payload_out = {"count": len(resultados), "results": resultados}
+        cache.set(prod_cache_key, payload_out, timeout=65)
+        resp = Response(payload_out, status=status.HTTP_200_OK)
+        resp["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+        return resp
 
 
 

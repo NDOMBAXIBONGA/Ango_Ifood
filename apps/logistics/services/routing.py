@@ -10,6 +10,8 @@ import math
 import os
 from typing import Any, Dict, List, Tuple
 
+from django.core.cache import cache
+
 try:
     import requests
 except ImportError:
@@ -109,7 +111,29 @@ def calcular_rota_e_frete(
         "fonte": "osrm" | "haversine_fallback"
     }
     """
-    # 1. Tentar consulta ao OSRM Self-Hosted
+    # 1. Verificar cache de rota OSRM (geometria + distância viária), mantendo cálculo de tarifa dinâmico
+    route_cache_key = (
+        f"logistics:osrm:v1:{lat_origem:.4f}:{lon_origem:.4f}:{lat_destino:.4f}:{lon_destino:.4f}"
+    )
+    cached_osrm = cache.get(route_cache_key)
+    if isinstance(cached_osrm, dict) and cached_osrm.get("distancia_km") is not None:
+        dist_cached = float(cached_osrm["distancia_km"])
+        coords_cached = cached_osrm.get("geometria") or []
+        return {
+            "sucesso": True,
+            "distancia_km": dist_cached,
+            "duracao_minutos": int(cached_osrm.get("duracao_minutos") or 1),
+            "preco_aoa": calcular_preco_frete(dist_cached),
+            "moeda": "AOA",
+            "geometria": coords_cached,
+            "geometria_rota": {
+                "type": "LineString",
+                "coordinates": coords_cached,
+            },
+            "fonte": "osrm",
+        }
+
+    # 2. Tentar consulta ao OSRM Self-Hosted
     # OSRM espera formato: {lon1},{lat1};{lon2},{lat2}
     endpoint_url = (
         f"{OSRM_BASE_URL}/route/v1/driving/"
@@ -133,6 +157,15 @@ def calcular_rota_e_frete(
 
                 distancia_km = round(distancia_metros / 1000.0, 2)
                 duracao_minutos = max(1, int(round(duracao_segundos / 60.0)))
+                cache.set(
+                    route_cache_key,
+                    {
+                        "distancia_km": distancia_km,
+                        "duracao_minutos": duracao_minutos,
+                        "geometria": coordenadas_geojson,
+                    },
+                    timeout=3600,
+                )
                 preco_aoa = calcular_preco_frete(distancia_km)
 
                 return {

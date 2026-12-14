@@ -87,9 +87,116 @@ class PWAAuditSmokeTest(TestCase):
             self.assertEqual(resp.status_code, 200)
         self.assertLessEqual(len(ctx_prod), 5, f"Excesso de queries em products: {len(ctx_prod)}")
 
-        # 3. Bootstrap cacheado na segunda chamada HTML usa 0 queries no context processor
+        # 3. Bootstrap cacheado na segunda chamada HTML usa <= 2 queries
         with CaptureQueriesContext(connection) as ctx_html1:
             self.client.get("/")
         with CaptureQueriesContext(connection) as ctx_html2:
             self.client.get("/entrar/")
         self.assertLessEqual(len(ctx_html2), 2, f"Bootstrap não reutilizou cache: {len(ctx_html2)} queries")
+
+    def test_smart_cache_signal_invalidation_and_compression_headers(self):
+        from decimal import Decimal
+        from django.contrib.gis.geos import Point
+        from django.core.cache import cache
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from apps.accounts.models import CustomUser
+        from apps.catalog.models import CategoriaItem, ItemMenu, ParceiroLoja
+
+        cache.clear()
+
+        user_p = CustomUser.objects.create_user(
+            telemovel="+244923888999",
+            email="cache.signal@angoifood.ao",
+            nome="Restaurante Cache Signal",
+            estado=CustomUser.EstadoConta.ATIVO,
+        )
+        loja = ParceiroLoja.objects.create(
+            nome="Restaurante Sabor Cache",
+            proprietario=user_p,
+            nif="5001122334",
+            morada_texto="Luanda, Angola",
+            provincia="Luanda",
+            contacto="+244923888999",
+            licenca_sanitaria="LIC-CACHE-01",
+            alvara="ALV-CACHE-01",
+            geolocalizacao=Point(13.2345, -8.8123, srid=4326),
+            raio_entrega_km=Decimal("8.00"),
+            estado=ParceiroLoja.EstadoLoja.ATIVO,
+        )
+        cat = CategoriaItem.objects.create(loja=loja, nome="Pratos Quentes", ordem_exibicao=1)
+        item = ItemMenu.objects.create(
+            loja=loja,
+            categoria=cat,
+            nome="Mufete Cache Especial",
+            descricao="Peixe grelhado",
+            preco=350000,
+            is_disponivel=True,
+        )
+
+        # 1. Cache Hit no /menu/ (segunda chamada usa <= 2 queries: apenas lookup da loja + horarios)
+        import gzip
+
+        menu_url = f"/api/v1/catalog/stores/{loja.id}/menu/"
+        r1 = self.client.get(menu_url, HTTP_ACCEPT_ENCODING="gzip, deflate, br")
+        self.assertEqual(r1.status_code, 200)
+        self.assertIn("public", r1.get("Cache-Control", ""))
+        self.assertEqual(r1.get("Content-Encoding"), "gzip")
+        r1_data = json.loads(gzip.decompress(r1.content).decode("utf-8"))
+        self.assertEqual(r1_data["categorias"][0]["itens"][0]["preco"], 350000)
+
+        with CaptureQueriesContext(connection) as ctx_menu_hit:
+            r2 = self.client.get(menu_url)
+            self.assertEqual(r2.status_code, 200)
+        self.assertLessEqual(len(ctx_menu_hit), 2, f"Menu não leu cache: {len(ctx_menu_hit)} queries")
+
+        # 2. Alterar preço via ORM dispara Django Signal e invalida cache instantaneamente
+        item.preco = 420000
+        item.save(update_fields=["preco"])
+
+        r3 = self.client.get(menu_url)
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(r3.json()["categorias"][0]["itens"][0]["preco"], 420000)
+
+        # 3. Indisponibilidade via Signal remove imediatamente de /api/v1/catalog/products/
+        r_prod1 = self.client.get("/api/v1/catalog/products/?provincia=TODAS")
+        self.assertEqual(r_prod1.status_code, 200)
+        self.assertTrue(any(p["id"] == str(item.id) for p in r_prod1.json()["results"]))
+
+        item.is_disponivel = False
+        item.save(update_fields=["is_disponivel"])
+
+        r_prod2 = self.client.get("/api/v1/catalog/products/?provincia=TODAS")
+        self.assertEqual(r_prod2.status_code, 200)
+        self.assertFalse(any(p["id"] == str(item.id) for p in r_prod2.json()["results"]))
+
+        # 4. Cache Hit em /stores/ (descoberta) e /geo/provincias/ (com redução de queries)
+        stores_url = "/api/v1/catalog/stores/?lat=-8.8123&lng=13.2345&provincia=Luanda"
+        rs1 = self.client.get(stores_url)
+        self.assertEqual(rs1.status_code, 200)
+        self.assertIn("public", rs1.get("Cache-Control", ""))
+        with CaptureQueriesContext(connection) as ctx_stores_hit:
+            rs2 = self.client.get(stores_url)
+            self.assertEqual(rs2.status_code, 200)
+        self.assertEqual(len(ctx_stores_hit), 0, f"Stores não leu cache: {len(ctx_stores_hit)} queries")
+
+        # 5. Cache-Control: rotas públicas vs rotas transacionais privadas vs PWA
+        r_geo = self.client.get("/api/v1/geo/provincias/", HTTP_ACCEPT_ENCODING="gzip")
+        self.assertEqual(r_geo.status_code, 200)
+        self.assertIn("public", r_geo.get("Cache-Control", ""))
+        self.assertEqual(r_geo.get("Content-Encoding"), "gzip")
+        with CaptureQueriesContext(connection) as ctx_geo_hit:
+            r_geo2 = self.client.get("/api/v1/geo/provincias/")
+            self.assertEqual(r_geo2.status_code, 200)
+        self.assertEqual(len(ctx_geo_hit), 0, f"Provincias não leu cache: {len(ctx_geo_hit)} queries")
+
+        r_cart = self.client.get("/api/v1/cart/")
+        self.assertIn("no-store", r_cart.get("Cache-Control", ""))
+
+        r_home = self.client.get("/")
+        self.assertIn("no-store", r_home.get("Cache-Control", ""))
+
+        r_sw = self.client.get("/sw.js")
+        self.assertIn("no-store", r_sw.get("Cache-Control", ""))
+        r_manifest = self.client.get("/manifest.json")
+        self.assertEqual(r_manifest.get("Cache-Control"), "no-cache")

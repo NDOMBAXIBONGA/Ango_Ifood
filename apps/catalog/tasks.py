@@ -16,6 +16,42 @@ logger = logging.getLogger(__name__)
 
 # TTL máximo da cache de menu conforme RN-020 (5 minutos = 300 segundos)
 CATALOG_CACHE_TTL_SECONDS = 300
+GLOBAL_CATALOG_VERSION_KEY = "catalog:version:global"
+STORE_CATALOG_VERSION_KEY_PREFIX = "catalog:version:store"
+GEO_PROVINCIAS_CACHE_KEY = "geo:provincias:counts:v1"
+
+
+def obter_versao_catalogo_global() -> int:
+    """Devolve a versão corrente do catálogo global (incrementada em cada alteração)."""
+    cache.add(GLOBAL_CATALOG_VERSION_KEY, 1, timeout=None)
+    try:
+        return int(cache.get(GLOBAL_CATALOG_VERSION_KEY) or 1)
+    except Exception:
+        return 1
+
+
+def obter_versao_catalogo_loja(loja_id: str) -> int:
+    """Devolve a versão corrente da cache de uma loja específica."""
+    chave = f"{STORE_CATALOG_VERSION_KEY_PREFIX}:{loja_id}"
+    cache.add(chave, 1, timeout=None)
+    try:
+        return int(cache.get(chave) or 1)
+    except Exception:
+        return 1
+
+
+def _incrementar_versao(chave: str) -> int:
+    """Incrementa atomicamente um contador de versão na cache (Redis/LocMem)."""
+    try:
+        return int(cache.incr(chave))
+    except ValueError:
+        novo = int(cache.get(chave) or 1) + 1
+        cache.set(chave, novo, timeout=None)
+        return novo
+    except Exception:
+        novo = int(cache.get(chave) or 1) + 1
+        cache.set(chave, novo, timeout=None)
+        return novo
 
 
 def obter_chaves_cache_loja(loja_id: str) -> list[str]:
@@ -28,33 +64,50 @@ def obter_chaves_cache_loja(loja_id: str) -> list[str]:
 
 
 def invalidar_cache_catalogo_imediato(
-    loja_id: str,
+    loja_id: str | None = None,
     item_id: str | None = None,
     is_disponivel: bool | None = None,
     motivo: str = "catalog_update",
+    invalidate_geo: bool = False,
 ) -> dict[str, Any]:
     """
     RN-015 / RN-020: Limpa instantaneamente as chaves de cache Redis da loja e do item,
-    e grava um marcador de versão de catálogo com TTL de 5 minutos (300 s).
+    incrementa os contadores de versão global e da loja, e grava um marcador
+    de versão de catálogo com TTL de 5 minutos (300 s).
     """
-    chaves = obter_chaves_cache_loja(str(loja_id))
+    chaves: list[str] = []
+    if loja_id:
+        chaves.extend(obter_chaves_cache_loja(str(loja_id)))
     if item_id:
         chaves.append(f"catalog:item:{item_id}:detail:v1")
+    if invalidate_geo:
+        chaves.append(GEO_PROVINCIAS_CACHE_KEY)
 
-    cache.delete_many(chaves)
+    if chaves:
+        cache.delete_many(chaves)
+
+    global_ver = _incrementar_versao(GLOBAL_CATALOG_VERSION_KEY)
+    store_ver = (
+        _incrementar_versao(f"{STORE_CATALOG_VERSION_KEY_PREFIX}:{loja_id}")
+        if loja_id
+        else None
+    )
 
     versao_payload = {
-        "loja_id": str(loja_id),
+        "loja_id": str(loja_id) if loja_id else None,
         "item_id": str(item_id) if item_id else None,
         "is_disponivel": is_disponivel,
         "motivo": motivo,
+        "global_version": global_ver,
+        "store_version": store_ver,
         "atualizado_em": timezone.now().isoformat(),
     }
-    cache.set(
-        f"catalog:store:{loja_id}:last_invalidation",
-        versao_payload,
-        timeout=CATALOG_CACHE_TTL_SECONDS,
-    )
+    if loja_id:
+        cache.set(
+            f"catalog:store:{loja_id}:last_invalidation",
+            versao_payload,
+            timeout=CATALOG_CACHE_TTL_SECONDS,
+        )
     return versao_payload
 
 

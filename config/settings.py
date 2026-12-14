@@ -182,6 +182,7 @@ MIDDLEWARE = [
     # WhiteNoise logo após SecurityMiddleware para servir estáticos imediatamente
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.gzip.GZipMiddleware",
+    "core.middleware.SmartCacheControlMiddleware",
     "core.middleware.PublicEndpointAuthCleanupMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -354,16 +355,53 @@ if os.name == "nt":
                     continue
 
 # ==============================================================================
-# 6. CACHE & REDIS CONFIGURATION (REDIS_URL)
+# 6. CACHE & REDIS CONFIGURATION (REDIS_URL / REDIS_CACHE_URL + FALLBACK SEGURO)
 # ==============================================================================
 REDIS_URL = env("REDIS_URL", default=None) or os.environ.get("REDIS_URL")
+_EXPLICIT_CACHE_URL = env("REDIS_CACHE_URL", default=None) or os.environ.get("REDIS_CACHE_URL")
+CACHE_DEFAULT_TIMEOUT = env.int("CACHE_DEFAULT_TIMEOUT", default=300)
 
-# Se REDIS_URL estiver definida e não for localhost sem servidor, utiliza Redis; caso contrário, LocMemCache
-if REDIS_URL and not REDIS_URL.startswith("redis://127.0.0.1") and not REDIS_URL.startswith("redis://localhost"):
+
+def _build_redis_db_url(raw_url: str, db_num: int) -> str:
+    """Normaliza o caminho da base Redis (ex: /3) sem duplicar sufixos existentes."""
+    from urllib.parse import urlparse, urlunparse
+    parsed = urlparse(raw_url.strip())
+    return urlunparse(parsed._replace(path=f"/{db_num}"))
+
+
+def _is_redis_endpoint_available(redis_url: str | None) -> bool:
+    """Usa Redis remoto diretamente ou testa TCP rápida (200ms) para hosts locais."""
+    if not redis_url:
+        return False
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(redis_url)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port or 6379
+        if host in ("127.0.0.1", "localhost", "0.0.0.0"):
+            with socket.create_connection((host, port), timeout=0.2):
+                return True
+        return bool(host)
+    except Exception:
+        return False
+
+
+_RESOLVED_CACHE_URL = _EXPLICIT_CACHE_URL or (
+    _build_redis_db_url(REDIS_URL, 3) if REDIS_URL else None
+)
+
+if _is_redis_endpoint_available(_RESOLVED_CACHE_URL):
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.redis.RedisCache",
-            "LOCATION": env("REDIS_CACHE_URL", default=f"{REDIS_URL}/3"),
+            "LOCATION": _RESOLVED_CACHE_URL,
+            "TIMEOUT": CACHE_DEFAULT_TIMEOUT,
+            "KEY_PREFIX": "angoifood",
+            "OPTIONS": {
+                "socket_connect_timeout": 2,
+                "socket_timeout": 2,
+                "retry_on_timeout": True,
+            },
         }
     }
 else:
@@ -371,6 +409,12 @@ else:
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
             "LOCATION": "delivery-default-cache",
+            "TIMEOUT": CACHE_DEFAULT_TIMEOUT,
+            "KEY_PREFIX": "angoifood",
+            "OPTIONS": {
+                "MAX_ENTRIES": 5000,
+                "CULL_FREQUENCY": 3,
+            },
         }
     }
 
@@ -378,12 +422,15 @@ else:
 # 7. DJANGO CHANNELS (REDIS CHANNEL LAYER NO RENDER)
 # ==============================================================================
 # Lê dinamicamente a variável REDIS_URL do Render para canais WebSockets assíncronos
-if REDIS_URL and not REDIS_URL.startswith("redis://127.0.0.1") and not REDIS_URL.startswith("redis://localhost"):
+_RESOLVED_CHANNEL_REDIS = env("CHANNEL_LAYERS_REDIS_URL", default=None) or (
+    _build_redis_db_url(REDIS_URL, 2) if REDIS_URL else None
+)
+if _is_redis_endpoint_available(_RESOLVED_CHANNEL_REDIS):
     CHANNEL_LAYERS = {
         "default": {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
             "CONFIG": {
-                "hosts": [env("CHANNEL_LAYERS_REDIS_URL", default=REDIS_URL)],
+                "hosts": [_RESOLVED_CHANNEL_REDIS],
                 "capacity": 1500,  # Máximo de mensagens em fila por canal antes de descartar
                 "expiry": 60,      # Tempo de expiração de mensagens em segundos
             },
@@ -584,6 +631,23 @@ STORAGES = {
 }
 WHITENOISE_MANIFEST_STRICT = False
 WHITENOISE_USE_FINDERS = True
+WHITENOISE_MAX_AGE = 604800
+
+
+def _whitenoise_pwa_safe_headers(headers, path, url):
+    """
+    Otimiza Cache-Control para ativos estáticos em redes 3G/4G sem comprometer
+    a revalidação imediata de sw.js e manifest.json no PWA.
+    """
+    lower_url = str(url or "").lower()
+    lower_path = str(path or "").lower()
+    if lower_url.endswith(("/sw.js", "/manifest.json")) or lower_path.endswith(("sw.js", "manifest.json")):
+        headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    else:
+        headers["Cache-Control"] = "public, max-age=604800, stale-while-revalidate=86400"
+
+
+WHITENOISE_ADD_HEADERS_FUNCTION = _whitenoise_pwa_safe_headers
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"

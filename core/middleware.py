@@ -141,3 +141,75 @@ class PublicEndpointAuthCleanupMiddleware:
         if any(frag in path_lower for frag in PUBLIC_PATH_FRAGMENTS):
             request.META.pop("HTTP_AUTHORIZATION", None)
         return self.get_response(request)
+
+
+NO_STORE_PATH_PREFIXES = (
+    "/api/v1/cart/",
+    "/api/v1/orders/",
+    "/api/v1/logistics/trips/",
+    "/api/v1/logistics/orders/",
+    "/api/v1/logistics/couriers/",
+    "/api/v1/logistics/delivery/",
+    "/api/v1/partner/",
+    "/api/v1/auth/",
+    "/api/auth/",
+    "/auth/",
+    "/api/v1/web-session/",
+    "/api/v1/ops/",
+    "/api/v1/support/",
+    "/api/v1/admin/",
+    "/painel-admin/",
+    "/parceiro/",
+    "/estafeta/",
+    "/operacoes/",
+    "/checkout/",
+    "/carrinho/",
+    "/pedidos/",
+    "/perfil/",
+    "/moradas/",
+    "/entrar/",
+    "/registar/",
+    "/redefinir-senha/",
+    "/escolher-papel/",
+)
+
+
+class SmartCacheControlMiddleware:
+    """
+    Garante que rotas transacionais, autenticadas e HTML dinâmicos do portal
+    nunca fiquem presos em caches intermediários/proxies móveis (no-store),
+    preservando cabeçalhos `Cache-Control` definidos explicitamente por views públicas/PWA.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if response.has_header("Cache-Control"):
+            return response
+
+        path_lower = (request.path_info or "").lower()
+        if (
+            path_lower.startswith("/static/")
+            or path_lower.startswith("/media/")
+            or path_lower in ("/manifest.json", "/sw.js")
+        ):
+            return response
+
+        content_type = str(response.get("Content-Type") or "").lower()
+        user = getattr(request, "user", None)
+        is_authenticated = bool(user and getattr(user, "is_authenticated", False))
+        is_private_path = any(path_lower.startswith(p) for p in NO_STORE_PATH_PREFIXES)
+
+        if (
+            request.method not in ("GET", "HEAD")
+            or is_private_path
+            or is_authenticated
+            or "text/html" in content_type
+        ):
+            response["Cache-Control"] = "private, no-cache, no-store, must-revalidate"
+            response["Pragma"] = "no-cache"
+            response["Expires"] = "0"
+
+        return response

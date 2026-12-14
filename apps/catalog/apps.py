@@ -7,3 +7,6 @@ class CatalogConfig(AppConfig):
     name = "apps.catalog"
     label = "catalog"
     verbose_name = _("Parceiros, Lojas e Catálogo")
+
+    def ready(self) -> None:
+        import apps.catalog.signals  # noqa: F401

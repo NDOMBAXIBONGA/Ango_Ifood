@@ -8,12 +8,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from django.core.cache import cache
 from rest_framework import permissions, status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.catalog.models import ParceiroLoja
+from apps.catalog.tasks import GEO_PROVINCIAS_CACHE_KEY
 
 
 # Dados canónicos das 18 Províncias de Angola
@@ -326,6 +328,12 @@ class AngolaProvinciasListView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request: Request) -> Response:
+        cached_payload = cache.get(GEO_PROVINCIAS_CACHE_KEY)
+        if cached_payload is not None:
+            resp = Response(cached_payload, status=status.HTTP_200_OK)
+            resp["Cache-Control"] = "public, max-age=120, stale-while-revalidate=300"
+            return resp
+
         from django.db.models import Count
         from django.db.models.functions import Lower
 
@@ -367,16 +375,17 @@ class AngolaProvinciasListView(APIView):
                 "is_disponivel": True,
             })
 
-        return Response(
-            {
-                "pais": "Angola",
-                "codigo_iso": "AO",
-                "moeda": "AOA (Kwanza - Kz)",
-                "total_provincias": len(resultado),
-                "provincias": resultado,
-            },
-            status=status.HTTP_200_OK,
-        )
+        payload = {
+            "pais": "Angola",
+            "codigo_iso": "AO",
+            "moeda": "AOA (Kwanza - Kz)",
+            "total_provincias": len(resultado),
+            "provincias": resultado,
+        }
+        cache.set(GEO_PROVINCIAS_CACHE_KEY, payload, timeout=600)
+        resp = Response(payload, status=status.HTTP_200_OK)
+        resp["Cache-Control"] = "public, max-age=120, stale-while-revalidate=300"
+        return resp
 
 
 class AngolaMunicipiosListView(APIView):
@@ -389,6 +398,12 @@ class AngolaMunicipiosListView(APIView):
 
     def get(self, request: Request) -> Response:
         filtro_prov = (request.query_params.get("provincia") or "LUA").strip().upper()
+        cache_key = f"geo:municipios:v1:{filtro_prov}"
+        cached_mun = cache.get(cache_key)
+        if cached_mun is not None:
+            resp = Response(cached_mun, status=status.HTTP_200_OK)
+            resp["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+            return resp
 
         prov_encontrada = None
         for p in PROVINCIAS_ANGOLA:
@@ -399,18 +414,19 @@ class AngolaMunicipiosListView(APIView):
         if not prov_encontrada:
             prov_encontrada = PROVINCIAS_ANGOLA[0]  # Fallback Luanda
 
-        return Response(
-            {
-                "provincia_codigo": prov_encontrada["codigo"],
-                "provincia_nome": prov_encontrada["nome"],
-                "capital": prov_encontrada["capital"],
-                "latitude": prov_encontrada["latitude"],
-                "longitude": prov_encontrada["longitude"],
-                "municipios": prov_encontrada["municipios_principais"],
-                "zonas_rapidas": prov_encontrada["zonas_rapidas"],
-            },
-            status=status.HTTP_200_OK,
-        )
+        payload = {
+            "provincia_codigo": prov_encontrada["codigo"],
+            "provincia_nome": prov_encontrada["nome"],
+            "capital": prov_encontrada["capital"],
+            "latitude": prov_encontrada["latitude"],
+            "longitude": prov_encontrada["longitude"],
+            "municipios": prov_encontrada["municipios_principais"],
+            "zonas_rapidas": prov_encontrada["zonas_rapidas"],
+        }
+        cache.set(cache_key, payload, timeout=86400)
+        resp = Response(payload, status=status.HTTP_200_OK)
+        resp["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+        return resp
 
 
 class AngolaGeoDetectView(APIView):
