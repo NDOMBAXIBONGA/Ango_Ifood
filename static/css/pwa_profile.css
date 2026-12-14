@@ -1,0 +1,276 @@
+/* ==========================================================================
+   Ango_Ifood — Nova Interface de Perfil (100% Fiel à Imagem de Referência)
+   Aplicada a Cliente, Parceiro/Loja e Estafeta
+   ========================================================================== */
+
+.profile-page-wrap {
+  max-width: 560px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* Cabeçalho Hero Laranja Edge-to-Edge */
+.profile-hero {
+  background: linear-gradient(135deg, #E85D2A 0%, #FF7622 60%, #FF8E42 100%);
+  color: #FFFFFF;
+  padding: 20px 20px 44px;
+  border-radius: 22px 22px 0 0;
+  position: relative;
+}
+
+@media (max-width: 900px) {
+  .profile-hero {
+    margin: -18px -16px 0 -16px;
+    border-radius: 0;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 20px 46px;
+  }
+}
+
+.profile-hero-top {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  margin: 0 0 18px;
+  letter-spacing: -0.01em;
+}
+
+.profile-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.profile-hero-user {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-avatar {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  background: #FDE8D8;
+  color: #C2410C;
+  font-size: 1.7rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-user-meta {
+  min-width: 0;
+}
+
+.profile-user-name {
+  margin: 0;
+  font-size: 1.38rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-user-sub {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-edit-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  border: none;
+  background: rgba(255, 255, 255, 0.24);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  backdrop-filter: blur(6px);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.profile-edit-btn:hover {
+  background: rgba(255, 255, 255, 0.36);
+  transform: translateY(-1px);
+}
+
+/* Folha Branca Arredondada Sobreposta */
+.profile-sheet {
+  background: #F8F9FB;
+  border-radius: 26px 26px 22px 22px;
+  margin-top: -24px;
+  padding: 20px 16px 24px;
+  position: relative;
+  z-index: 2;
+}
+
+@media (max-width: 900px) {
+  .profile-sheet {
+    margin: -24px -16px 0 -16px;
+    border-radius: 26px 26px 0 0;
+    padding: 20px 16px 28px;
+    min-height: 55vh;
+  }
+}
+
+/* Lista de Cartões de Menu */
+.profile-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profile-menu-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  border: 1px solid #F0F2F6;
+  border-radius: 18px;
+  padding: 14px 16px;
+  text-decoration: none;
+  color: #181C2E;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  box-shadow: 0 4px 14px rgba(24, 28, 46, 0.045);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.profile-menu-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(24, 28, 46, 0.08);
+  border-color: rgba(255, 118, 34, 0.25);
+}
+
+.profile-menu-card-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: #FFF1E6;
+  color: #C2410C;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-icon-box svg {
+  width: 22px;
+  height: 22px;
+}
+
+.profile-card-text {
+  min-width: 0;
+}
+
+.profile-card-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #181C2E;
+  line-height: 1.25;
+}
+
+.profile-card-sub {
+  font-size: 0.82rem;
+  color: #646982;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-chevron {
+  color: #646982;
+  flex-shrink: 0;
+}
+
+/* Botão Terminar Sessão (Alinhado à Direita como na Imagem) */
+.profile-logout-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.profile-logout-btn {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  color: #B91C1C;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  padding: 11px 22px;
+  border-radius: 14px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(24, 28, 46, 0.04);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.profile-logout-btn:hover {
+  background: #FEF2F2;
+  border-color: #FECACA;
+}
+
+/* Sub-vista (Formulários detalhados de Edição / KYC / Finanças / Segurança) */
+.profile-subview-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.profile-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #181C2E;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.profile-back-btn:hover {
+  background: #FFF1E6;
+  border-color: #FF7622;
+  color: #C2410C;
+}

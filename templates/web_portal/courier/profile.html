@@ -3,29 +3,139 @@
 {% block title %}Perfil do Estafeta — {{ site_brand_name }}{% endblock %}
 
 {% block content %}
-<div class="page-container" style="max-width:840px;">
-  <h1 class="section-title mb-1">Perfil &amp; Conformidade Legal do Estafeta</h1>
-  <p class="section-subtitle mb-4">Complete os dados exigidos em Angola (BI, NIF, veículo, seguro obrigatório e IBAN AO06) para receber corridas.</p>
-
-  <div id="courier-compliance-slot"></div>
-
-  <div class="grid-3 mb-4">
-    <div class="kpi-card">
-      <div class="kpi-label">Estado Onboarding</div>
-      <div class="kpi-value text-base" id="cp-status">—</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Score de Reputação</div>
-      <div class="kpi-value text-primary" id="cp-score">5.0 ★</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Entregas Totais</div>
-      <div class="kpi-value" id="cp-total-trips">0</div>
+<div class="profile-page-wrap">
+  <!-- Hero Laranja Fiel à Imagem -->
+  <div class="profile-hero">
+    <div class="profile-hero-top">Perfil</div>
+    <div class="profile-hero-row">
+      <div class="profile-hero-user">
+        <div class="profile-avatar" id="courier-hero-avatar">🛵</div>
+        <div class="profile-user-meta">
+          <h2 class="profile-user-name" id="courier-hero-name">Estafeta</h2>
+          <p class="profile-user-sub" id="courier-hero-sub">A carregar dados...</p>
+        </div>
+      </div>
+      <button type="button" class="profile-edit-btn" data-courier-open="kyc" title="Editar Perfil" aria-label="Editar Perfil">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+      </button>
     </div>
   </div>
 
-  <div class="card mb-4">
-    <form id="courier-profile-form">
+  <!-- Folha Branca Arredondada -->
+  <div class="profile-sheet">
+    <div id="courier-compliance-slot" class="mb-2"></div>
+
+    <!-- Menu Principal (100% Fiel à Imagem) -->
+    <div id="courier-profile-menu">
+      <div class="profile-menu-list">
+        <button type="button" class="profile-menu-card" data-courier-open="kyc">
+          <div class="profile-menu-card-left">
+            <span class="profile-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            </span>
+            <div class="profile-card-text">
+              <div class="profile-card-title">Identidade &amp; Documentos (KYC)</div>
+              <div class="profile-card-sub" id="courier-card-kyc-sub">BI, NIF, Residência e Veículo</div>
+            </div>
+          </div>
+          <svg class="profile-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+
+        <a href="/estafeta/carteira/" class="profile-menu-card">
+          <div class="profile-menu-card-left">
+            <span class="profile-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+            </span>
+            <div class="profile-card-text">
+              <div class="profile-card-title">Carteira &amp; Ganhos</div>
+              <div class="profile-card-sub">Saldo acumulado, IBAN e levantamentos</div>
+            </div>
+          </div>
+          <svg class="profile-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </a>
+
+        <a href="/estafeta/entregas/" class="profile-menu-card">
+          <div class="profile-menu-card-left">
+            <span class="profile-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16l3-2 3 2 3-2 3 2 3-2V8z"></path><line x1="8" y1="10" x2="16" y2="10"></line><line x1="8" y1="14" x2="13" y2="14"></line></svg>
+            </span>
+            <div class="profile-card-text">
+              <div class="profile-card-title">Entregas &amp; Reputação</div>
+              <div class="profile-card-sub" id="courier-card-stats-sub">Score 5.0 ★ • 0 entregas</div>
+            </div>
+          </div>
+          <svg class="profile-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </a>
+
+        <a href="/estafeta/onboarding/" class="profile-menu-card">
+          <div class="profile-menu-card-left">
+            <span class="profile-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 16 16 12 12 8"></polyline><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+            </span>
+            <div class="profile-card-text">
+              <div class="profile-card-title">Assistente de Onboarding</div>
+              <div class="profile-card-sub">Completar registo passo a passo</div>
+            </div>
+          </div>
+          <svg class="profile-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </a>
+
+        <button type="button" class="profile-menu-card" data-courier-open="security">
+          <div class="profile-menu-card-left">
+            <span class="profile-icon-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+            </span>
+            <div class="profile-card-text">
+              <div class="profile-card-title">Segurança &amp; Palavra-passe</div>
+              <div class="profile-card-sub">Redefinir senha por e-mail</div>
+            </div>
+          </div>
+          <svg class="profile-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+
+        {% if is_staff_user %}
+        <a href="/escolher-papel/" class="profile-menu-card" data-staff-only>
+          <div class="profile-menu-card-left">
+            <span class="profile-icon-box">⇄</span>
+            <div class="profile-card-text">
+              <div class="profile-card-title">Trocar de Portal</div>
+              <div class="profile-card-sub">Cliente / Parceiro / Estafeta</div>
+            </div>
+          </div>
+          <svg class="profile-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </a>
+        {% endif %}
+      </div>
+
+      <div class="profile-logout-row">
+        <button type="button" id="btn-courier-logout" class="profile-logout-btn">Terminar Sessão</button>
+      </div>
+    </div>
+
+    <!-- Sub-vista KYC, Veículo e IBAN -->
+    <div id="courier-sub-kyc" class="hidden">
+      <div class="profile-subview-bar">
+        <button type="button" class="profile-back-btn" data-courier-back>← Voltar ao Perfil</button>
+        <strong class="text-sm">Identidade, Veículo &amp; KYC Angola</strong>
+      </div>
+
+      <div class="grid-3 mb-3">
+        <div class="kpi-card">
+          <div class="kpi-label">Onboarding</div>
+          <div class="kpi-value text-base" id="cp-status">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Reputação</div>
+          <div class="kpi-value text-primary" id="cp-score">5.0 ★</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Entregas</div>
+          <div class="kpi-value" id="cp-total-trips">0</div>
+        </div>
+      </div>
+
+      <div class="card mb-4">
+        <form id="courier-profile-form">
       <h3 class="text-sm font-bold mb-2">1. Identidade Civil &amp; Residência (KYC Lei n.º 5/20)</h3>
       <div class="grid-2">
         <div class="form-group">
@@ -184,34 +294,23 @@
       </label>
 
       <div class="flex justify-between items-center mt-2" style="flex-wrap:wrap;gap:10px;">
-        <a href="/estafeta/onboarding/" class="btn btn-secondary">📋 Editar Onboarding Completo</a>
+        <a href="/estafeta/onboarding/" class="btn btn-secondary">📋 Onboarding Completo</a>
         <button type="submit" class="btn btn-primary">💾 Guardar Perfil</button>
       </div>
     </form>
-  </div>
-
-  <div class="card mb-4">
-    <h3 class="text-sm font-bold mb-1">🔐 Segurança &amp; Palavra-passe</h3>
-    <p class="text-xs text-muted mb-3">Por segurança, enviamos um link único para o seu e-mail para redefinir a sua palavra-passe.</p>
-    <button type="button" id="btn-courier-reset-pw-link" class="btn btn-secondary">📧 Enviar E-mail para Redefinir Senha</button>
-  </div>
-
-  <div class="card">
-    <div class="flex justify-between items-center" style="flex-wrap:wrap;gap:10px;">
-      <div>
-        {% if is_staff_user %}
-        <div class="font-bold">Sessão &amp; Troca de Papel</div>
-        <div class="text-xs text-muted">Alterne entre Cliente, Parceiro ou Estafeta.</div>
-        {% else %}
-        <div class="font-bold">Sessão da Conta</div>
-        <div class="text-xs text-muted">Termine a sessão neste dispositivo quando desejar.</div>
-        {% endif %}
       </div>
-      <div class="flex gap-2">
-        {% if is_staff_user %}
-        <a href="/escolher-papel/" class="btn btn-secondary btn-sm" data-staff-only>⇄ Trocar Portal</a>
-        {% endif %}
-        <button type="button" id="btn-courier-logout" class="btn btn-danger btn-sm">Terminar Sessão</button>
+    </div>
+
+    <!-- Sub-vista Segurança -->
+    <div id="courier-sub-security" class="hidden">
+      <div class="profile-subview-bar">
+        <button type="button" class="profile-back-btn" data-courier-back>← Voltar ao Perfil</button>
+        <strong class="text-sm">Segurança &amp; Palavra-passe</strong>
+      </div>
+      <div class="card mb-4">
+        <h3 class="text-sm font-bold mb-1">🔐 Segurança &amp; Palavra-passe</h3>
+        <p class="text-xs text-muted mb-3">Por segurança, enviamos um link único para o seu e-mail para redefinir a sua palavra-passe.</p>
+        <button type="button" id="btn-courier-reset-pw-link" class="pwa-btn pwa-btn-primary pwa-btn-full">📧 Enviar E-mail para Redefinir Senha</button>
       </div>
     </div>
   </div>
@@ -220,4 +319,41 @@
 
 {% block courier_js %}
 <script src="{% static 'js/modules/courier_profile.js' %}?v=15"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const showSub = (name) => {
+    document.getElementById('courier-profile-menu')?.classList.toggle('hidden', Boolean(name));
+    ['kyc', 'security'].forEach((k) => {
+      document.getElementById(`courier-sub-${k}`)?.classList.toggle('hidden', k !== name);
+    });
+  };
+  document.querySelectorAll('[data-courier-open]').forEach((b) => {
+    b.addEventListener('click', () => showSub(b.dataset.courierOpen));
+  });
+  document.querySelectorAll('[data-courier-back]').forEach((b) => {
+    b.addEventListener('click', () => showSub(null));
+  });
+  const syncHero = () => {
+    const nome = document.getElementById('cp-nome')?.value?.trim();
+    const tel = document.getElementById('cp-tel')?.value?.trim();
+    const score = document.getElementById('cp-score')?.textContent?.trim();
+    const trips = document.getElementById('cp-total-trips')?.textContent?.trim();
+    const status = document.getElementById('cp-status')?.textContent?.trim();
+    if (nome) {
+      const hName = document.getElementById('courier-hero-name');
+      if (hName) hName.textContent = nome;
+      const av = document.getElementById('courier-hero-avatar');
+      if (av) av.textContent = nome.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+    }
+    const hSub = document.getElementById('courier-hero-sub');
+    if (hSub) hSub.textContent = tel || 'Estafeta Ango_Ifood';
+    const statsSub = document.getElementById('courier-card-stats-sub');
+    if (statsSub) statsSub.textContent = `Score ${score || '5.0 ★'} • ${trips || '0'} entregas`;
+    const kycSub = document.getElementById('courier-card-kyc-sub');
+    if (kycSub && status && status !== '—') kycSub.textContent = `Estado: ${status}`;
+  };
+  setTimeout(syncHero, 700);
+  setTimeout(syncHero, 1800);
+});
+</script>
 {% endblock %}

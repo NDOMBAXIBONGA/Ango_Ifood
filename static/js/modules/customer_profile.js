@@ -231,83 +231,208 @@ document.addEventListener('DOMContentLoaded', () => {
         const data = await window.API.get('/api/v1/auth/profile/');
         const p = data.perfil || {};
         const c = data.consentimentos || {};
+        const moradasList = Array.isArray(data.moradas) ? data.moradas : [];
+        const firstAddr = moradasList[0]?.texto_endereco || localStorage.getItem('ango_active_address_label') || 'Adicionar morada de entrega';
+        const initials = (p.nome || 'U').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+        const chevronSvg = '<svg class="profile-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>';
 
         profileRoot.innerHTML = `
-          <div id="customer-compliance-slot"></div>
-          <div class="card card-lg mb-3">
-            <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
-              <div>
-                <h2 style="margin:0;font-weight:900;">${window.UI.escapeHtml(p.nome || 'Utilizador')}</h2>
-                <div class="text-xs text-muted">${window.UI.escapeHtml(p.email || '')} • ${window.UI.escapeHtml(p.telemovel || '')}</div>
+          <div class="profile-hero">
+            <div class="profile-hero-top">Perfil</div>
+            <div class="profile-hero-row">
+              <div class="profile-hero-user">
+                <div class="profile-avatar">${window.UI.escapeHtml(initials)}</div>
+                <div class="profile-user-meta">
+                  <h2 class="profile-user-name">${window.UI.escapeHtml(p.nome || 'Utilizador')}</h2>
+                  <p class="profile-user-sub">${window.UI.escapeHtml(p.telemovel || p.email || '')}</p>
+                </div>
               </div>
-              <span class="badge badge-info">${window.UI.escapeHtml(p.tipo_utilizador || 'CLIENTE')}</span>
+              <button type="button" id="btn-open-cust-edit" class="profile-edit-btn" title="Editar Perfil" aria-label="Editar Perfil">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="profile-sheet">
+            <div id="customer-compliance-slot" class="mb-2"></div>
+
+            <!-- Menu Principal (100% Fiel à Imagem) -->
+            <div id="cust-profile-menu">
+              <div class="profile-menu-list">
+                <a href="/moradas/" class="profile-menu-card">
+                  <div class="profile-menu-card-left">
+                    <span class="profile-icon-box">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                    </span>
+                    <div class="profile-card-text">
+                      <div class="profile-card-title">Moradas Guardadas</div>
+                      <div class="profile-card-sub">${window.UI.escapeHtml(firstAddr)}</div>
+                    </div>
+                  </div>
+                  ${chevronSvg}
+                </a>
+
+                <button type="button" class="profile-menu-card" data-cust-sub="payments">
+                  <div class="profile-menu-card-left">
+                    <span class="profile-icon-box">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+                    </span>
+                    <div class="profile-card-text">
+                      <div class="profile-card-title">Métodos de Pagamento</div>
+                      <div class="profile-card-sub">AppyPay / Multicaixa Express</div>
+                    </div>
+                  </div>
+                  ${chevronSvg}
+                </button>
+
+                <a href="/pedidos/" class="profile-menu-card">
+                  <div class="profile-menu-card-left">
+                    <span class="profile-icon-box">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16l3-2 3 2 3-2 3 2 3-2V8z"></path><line x1="8" y1="10" x2="16" y2="10"></line><line x1="8" y1="14" x2="13" y2="14"></line></svg>
+                    </span>
+                    <div class="profile-card-text">
+                      <div class="profile-card-title">Histórico de Faturas</div>
+                    </div>
+                  </div>
+                  ${chevronSvg}
+                </a>
+
+                <button type="button" class="profile-menu-card" data-cust-sub="notifications">
+                  <div class="profile-menu-card-left">
+                    <span class="profile-icon-box">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+                    </span>
+                    <div class="profile-card-text">
+                      <div class="profile-card-title">Notificações</div>
+                    </div>
+                  </div>
+                  ${chevronSvg}
+                </button>
+
+                <a href="/ajuda/" class="profile-menu-card">
+                  <div class="profile-menu-card-left">
+                    <span class="profile-icon-box">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="4"></circle><line x1="4.93" y1="4.93" x2="9.17" y2="9.17"></line><line x1="14.83" y1="14.83" x2="19.07" y2="19.07"></line><line x1="14.83" y1="9.17" x2="19.07" y2="4.93"></line><line x1="4.93" y1="19.07" x2="9.17" y2="14.83"></line></svg>
+                    </span>
+                    <div class="profile-card-text">
+                      <div class="profile-card-title">Ajuda e Suporte</div>
+                    </div>
+                  </div>
+                  ${chevronSvg}
+                </a>
+
+                ${(p.is_staff || p.is_superuser) ? `
+                  <a href="/escolher-papel/" class="profile-menu-card">
+                    <div class="profile-menu-card-left">
+                      <span class="profile-icon-box">⇄</span>
+                      <div class="profile-card-text">
+                        <div class="profile-card-title">Trocar de Portal</div>
+                        <div class="profile-card-sub">Cliente / Parceiro / Estafeta</div>
+                      </div>
+                    </div>
+                    ${chevronSvg}
+                  </a>
+                ` : ''}
+              </div>
+
+              <div class="profile-logout-row">
+                <button type="button" id="prof-logout-btn" class="profile-logout-btn">Terminar Sessão</button>
+              </div>
             </div>
 
-            <form id="profile-edit-form">
-              <div class="grid-2">
-                <div class="field">
-                  <label>Nome Completo</label>
-                  <input id="prof-nome" type="text" class="input" value="${window.UI.escapeHtml(p.nome || '')}" required />
-                </div>
-                <div class="field">
-                  <label>Data de Nascimento (RN-003 / RN-044)</label>
-                  <input id="prof-dob" type="date" class="input" value="${window.UI.escapeHtml(p.data_nascimento || '')}" />
-                </div>
+            <!-- Sub-vista 1: Editar Perfil & Segurança -->
+            <div id="cust-sub-edit" class="hidden">
+              <div class="profile-subview-bar">
+                <button type="button" class="profile-back-btn" data-cust-back>← Voltar ao Perfil</button>
+                <strong class="text-sm">Dados Pessoais &amp; Segurança</strong>
               </div>
-              <div class="grid-2">
-                <div class="field">
-                  <label>E-mail</label>
-                  <input id="prof-email" type="email" class="input" value="${window.UI.escapeHtml(p.email || '')}" />
-                </div>
-                <div class="field">
-                  <label>Telemóvel (+244)</label>
-                  <input id="prof-tel" type="tel" class="input" value="${window.UI.escapeHtml(p.telemovel || '')}" placeholder="+244 923 000 000" />
-                </div>
+              <div class="pwa-card mb-3">
+                <form id="profile-edit-form">
+                  <div class="pwa-field">
+                    <label class="pwa-label">Nome Completo</label>
+                    <input id="prof-nome" type="text" class="pwa-input" value="${window.UI.escapeHtml(p.nome || '')}" required />
+                  </div>
+                  <div class="pwa-field">
+                    <label class="pwa-label">Data de Nascimento (RN-003 / RN-044)</label>
+                    <input id="prof-dob" type="date" class="pwa-input" value="${window.UI.escapeHtml(p.data_nascimento || '')}" />
+                  </div>
+                  <div class="pwa-field">
+                    <label class="pwa-label">E-mail</label>
+                    <input id="prof-email" type="email" class="pwa-input" value="${window.UI.escapeHtml(p.email || '')}" />
+                  </div>
+                  <div class="pwa-field">
+                    <label class="pwa-label">Telemóvel (+244)</label>
+                    <input id="prof-tel" type="tel" class="pwa-input" value="${window.UI.escapeHtml(p.telemovel || '')}" placeholder="+244 923 000 000" />
+                  </div>
+                  <div class="pwa-field">
+                    <label class="pwa-label">NIF Pessoal (Opcional — Fatura AGT)</label>
+                    <input id="prof-nif" type="text" class="pwa-input" value="${window.UI.escapeHtml(p.nif || '')}" placeholder="Ex: 004512890LA042" />
+                  </div>
+                  <button type="submit" class="pwa-btn pwa-btn-primary pwa-btn-full">Guardar Alterações</button>
+                </form>
               </div>
-              <div class="field mb-2">
-                <label>NIF Pessoal (Opcional — para Fatura AGT)</label>
-                <input id="prof-nif" type="text" class="input" value="${window.UI.escapeHtml(p.nif || '')}" placeholder="Ex: 004512890LA042 ou 5401234567" />
+              <div class="pwa-card">
+                <h3 style="margin:0 0 6px;font-size:0.95rem;font-weight:800;">🔐 Segurança &amp; Palavra-passe</h3>
+                <p class="text-xs text-muted mb-3">Enviamos um link único para o seu e-mail para redefinir a sua palavra-passe com segurança.</p>
+                <button type="button" id="btn-customer-reset-pw-link" class="pwa-btn pwa-btn-secondary pwa-btn-full">📧 Enviar E-mail para Redefinir Senha</button>
               </div>
-              <label class="flex items-center gap-2 text-sm mb-2" style="cursor:pointer;">
-                <input type="checkbox" id="prof-mkt" ${c.marketing ? 'checked' : ''} />
-                <span>Receber campanhas e promoções (RGPD)</span>
-              </label>
-              <label class="flex items-center gap-2 text-sm mb-3" style="cursor:pointer;">
-                <input type="checkbox" id="prof-gps" ${c.localizacao_segundo_plano ? 'checked' : ''} />
-                <span>Partilha de localização para entregas (RGPD)</span>
-              </label>
-              <button type="submit" class="btn btn-primary">Guardar Alterações do Perfil</button>
-            </form>
-          </div>
+            </div>
 
-          <div class="grid-2 mb-3">
-            <a href="/moradas/" class="card flex items-center justify-between">
-              <div>
-                <div class="font-bold">📍 Moradas de Entrega</div>
-                <div class="text-xs text-muted">${(data.moradas || []).length} morada(s) guardada(s)</div>
+            <!-- Sub-vista 2: Métodos de Pagamento -->
+            <div id="cust-sub-payments" class="hidden">
+              <div class="profile-subview-bar">
+                <button type="button" class="profile-back-btn" data-cust-back>← Voltar ao Perfil</button>
+                <strong class="text-sm">Métodos de Pagamento</strong>
               </div>
-              <span>→</span>
-            </a>
-            <a href="/ajuda/" class="card flex items-center justify-between">
-              <div>
-                <div class="font-bold">🎧 Central de Ajuda & Disputas</div>
-                <div class="text-xs text-muted">Reportar incidentes com pedidos</div>
+              <div class="pwa-card">
+                <p class="text-xs text-muted mb-3">Métodos ativos para os seus pedidos em Angola (RN-065):</p>
+                <div class="flex-col gap-2">
+                  <div class="pwa-card-soft flex justify-between items-center"><div><strong class="text-sm">Multicaixa Express / AppyPay</strong><div class="text-xs text-muted">Pagamento instantâneo via telemóvel</div></div><span class="badge badge-success">Ativo</span></div>
+                  <div class="pwa-card-soft flex justify-between items-center"><div><strong class="text-sm">Cartão Bancário</strong><div class="text-xs text-muted">Débito ou Crédito tokenizado</div></div><span class="badge badge-success">Ativo</span></div>
+                  <div class="pwa-card-soft flex justify-between items-center"><div><strong class="text-sm">Numerário na Entrega</strong><div class="text-xs text-muted">Pague diretamente ao estafeta</div></div><span class="badge badge-success">Ativo</span></div>
+                  <div class="pwa-card-soft flex justify-between items-center"><div><strong class="text-sm">Carteira Ango_Ifood</strong><div class="text-xs text-muted">Saldo interno em Kwanzas</div></div><span class="badge badge-success">Ativo</span></div>
+                </div>
               </div>
-              <span>→</span>
-            </a>
-          </div>
+            </div>
 
-          <div class="card mb-3">
-            <h3 style="margin:0 0 6px;font-weight:800;">🔐 Segurança & Palavra-passe</h3>
-            <p class="text-xs text-muted mb-3">Por segurança, enviamos um link único para o seu e-mail para redefinir a sua palavra-passe.</p>
-            <button type="button" id="btn-customer-reset-pw-link" class="btn btn-secondary">📧 Enviar E-mail para Redefinir Senha</button>
-          </div>
-
-          <div class="card flex justify-between items-center flex-wrap gap-2">
-            ${(p.is_staff || p.is_superuser) ? '<a href="/escolher-papel/" class="btn btn-outline">⇄ Trocar de Portal (Cliente / Parceiro / Estafeta)</a>' : '<div><div class="font-bold text-sm">Sessão da Conta</div><div class="text-xs text-muted">Gerir autenticação neste dispositivo</div></div>'}
-            <button type="button" id="prof-logout-btn" class="btn btn-danger">Terminar Sessão</button>
+            <!-- Sub-vista 3: Notificações & Privacidade -->
+            <div id="cust-sub-notifications" class="hidden">
+              <div class="profile-subview-bar">
+                <button type="button" class="profile-back-btn" data-cust-back>← Voltar ao Perfil</button>
+                <strong class="text-sm">Notificações &amp; Privacidade</strong>
+              </div>
+              <div class="pwa-card">
+                <label class="flex items-center gap-2 text-sm mb-3" style="cursor:pointer;">
+                  <input type="checkbox" id="prof-mkt" ${c.marketing ? 'checked' : ''} />
+                  <span>Receber notificações de campanhas e promoções (RGPD)</span>
+                </label>
+                <label class="flex items-center gap-2 text-sm mb-4" style="cursor:pointer;">
+                  <input type="checkbox" id="prof-gps" ${c.localizacao_segundo_plano ? 'checked' : ''} />
+                  <span>Partilha de localização GPS para entregas rápidas</span>
+                </label>
+                <button type="button" id="btn-save-cust-notifs" class="pwa-btn pwa-btn-primary pwa-btn-full">Guardar Preferências</button>
+              </div>
+            </div>
           </div>
         `;
+
+        const showCustSubview = (name) => {
+          document.getElementById('cust-profile-menu')?.classList.toggle('hidden', Boolean(name));
+          ['edit', 'payments', 'notifications'].forEach((k) => {
+            document.getElementById(`cust-sub-${k}`)?.classList.toggle('hidden', k !== name);
+          });
+        };
+
+        document.getElementById('btn-open-cust-edit')?.addEventListener('click', () => showCustSubview('edit'));
+        profileRoot.querySelectorAll('[data-cust-sub]').forEach((btn) => {
+          btn.addEventListener('click', () => showCustSubview(btn.dataset.custSub));
+        });
+        profileRoot.querySelectorAll('[data-cust-back]').forEach((btn) => {
+          btn.addEventListener('click', () => showCustSubview(null));
+        });
+        document.getElementById('btn-save-cust-notifs')?.addEventListener('click', () => {
+          document.getElementById('profile-edit-form')?.requestSubmit();
+        });
 
         if (data.conformidade_perfil && window.Compliance?.renderProfileCard) {
           window.Compliance.renderProfileCard('customer-compliance-slot', data.conformidade_perfil);
