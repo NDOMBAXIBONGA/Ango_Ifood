@@ -174,11 +174,15 @@ class WebPortalSmokeAndSecurityTests(TestCase):
             self.assertEqual(resp.status_code, 200, msg=f"Endpoint público {url} falhou com HTTP {resp.status_code}")
 
     def test_health_diagnostics_returns_json_never_500(self) -> None:
-        resp = self.client.get("/api/v1/health/?diagnostics=true")
+        resp = self.client.get("/health/")
         self.assertIn(resp.status_code, (200, 503))
         data = resp.json()
-        self.assertIn("database", data)
-        self.assertIn("engine", data["database"])
+        self.assertIn("checks", data)
+        self.assertIn("database", data["checks"])
+        self.assertIn("storage", data["checks"])
+        resp_legacy = self.client.get("/api/v1/health/?diagnostics=true")
+        self.assertIn(resp_legacy.status_code, (200, 503))
+        self.assertNotIn("tables", resp_legacy.json())
 
     def test_drf_database_error_returns_clean_json_503(self) -> None:
         from unittest.mock import patch

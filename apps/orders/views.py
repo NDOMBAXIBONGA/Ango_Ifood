@@ -40,6 +40,7 @@ from apps.orders.serializers import (
 from apps.orders.services import CheckoutPricingError, CheckoutPricingService
 from apps.orders.state_machine import OrderStateMachine
 from apps.promotions.models import CupaoDesconto
+from core.throttling import CheckoutConfirmThrottle, CheckoutPreviewThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,13 @@ class CheckoutViewSet(viewsets.GenericViewSet):
         if self.action == "confirm":
             return CheckoutConfirmInputSerializer
         return CheckoutPreviewInputSerializer
+
+    def get_throttles(self):
+        if self.action == "confirm":
+            return [CheckoutConfirmThrottle()]
+        if self.action == "preview":
+            return [CheckoutPreviewThrottle()]
+        return super().get_throttles()
 
     # =========================================================================
     # 1. ENDPOINT: POST /api/v1/orders/checkout/preview/

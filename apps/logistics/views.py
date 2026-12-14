@@ -41,6 +41,7 @@ from apps.logistics.serializers import (
 )
 from apps.orders.models import Pedido
 from apps.orders.state_machine_manager import OrderStateMachineManager
+from core.throttling import LogisticsFreteThrottle
 
 logger = logging.getLogger("logistics.delivery")
 
@@ -2507,6 +2508,7 @@ class CalcularFreteView(APIView):
     """
 
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [LogisticsFreteThrottle]
 
     def post(self, request, *args, **kwargs):
         data = request.data

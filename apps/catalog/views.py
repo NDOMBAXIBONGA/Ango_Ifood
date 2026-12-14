@@ -55,6 +55,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from core.throttling import CatalogBrowseThrottle, CatalogTextSearchThrottle
+
 logger = logging.getLogger(__name__)
 
 from apps.catalog.models import (
@@ -391,6 +393,7 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
     pagination_class = StoreDiscoveryPagination
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
+    throttle_classes = [CatalogBrowseThrottle, CatalogTextSearchThrottle]
     queryset = ParceiroLoja.objects.none()
 
     def _construir_subquery_horario_aberto(self, agora: Any) -> Exists:
@@ -453,8 +456,8 @@ class StoreDiscoveryViewSet(viewsets.ReadOnlyModelViewSet):
         lat: float = params["lat"]
         lng: float = params["lng"]
         show_closed: bool = params.get("show_closed", False)
-        termo_pesquisa: str = (params.get("q") or "").strip()
-        termo_categoria: str = (params.get("tipo_cozinha") or params.get("categoria") or "").strip()
+        termo_pesquisa: str = (params.get("q") or "").strip()[:80]
+        termo_categoria: str = (params.get("tipo_cozinha") or params.get("categoria") or "").strip()[:60]
         avaliacao_min = params.get("avaliacao_min") or params.get("score_min")
         entrega_gratis: bool = params.get("entrega_gratis", False)
         max_eta: int | None = params.get("max_eta")
@@ -2514,11 +2517,12 @@ class PublicProductDiscoveryView(APIView):
     Suporta filtros por `q` (pesquisa) e `provincia` (ou `TODAS`).
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [CatalogBrowseThrottle, CatalogTextSearchThrottle]
 
     def get(self, request: Request) -> Response:
         from apps.catalog.models import ItemMenu
-        q = (request.query_params.get("q") or "").strip()
-        provincia_filtro = (request.query_params.get("provincia") or "").strip()
+        q = (request.query_params.get("q") or "").strip()[:80]
+        provincia_filtro = (request.query_params.get("provincia") or "").strip()[:60]
         try:
             limit = min(max(int(request.query_params.get("limit") or 60), 1), 120)
         except (ValueError, TypeError):

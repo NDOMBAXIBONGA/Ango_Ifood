@@ -118,6 +118,12 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
 
+SECURE_REDIRECT_EXEMPT = [
+    r"^health/?$",
+    r"^healthz/?$",
+    r"^api/v1/health/?$",
+]
+
 # Política de Sessão: Persistente para utilizadores comuns (5 anos) e 5 min de inatividade para Staff/Superuser
 STAFF_INACTIVITY_TIMEOUT_SECONDS = env.int("STAFF_INACTIVITY_TIMEOUT_SECONDS", default=300)
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 365 * 5
@@ -178,10 +184,12 @@ AUTHENTICATION_BACKENDS = [
 MIDDLEWARE = [
     # CORS em primeiro lugar para suportar preflight OPTIONS e integrações externas
     "corsheaders.middleware.CorsMiddleware",
+    "core.latency_middleware.ResponseLatencyMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # WhiteNoise logo após SecurityMiddleware para servir estáticos imediatamente
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.gzip.GZipMiddleware",
+    "core.middleware.LightweightWebSecurityMiddleware",
     "core.middleware.SmartCacheControlMiddleware",
     "core.middleware.PublicEndpointAuthCleanupMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -279,6 +287,10 @@ else:
 
     DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
     DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+    DATABASES["default"].setdefault("OPTIONS", {})
+    DATABASES["default"]["OPTIONS"].setdefault("connect_timeout", 5)
+    if "postgresql" in DATABASES["default"]["ENGINE"] or "postgis" in DATABASES["default"]["ENGINE"]:
+        DATABASES["default"]["OPTIONS"].setdefault("options", "-c statement_timeout=15000")
 
     if env.bool("DB_SSL_REQUIRE", default=False) or "sslmode=require" in env("DATABASE_URL", default=""):
         DATABASES["default"].setdefault("OPTIONS", {})["sslmode"] = "require"
@@ -495,11 +507,26 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
     ],
+    "NUM_PROXIES": 1,
     "DEFAULT_THROTTLE_RATES": {
         "anon": "100/minute",
         "user": "1000/minute",
+        "auth_login": "30/minute",
+        "auth_otp": "30/minute",
+        "auth_verify": "30/minute",
+        "auth_reset_link": "5/minute",
+        "catalog_browse": "180/minute",
+        "catalog_search": "45/minute",
+        "logistics_frete": "40/minute",
+        "checkout_preview": "25/minute",
+        "checkout_confirm": "10/minute",
     },
 }
+
+RATE_LIMIT_ENABLED = env.bool("RATE_LIMIT_ENABLED", default=True)
+WEB_AUTH_RATE_LIMIT_PER_MIN = env.int("WEB_AUTH_RATE_LIMIT_PER_MIN", default=60)
+ENABLE_RESPONSE_TIME_HEADER = env.bool("ENABLE_RESPONSE_TIME_HEADER", default=DEBUG)
+SLOW_REQUEST_THRESHOLD_MS = env.int("SLOW_REQUEST_THRESHOLD_MS", default=300)
 
 # ==============================================================================
 # 11. SISTEMA ANTIFRAUDE E SEGURANÇA OPERACIONAL (Secção 6.14, RN-130 a RN-135)
@@ -658,9 +685,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # ==============================================================================
 # 11.1 OTIMIZAÇÃO DE UPLOAD DE MÍDIA E LIMITES DE TRANSMISSÃO
 # ==============================================================================
-# Permite uploads de imagens e vídeos de vitrine até 50 MB sem travar Daphne / Render
-DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024  # 50 MB
-FILE_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024  # 50 MB
+# Limite em memória reduzido contra OOM; vídeos pesados (até 50 MB) usam Presigned URL direta no R2
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024   # 5 MB em RAM; acima disso vai para disco temporário
+API_JSON_MAX_BYTES = 1024 * 1024                # 1 MB máximo para corpos JSON de API
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 2000
 
 # ==============================================================================
@@ -699,6 +727,26 @@ LOGGING = {
         "celery": {
             "handlers": ["console"],
             "level": env("DJANGO_LOG_LEVEL"),
+            "propagate": False,
+        },
+        "sre.latency": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "sre.health": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "security.throttle": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "core.exception_handler": {
+            "handlers": ["console"],
+            "level": "ERROR",
             "propagate": False,
         },
     },

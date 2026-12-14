@@ -11,12 +11,16 @@ from django.conf import settings
 from django.contrib.auth import logout as django_logout
 from django.contrib.auth.middleware import AuthenticationMiddleware, get_user
 from django.contrib.auth.models import AnonymousUser
+from django.core.cache import cache
 from django.db import DatabaseError
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.utils.functional import SimpleLazyObject
 
+from core.throttling import get_safe_client_ip
+
 logger = logging.getLogger(__name__)
+throttle_logger = logging.getLogger("security.throttle")
 
 PUBLIC_PATH_FRAGMENTS = (
     "/api/v1/auth/email/",
@@ -36,6 +40,7 @@ PUBLIC_PATH_FRAGMENTS = (
     "/api/v1/geo/",
     "/api/v1/system/bootstrap/",
     "/api/v1/logistics/calcular-frete/",
+    "/health/",
     "/api/v1/health/",
     "/healthz/",
 )
@@ -213,3 +218,93 @@ class SmartCacheControlMiddleware:
             response["Expires"] = "0"
 
         return response
+
+
+WEB_AUTH_RATE_LIMITED_PATHS = (
+    "/entrar/",
+    "/registar/",
+    "/redefinir-senha/",
+    "/api/v1/web-session/logout/",
+)
+
+JSON_PAYLOAD_GUARD_PREFIXES = (
+    "/api/v1/auth/",
+    "/api/auth/",
+    "/auth/",
+    "/api/v1/orders/",
+    "/api/v1/cart/",
+    "/api/v1/logistics/calcular-frete/",
+    "/api/entregas/calcular-frete/",
+    "/api/v1/web-session/",
+)
+
+
+class LightweightWebSecurityMiddleware:
+    """
+    Protege rotas Web Django puras (fora do DRF) contra flood e impõe teto
+    de tamanho para payloads JSON antes da leitura em memória (`413 Payload Too Large`).
+    """
+
+    def __init__(self, get_response) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request) -> HttpResponse:
+        path_lower = (getattr(request, "path_info", "") or "").lower()
+
+        # 1. Guarda rápida de payload JSON em APIs transacionais/autenticação (anti-OOM)
+        if request.method in ("POST", "PUT", "PATCH") and any(
+            path_lower.startswith(prefix) for prefix in JSON_PAYLOAD_GUARD_PREFIXES
+        ):
+            content_type = str(request.META.get("CONTENT_TYPE") or "").lower()
+            if "multipart/form-data" not in content_type:
+                raw_len = request.META.get("CONTENT_LENGTH")
+                if raw_len:
+                    try:
+                        max_json_bytes = int(getattr(settings, "API_JSON_MAX_BYTES", 1024 * 1024))
+                        if int(raw_len) > max_json_bytes:
+                            return JsonResponse(
+                                {
+                                    "erro": "payload_muito_grande",
+                                    "detalhe": "O corpo da requisição excede o limite máximo permitido.",
+                                },
+                                status=413,
+                            )
+                    except (ValueError, TypeError):
+                        pass
+
+        # 2. Rate limiting leve por IP em rotas HTML públicas de autenticação/logout
+        if getattr(settings, "RATE_LIMIT_ENABLED", True) and any(
+            path_lower.startswith(p) for p in WEB_AUTH_RATE_LIMITED_PATHS
+        ):
+            ip = get_safe_client_ip(request)
+            limit = int(getattr(settings, "WEB_AUTH_RATE_LIMIT_PER_MIN", 60))
+            bucket = int(time.time() // 60)
+            cache_key = f"sec:web_auth_rl:{ip}:{bucket}"
+            try:
+                if cache.add(cache_key, 1, timeout=65):
+                    count = 1
+                else:
+                    count = int(cache.incr(cache_key))
+            except Exception:
+                count = 1
+
+            if count > limit:
+                throttle_logger.warning("[WEB RATE LIMIT] ip=%s path=%s count=%s", ip, path_lower, count)
+                if path_lower.startswith("/api/"):
+                    resp = JsonResponse(
+                        {
+                            "erro": "demasiadas_requisicoes",
+                            "detalhe": "Demasiadas requisições num curto espaço de tempo. Aguarde um minuto.",
+                        },
+                        status=429,
+                    )
+                else:
+                    resp = HttpResponse(
+                        "Demasiadas requisições num curto espaço de tempo. Aguarde um minuto e tente novamente.",
+                        status=429,
+                        content_type="text/plain; charset=utf-8",
+                    )
+                resp["Retry-After"] = "60"
+                return resp
+
+        return self.get_response(request)

@@ -14,4 +14,4 @@ echo "======================================================================"
   python manage.py migrate --noinput || true
 ) &
 
-exec daphne -b 0.0.0.0 -p "${PORT:-10000}" config.asgi:application
+exec daphne -b 0.0.0.0 -p "${PORT:-10000}" --http-timeout 60 --application-close-timeout 15 config.asgi:application

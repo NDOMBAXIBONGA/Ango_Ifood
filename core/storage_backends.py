@@ -37,6 +37,16 @@ class CloudflareR2Storage(S3Storage):  # type: ignore[misc]
     def __init__(self, **kwargs):
         account_id = getattr(settings, "R2_ACCOUNT_ID", "")
         custom_domain = getattr(settings, "R2_CUSTOM_DOMAIN", "")
+        try:
+            from botocore.config import Config
+            r2_client_config = Config(
+                signature_version="s3v4",
+                connect_timeout=3,
+                read_timeout=10,
+                retries={"max_attempts": 2},
+            )
+        except Exception:
+            r2_client_config = None
         defaults = {
             "access_key": getattr(settings, "R2_ACCESS_KEY_ID", ""),
             "secret_key": getattr(settings, "R2_SECRET_ACCESS_KEY", ""),
@@ -51,6 +61,8 @@ class CloudflareR2Storage(S3Storage):  # type: ignore[misc]
                 "CacheControl": "public, max-age=31536000, immutable",
             },
         }
+        if r2_client_config is not None:
+            defaults["client_config"] = r2_client_config
         if custom_domain:
             defaults["custom_domain"] = custom_domain
         defaults.update(kwargs)

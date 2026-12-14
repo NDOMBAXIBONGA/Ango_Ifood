@@ -26,6 +26,17 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenVerifyView
+
+from core.throttling import (
+    AuthLoginThrottle,
+    AuthOTPRequestThrottle,
+    AuthVerifyAndRegisterThrottle,
+    PasswordResetLinkUserThrottle,
+    clear_login_failures,
+    is_login_locked,
+    record_login_failure,
+)
 
 from apps.accounts.brevo_service import BrevoEmailService
 from apps.accounts.compliance import avaliar_conformidade_perfil
@@ -271,12 +282,12 @@ class RequestOTPView(APIView):
     Endpoint 1: `POST /api/v1/auth/request-otp/`
     Recebe 'telemovel', valida o formato internacional E.164 (RN-001).
     Aplica rate-limiting de 3 envios por hora (RN-002), verifica suspensão de conta (RN-008),
-    gera um OTP criptográfico de 6 dígitos com TTL de 5 minutos e simula o envio no log.
+    gera um OTP criptográfico de 6 dígitos com TTL de 5 minutos.
     """
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthOTPRequestThrottle]
 
     def post(self, request: Request) -> Response:
         # Delegação transparente para EmailRequestOTPView caso o payload contenha e-mail
@@ -411,14 +422,14 @@ class RequestOTPView(APIView):
             )
             logger.info("Disparo assíncrono de OTP via Celery/fallback iniciado para: %s", email_destino)
 
-        # Registo em log do envio do desafio OTP
+        # Registo em log sanitizado (sem expor código OTP em texto claro)
+        otp_log_display = codigo_seguro if getattr(settings, "DEBUG", False) else "***"
         mensagem_log = (
             f"[CANAL AUTH] RN-002 | Destino: {telemovel} (E-mail: {email_destino or 'N/A'}) | "
-            f"Código OTP: {codigo_seguro} | Expira em: {expira_em.isoformat()} ({OTP_EXPIRACAO_MINUTOS} min) | "
+            f"Código OTP: {otp_log_display} | Expira em: {expira_em.isoformat()} ({OTP_EXPIRACAO_MINUTOS} min) | "
             f"Tentativas: {OTP_MAX_TENTATIVAS} | Envios na hora: {nova_contagem_envios}/{OTP_MAX_ENVIOS_HORA}"
         )
         logger.info(mensagem_log)
-        print(mensagem_log)
 
         resp_payload = {
             "mensagem": _("RN-002: Código de verificação OTP gerado e enviado com sucesso."),
@@ -453,7 +464,7 @@ class VerifyOTPView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthVerifyAndRegisterThrottle]
 
     @transaction.atomic
     def post(self, request: Request) -> Response:
@@ -636,7 +647,7 @@ class CompleteRegistrationView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthVerifyAndRegisterThrottle]
 
     def post(self, request: Request) -> Response:
         try:
@@ -862,7 +873,7 @@ class EmailRequestOTPView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthOTPRequestThrottle]
 
     def post(self, request: Request) -> Response:
         try:
@@ -1034,7 +1045,7 @@ class EmailVerifyOTPView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthVerifyAndRegisterThrottle]
 
     def post(self, request: Request) -> Response:
         serializer = EmailOTPVerifySerializer(data=request.data)
@@ -1182,7 +1193,7 @@ class EmailRegisterView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthVerifyAndRegisterThrottle]
 
     @transaction.atomic
     def post(self, request: Request) -> Response:
@@ -1297,7 +1308,7 @@ class GoogleAuthView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthLoginThrottle]
 
     def post(self, request: Request) -> Response:
         token = request.data.get("token")
@@ -1453,7 +1464,7 @@ class EmailPasswordLoginView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthLoginThrottle]
 
     def post(self, request: Request) -> Response:
         try:
@@ -1462,6 +1473,21 @@ class EmailPasswordLoginView(APIView):
 
             identificador: str = serializer.validated_data["identificador"].strip()
             password: str = serializer.validated_data["password"]
+
+            locked, retry_after = is_login_locked(request, identificador)
+            if locked:
+                return Response(
+                    {
+                        "erro": "demasiadas_tentativas_login",
+                        "detalhe": _(
+                            "Demasiadas tentativas falhadas de início de sessão. "
+                            "Aguarde alguns minutos antes de tentar novamente."
+                        ),
+                        "retry_after_seconds": retry_after,
+                    },
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                    headers={"Retry-After": str(retry_after)},
+                )
 
             # Busca o utilizador por e-mail ou por telemóvel (suporta 9XXXXXXXX, 2449..., +244 9XX...)
             if "@" in identificador:
@@ -1473,6 +1499,7 @@ class EmailPasswordLoginView(APIView):
                 ).first()
 
             if not user:
+                record_login_failure(request, identificador)
                 return Response(
                     {
                         "erro": "utilizador_nao_encontrado",
@@ -1492,6 +1519,7 @@ class EmailPasswordLoginView(APIView):
                 )
 
             if not user.check_password(password):
+                record_login_failure(request, identificador)
                 return Response(
                     {
                         "erro": "credenciais_invalidas",
@@ -1499,6 +1527,8 @@ class EmailPasswordLoginView(APIView):
                     },
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
+
+            clear_login_failures(request, identificador)
 
             # RN-008: Verificação de suspensão
             if user.estado == CustomUser.EstadoConta.SUSPENSO:
@@ -1593,7 +1623,7 @@ class PasswordResetConfirmView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthVerifyAndRegisterThrottle]
 
     def post(self, request: Request) -> Response:
         try:
@@ -1977,6 +2007,7 @@ class RequestPasswordResetLinkView(APIView):
     """
 
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [PasswordResetLinkUserThrottle]
 
     def post(self, request: Request) -> Response:
         from django.contrib.auth.tokens import default_token_generator
@@ -2122,7 +2153,7 @@ class RoleAwareTokenRefreshView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_classes = []
+    throttle_classes = [AuthVerifyAndRegisterThrottle]
 
     def post(self, request: Request) -> Response:
         from rest_framework_simplejwt.exceptions import TokenError
@@ -2176,6 +2207,18 @@ class RoleAwareTokenRefreshView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class ThrottledTokenObtainPairView(TokenObtainPairView):
+    """Emissão de par JWT protegida contra brute-force por IP."""
+
+    throttle_classes = [AuthLoginThrottle]
+
+
+class ThrottledTokenVerifyView(TokenVerifyView):
+    """Verificação de token JWT protegida contra flood."""
+
+    throttle_classes = [AuthVerifyAndRegisterThrottle]
 
 
 
